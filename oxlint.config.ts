@@ -23,8 +23,8 @@ export const antiSlopEffect = {
     "anti-slop-effect/no-manual-tag-comparison": "error",
     "anti-slop-effect/no-manual-tagged-construction": "error",
     "anti-slop-effect/no-service-constructor-imports": "error",
-    // Pending, as the preset rules below: 28 findings in cli.
-    "anti-slop-effect/prefer-effect-match": "off",
+    // Pending, as the preset rules below.
+    "anti-slop-effect/prefer-effect-match": "off", // 28 (cli)
   } satisfies DummyRuleMap,
 };
 
