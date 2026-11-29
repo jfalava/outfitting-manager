@@ -164,7 +164,6 @@ const pendingRules: DummyRuleMap = {
   "quality/no-unknown-returns": "off", // 2
   "typescript/no-misused-promises": "off", // 3
   "typescript/return-await": "off", // 1
-  "typescript/use-unknown-in-catch-callback-variable": "off", // 1
   "vitest/require-to-throw-message": "off", // 1
 };
 

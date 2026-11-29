@@ -82,7 +82,7 @@ export async function detectLinuxPackageManager(
   const osReleasePath = options.osReleasePath ?? "/etc/os-release";
   const readOsRelease = options.readOsRelease ?? ((path: string) => readFile(path, "utf8"));
   const which = options.which ?? defaultWhich;
-  const osRelease = await readOsRelease(osReleasePath).catch((error) => {
+  const osRelease = await readOsRelease(osReleasePath).catch((error: unknown) => {
     if (options.requested !== undefined) {
       return "";
     }
