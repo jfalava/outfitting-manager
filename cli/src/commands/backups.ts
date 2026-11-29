@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 
 import { BunServices } from "@effect/platform-bun";
-import { Console, DateTime, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
+import { Console, DateTime, Effect, Layer, Match, Option, Redacted, Result, Schema } from "effect";
 import { Argument, Command, Flag, Prompt } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
 
@@ -322,12 +322,12 @@ const schedule = Command.make(
   },
   Effect.fn("cli.schedule")(function* ({ binary, launcher }) {
     yield* configured(
-      (process.platform === "win32"
-        ? scheduledTask(binary, Option.getOrUndefined(launcher))
-        : process.platform === "linux"
-          ? systemdUnits(binary)
-          : launchAgent(binary)
-      ).pipe(Effect.flatMap(Console.log)),
+      Match.value(process.platform).pipe(
+        Match.when("win32", () => scheduledTask(binary, Option.getOrUndefined(launcher))),
+        Match.when("linux", () => systemdUnits(binary)),
+        Match.orElse(() => launchAgent(binary)),
+        Effect.flatMap(Console.log),
+      ),
     );
   }),
 ).pipe(

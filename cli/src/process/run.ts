@@ -31,6 +31,8 @@ export function runCommand(
 ): Promise<RunCommandResult> {
   const inherit = options.inherit !== false;
   return new Promise((resolve, reject) => {
+    // SAFETY: a ChildProcess emits `error` and `close` with these arguments; the overloads
+    // only name the two events this function listens to.
     const child = spawn(command, [...args], {
       cwd: options.cwd,
       env: options.env ?? process.env,

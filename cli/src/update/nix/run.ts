@@ -2,7 +2,7 @@ import { access, copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Console, Effect } from "effect";
+import { Console, Effect, Match } from "effect";
 
 import { configuredProfile, loadConfig } from "@/config";
 import type { ManagerConfig } from "@/config";
@@ -240,11 +240,11 @@ function runNixAction(
         yield* activateNixProfile(repo, systemConfig);
         yield* Console.log(
           ui.success(
-            repo.flakeKind === "home-manager"
-              ? "Home Manager switch complete."
-              : repo.flakeKind === "nixos"
-                ? "NixOS switch complete."
-                : "nix-darwin switch complete.",
+            Match.value(repo.flakeKind).pipe(
+              Match.when("home-manager", () => "Home Manager switch complete."),
+              Match.when("nixos", () => "NixOS switch complete."),
+              Match.orElse(() => "nix-darwin switch complete."),
+            ),
           ),
         );
         return;

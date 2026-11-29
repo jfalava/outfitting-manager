@@ -181,6 +181,7 @@ function initToc(root: HTMLElement): () => void {
   const spy = new IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
+        // SAFETY: the observer watches only the headings in indexOfEl; other targets miss the lookup.
         const i = indexOfEl.get(entry.target as HTMLElement);
         if (i === undefined) {
           continue;
@@ -292,6 +293,7 @@ function initToc(root: HTMLElement): () => void {
       ) {
         return;
       }
+      // SAFETY: click events target elements.
       const link = (e.target as Element).closest<HTMLElement>("[data-nb-toc-link]");
       if (!link) {
         return;

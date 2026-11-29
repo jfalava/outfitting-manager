@@ -185,6 +185,7 @@ export function buildManifestWithPlatformEdits(
   selected: ReadonlyArray<HostPlatform>,
   edits: Partial<Record<HostPlatform, ByorContract>>,
 ): ByorContract {
+  // oxlint-disable-next-line quality/no-known-value-widening -- a mutable accumulator seeded with a copy; later writes need the open type.
   const profiles: MutableByorProfiles = { ...existing?.profiles };
   for (const platform of selected) {
     replacePlatformProfiles(profiles, platform, edits[platform]?.profiles);

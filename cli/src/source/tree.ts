@@ -39,20 +39,20 @@ export function selectSourceTreeEntries<Entry extends SourceTreeEntry>(
       throw new Error(`${origin} path \`${root}\` is missing or empty.`);
     }
   }
-  return files
-    .filter(
-      (entry) =>
-        roots.some((root) => isWithinSourcePath(entry.path, root)) &&
-        !isReservedSourcePath(entry.path),
-    )
-    .map((entry) => {
-      relativeSourcePath(entry.path, `${origin} tree path`);
-      const fileMode = gitModeToFileMode(entry.mode);
-      if (entry.type !== "blob" || fileMode === undefined) {
-        throw new Error(
-          `Unsupported ${origin} entry ${entry.path} (${entry.mode}). Remote sources cannot contain symlinks or submodules in selected paths; use a local checkout.`,
-        );
-      }
-      return { ...entry, fileMode };
-    });
+  return files.flatMap((entry) => {
+    if (
+      !roots.some((root) => isWithinSourcePath(entry.path, root)) ||
+      isReservedSourcePath(entry.path)
+    ) {
+      return [];
+    }
+    relativeSourcePath(entry.path, `${origin} tree path`);
+    const fileMode = gitModeToFileMode(entry.mode);
+    if (entry.type !== "blob" || fileMode === undefined) {
+      throw new Error(
+        `Unsupported ${origin} entry ${entry.path} (${entry.mode}). Remote sources cannot contain symlinks or submodules in selected paths; use a local checkout.`,
+      );
+    }
+    return [{ ...entry, fileMode }];
+  });
 }

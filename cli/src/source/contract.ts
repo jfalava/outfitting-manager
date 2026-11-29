@@ -683,6 +683,7 @@ export function parseByorContract(value: ByorContractValue): ByorContract {
 export function parseByorContractJson(contents: string, path = BYOR_CONTRACT_PATH): ByorContract {
   let parsed: JsonValue;
   try {
+    // SAFETY: JSON.parse returns only JSON values.
     parsed = JSON.parse(contents) as JsonValue;
   } catch (error) {
     throw new Error(`${path} is not valid JSON.`, { cause: error });

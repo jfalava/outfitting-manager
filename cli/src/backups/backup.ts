@@ -84,6 +84,7 @@ const processAlive = (pid: number) => {
     return true;
   } catch (error) {
     // EPERM: the process exists but belongs to another user.
+    // SAFETY: process.kill throws system errors, which carry `code`.
     return (error as NodeJS.ErrnoException).code === "EPERM";
   }
 };
@@ -823,11 +824,9 @@ export class Backup extends Context.Service<
         );
         const items = groups.flatMap((group) => group.items);
         const plannedIds = new Set(items.map((item) => item.snapshot.id));
-        const expectedIds = inventory
-          .filter(
-            (snapshot) => snapshot.hostname === config.hostname && snapshot.tags.includes(job),
-          )
-          .map((snapshot) => snapshot.id);
+        const expectedIds = inventory.flatMap((snapshot) =>
+          snapshot.hostname === config.hostname && snapshot.tags.includes(job) ? [snapshot.id] : [],
+        );
         if (
           plannedIds.size !== items.length ||
           plannedIds.size !== expectedIds.length ||

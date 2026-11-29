@@ -33,7 +33,7 @@ export async function getStaticPaths() {
       params: {
         slug: item.entry.id === "index" ? undefined : item.entry.id,
       },
-      props: { item } as SlugProps,
+      props: { item } satisfies SlugProps,
     }));
 }
 

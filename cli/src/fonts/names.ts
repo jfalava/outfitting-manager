@@ -15,6 +15,7 @@ const PLATFORM_WINDOWS = 3;
 type OpenTypeEncoding = "utf-16be" | "mac" | "latin1";
 
 function openTypeTextDecoder(encoding: OpenTypeEncoding): TextDecoder {
+  // SAFETY: utf-16be, mac and latin1 are all WHATWG encoding labels TextDecoder accepts.
   return new TextDecoder(encoding as ConstructorParameters<typeof TextDecoder>[0]);
 }
 

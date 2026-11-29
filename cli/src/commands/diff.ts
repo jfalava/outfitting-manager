@@ -1,5 +1,5 @@
 import * as cliProgress from "cli-progress";
-import { Console, Effect, Option } from "effect";
+import { Console, Effect, Match, Option } from "effect";
 import { Command, Flag } from "effect/cli";
 
 import { collectDiff, hasDifferences } from "@/diff";
@@ -81,12 +81,12 @@ function makeProgressRenderer(platform: DiffPlatform): DiffProgressRenderer {
             : `: ${progress.item} (${progress.itemIndex}/${progress.itemTotal})`,
         manager: progress.manager,
         managerProgress: `${progress.completed}/${progress.total}`,
-        status:
-          progress.phase === "started"
-            ? "loading"
-            : progress.phase === "item"
-              ? "comparing"
-              : "done",
+        status: Match.value(progress.phase).pipe(
+          Match.when("started", () => "loading"),
+          Match.when("item", () => "comparing"),
+          Match.when("completed", () => "done"),
+          Match.exhaustive,
+        ),
       };
       if (!started) {
         bar.start(progress.total, value, payload);
@@ -178,11 +178,22 @@ function runDiff(options: RunDiffOptions) {
 }
 
 function diffDescription(platform: DiffPlatform): string {
-  return platform === "macos"
-    ? "Compare live Homebrew and Nix state with the configured repository."
-    : platform === "windows"
-      ? "Compare live WinGet and Scoop state with the configured repository."
-      : "Check declared Linux apt or pacman packages without reporting unrelated installed packages.";
+  return Match.value(platform).pipe(
+    Match.when(
+      "macos",
+      () => "Compare live Homebrew and Nix state with the configured repository.",
+    ),
+    Match.when(
+      "windows",
+      () => "Compare live WinGet and Scoop state with the configured repository.",
+    ),
+    Match.when(
+      "linux",
+      () =>
+        "Check declared Linux apt or pacman packages without reporting unrelated installed packages.",
+    ),
+    Match.exhaustive,
+  );
 }
 
 function makeDiffCommand(platform: DiffPlatform) {

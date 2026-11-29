@@ -396,9 +396,7 @@ function scoopBinTargets(bin: ScoopBin): ScoopBinTarget[] | undefined {
 
 function isMissingPathError(cause: unknown): boolean {
   return (
-    cause instanceof Error &&
-    "code" in cause &&
-    ["ENOENT", "ENOTDIR"].includes(String((cause as NodeJS.ErrnoException).code))
+    cause instanceof Error && "code" in cause && ["ENOENT", "ENOTDIR"].includes(String(cause.code))
   );
 }
 
@@ -424,8 +422,8 @@ async function readScoopBinTargets(prefix: string): Promise<ScoopBinInspection> 
       readFile(join(prefix, "manifest.json"), "utf8"),
       readFile(join(prefix, "install.json"), "utf8"),
     ]);
-    const manifest = decodeScoopInstalledManifest(JSON.parse(manifestText) as unknown);
-    const install = decodeScoopInstallMetadata(JSON.parse(installText) as unknown);
+    const manifest = decodeScoopInstalledManifest(JSON.parse(manifestText));
+    const install = decodeScoopInstallMetadata(JSON.parse(installText));
     if (Option.isNone(manifest) || Option.isNone(install)) {
       return { kind: "unknown", reason: "installed Scoop metadata has an unsupported shape" };
     }
@@ -585,6 +583,7 @@ async function inspectScoopPackageBins(
         reason: "repaired Scoop manifest no longer declares the missing target",
       };
     }
+    // oxlint-disable-next-line typescript/return-await -- awaiting here would route inspectScoopBinTargets rejections into this catch, which today only covers the repair above.
     return inspectScoopBinTargets(prefix, targets, whichFn, requireCommandResolution);
   } catch (error) {
     return { kind: "unknown", reason: errorMessage(error) };

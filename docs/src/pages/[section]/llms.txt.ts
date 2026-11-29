@@ -42,7 +42,7 @@ export async function getStaticPaths() {
           slug: group.slug,
           label: group.label,
           members: group.members,
-        } as SectionProps,
+        } satisfies SectionProps,
       }))
   );
 }

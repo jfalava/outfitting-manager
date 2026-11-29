@@ -13,6 +13,7 @@ type ProcessEnvMap = Record<string, string | undefined>;
 type ProcessHost = { readonly env: ProcessEnvMap };
 
 const processHost = (): ProcessHost | undefined => {
+  // SAFETY: process is optional here and only its env is read, which Node and Bun provide.
   const host = globalThis as { process?: ProcessHost };
   return host.process;
 };

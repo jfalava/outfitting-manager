@@ -23,7 +23,7 @@ function withTerminalCommands<Name extends string, Input, ContextInput, E, R>(
     const commands = group.commands.map((child) => withTerminalCommands(child, session, path));
     return group.group === undefined ? commands : [{ group: group.group, commands }];
   });
-  // Reattaching the same tree preserves its input, error and service contracts.
+  // SAFETY: reattaching the same tree preserves its input, error and service contracts.
   return command.pipe(Command.withSubcommands(children)) as Command.Command<
     Name,
     Input,
