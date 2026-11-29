@@ -4,24 +4,23 @@ import { dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { Console, Effect, Option, Predicate, Schema } from "effect";
 import { Command, Flag, Prompt } from "effect/cli";
 
-import { configuredProfile, loadConfig, type ManagerConfig } from "@/config";
+import { configuredProfile, loadConfig } from "@/config";
+import type { ManagerConfig } from "@/config";
 import { toError, tryPromise } from "@/effect";
 import { CliFailure, errorMessage } from "@/errors";
 import { runCommand, which } from "@/process";
 import { envValue } from "@/secrets";
 import { syncByorSparseSource } from "@/setup/source";
-import { validateWindowsByorSource, type SelectedWindowsByorProfiles } from "@/source/contract";
-import { parseWindowsPackageList, type WindowsWingetPackage } from "@/source/windows-manifest";
+import { validateWindowsByorSource } from "@/source/contract";
+import type { SelectedWindowsByorProfiles } from "@/source/contract";
+import { parseWindowsPackageList } from "@/source/windows-manifest";
+import type { WindowsWingetPackage } from "@/source/windows-manifest";
 import { TerminalSession, withTerminalInput } from "@/terminal-alert";
 import { ui } from "@/ui";
-import { logCommandOutput, withProgress, type ProgressRenderer } from "@/ui/progress";
-import {
-  normalizeBucketUrl,
-  parseScoopManifest,
-  scoopExport,
-  type ScoopBucket,
-  type ScoopManifest,
-} from "@/update/scoop";
+import { logCommandOutput, withProgress } from "@/ui/progress";
+import type { ProgressRenderer } from "@/ui/progress";
+import { normalizeBucketUrl, parseScoopManifest, scoopExport } from "@/update/scoop";
+import type { ScoopBucket, ScoopManifest } from "@/update/scoop";
 import { runScoopCommand } from "@/update/scoop-command";
 import type { ScoopExportApp, ScoopExportState } from "@/update/scoop-export";
 import {
@@ -33,9 +32,11 @@ import {
   wingetIdentity,
   wingetSource,
   writeWindowsLock,
-  type WindowsLock,
-  type WindowsLockOperationInput,
-  type WindowsPackageRecord,
+} from "@/update/windows-lock";
+import type {
+  WindowsLock,
+  WindowsLockOperationInput,
+  WindowsPackageRecord,
 } from "@/update/windows-lock";
 import { reportPackageFailure } from "@/update/windows-report";
 import { wingetPackageArgs } from "@/update/winget";

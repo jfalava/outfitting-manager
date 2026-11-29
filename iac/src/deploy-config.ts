@@ -3,7 +3,8 @@ import { isAbsolute, join, resolve } from "node:path";
 
 import { Schema } from "effect";
 
-import { jsonObject, jsonString, type JsonObject, type JsonValue } from "./json";
+import { jsonObject, jsonString } from "./json";
+import type { JsonObject, JsonValue } from "./json";
 
 type RuntimeGlobals = typeof globalThis & {
   process?: {

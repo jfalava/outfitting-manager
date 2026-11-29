@@ -10,12 +10,8 @@ import { toCliFailure, errorMessage } from "@/errors";
 import { storeApiToken, storeWorkerUrl } from "@/sync/keychain";
 import { ui } from "@/ui";
 
-import {
-  deployConfigToEnv,
-  loadDeployConfig,
-  type DeployConfig,
-  type DeployOverrides,
-} from "../../../iac/src/deploy-config";
+import { deployConfigToEnv, loadDeployConfig } from "../../../iac/src/deploy-config";
+import type { DeployConfig, DeployOverrides } from "../../../iac/src/deploy-config";
 
 function optionalFlag(value: Option.Option<string>): string | undefined {
   return Option.getOrUndefined(value);

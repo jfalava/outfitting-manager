@@ -2,7 +2,8 @@ import { Option } from "effect";
 import { Command, Flag } from "effect/cli";
 
 import { initFlags } from "@/commands/setup/flags";
-import { runSetup, type SetupOptions } from "@/setup/run";
+import { runSetup } from "@/setup/run";
+import type { SetupOptions } from "@/setup/run";
 
 export interface WindowsInitOptions extends SetupOptions {
   profiles?: string[];

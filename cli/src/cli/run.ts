@@ -5,12 +5,8 @@ import { CliError, Command } from "effect/cli";
 import { normalizeCommandAlias } from "@/arguments";
 import { makeCommandHelpLayer } from "@/cli/help";
 import { CliFailure, errorMessage } from "@/errors";
-import {
-  createTerminalSession,
-  TerminalSession,
-  type TerminalSessionControls,
-  type TerminalSessionOptions,
-} from "@/terminal-alert";
+import { createTerminalSession, TerminalSession } from "@/terminal-alert";
+import type { TerminalSessionControls, TerminalSessionOptions } from "@/terminal-alert";
 import { ui } from "@/ui";
 
 /** This CLI uses branches as namespaces and leaves as executable commands. */

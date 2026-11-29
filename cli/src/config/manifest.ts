@@ -21,7 +21,8 @@ import {
 import { publishFileAtomically } from "@/config/write";
 import { tryPromise } from "@/effect";
 import { CliFailure, isNotFound, errorMessage } from "@/errors";
-import { hostPlatform, platformLabel, type HostPlatform } from "@/platform";
+import { hostPlatform, platformLabel } from "@/platform";
+import type { HostPlatform } from "@/platform";
 import {
   BYOR_CONTRACT_PATH,
   BYOR_CONTRACT_SCHEMA,
@@ -29,10 +30,9 @@ import {
   parseByorContractJson,
   validateByorSource,
   validateWindowsSharedArtifacts,
-  type ByorContract,
-  type ByorProfileDeclaration,
   profileNames,
 } from "@/source/contract";
+import type { ByorContract, ByorProfileDeclaration } from "@/source/contract";
 import { TerminalSession, withTerminalInput } from "@/terminal-alert";
 import { ui } from "@/ui";
 

@@ -1,5 +1,6 @@
 import { errorMessage } from "@/errors";
-import { FONT_EXTENSIONS, type FontExtension } from "@/fonts/constants";
+import { FONT_EXTENSIONS } from "@/fonts/constants";
+import type { FontExtension } from "@/fonts/constants";
 
 const NAME_ID_FAMILY = 1;
 const NAME_ID_STYLE = 2;

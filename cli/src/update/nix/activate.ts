@@ -2,7 +2,8 @@ import { access } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { runCommand } from "@/process";
-import { emitTerminalAlert, type TerminalAlert } from "@/terminal-alert";
+import { emitTerminalAlert } from "@/terminal-alert";
+import type { TerminalAlert } from "@/terminal-alert";
 import { recordNixosActivation } from "@/update/nix/nixos-record";
 import { nixEnv } from "@/update/nix/types";
 

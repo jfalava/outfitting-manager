@@ -4,9 +4,11 @@ import { Effect } from "effect";
 import { loadConfig } from "@/config/load";
 import { tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
-import { emptyFontArchive, sha256Hex, unpackFontArchive, type FontArchive } from "@/fonts/archive";
+import { emptyFontArchive, sha256Hex, unpackFontArchive } from "@/fonts/archive";
+import type { FontArchive } from "@/fonts/archive";
 import { FONT_ARCHIVE_KEY, FONT_CHECKSUM_KEY } from "@/fonts/constants";
-import { r2Credentials, r2StoredBucket, type R2Credentials } from "@/fonts/keychain";
+import { r2Credentials, r2StoredBucket } from "@/fonts/keychain";
+import type { R2Credentials } from "@/fonts/keychain";
 import { envValue } from "@/secrets";
 
 export interface FontObjectStore {

@@ -2,7 +2,8 @@ import { Effect, Option } from "effect";
 import { Command, Flag } from "effect/cli";
 
 import { CliFailure } from "@/errors";
-import { type HostPlatform, NIX_ACTIONS, type NixAction } from "@/platform";
+import { NIX_ACTIONS } from "@/platform";
+import type { HostPlatform, NixAction } from "@/platform";
 import { markNixosSafe, rollbackNixos } from "@/update/nix/rollback";
 import { updateNix } from "@/update/nix/run";
 

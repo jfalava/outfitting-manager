@@ -4,7 +4,8 @@ import { ErrorBody } from "@outfitting/contract";
 import { Hono } from "hono";
 
 import { jsonEncoded } from "@/http";
-import { registerLockfileRoutes, type AppEnv } from "@/routes";
+import { registerLockfileRoutes } from "@/routes";
+import type { AppEnv } from "@/routes";
 
 const app = new Hono<AppEnv>();
 

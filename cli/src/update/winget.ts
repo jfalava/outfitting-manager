@@ -1,15 +1,13 @@
 import { Console, Effect } from "effect";
 
-import { loadConfig, type ManagerConfig } from "@/config";
+import { loadConfig } from "@/config";
+import type { ManagerConfig } from "@/config";
 import { tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
 import { runCommand, which } from "@/process";
 import { ui } from "@/ui";
-import {
-  publishWindowsLock,
-  recordWindowsOperation,
-  type WindowsPackageAction,
-} from "@/update/windows-lock";
+import { publishWindowsLock, recordWindowsOperation } from "@/update/windows-lock";
+import type { WindowsPackageAction } from "@/update/windows-lock";
 
 const UPGRADE_ALL_ARGS = [
   "upgrade",

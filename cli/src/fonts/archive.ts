@@ -2,10 +2,12 @@ import { createHash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 import { Schema } from "effect";
-import { extract as createExtract, pack as createPack, type Header } from "tar-stream";
+import { extract as createExtract, pack as createPack } from "tar-stream";
+import type { Header } from "tar-stream";
 
 import { FONT_ARCHIVE_NAME, FONT_FILE_MODE, FONT_ROOT } from "@/fonts/constants";
-import { fontExtension, readFontNames, type FontFace } from "@/fonts/names";
+import { fontExtension, readFontNames } from "@/fonts/names";
+import type { FontFace } from "@/fonts/names";
 
 export interface ArchiveFile {
   readonly path: string;

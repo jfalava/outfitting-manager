@@ -1,6 +1,7 @@
 import { Context, Effect, Layer, Redacted } from "effect";
 
-import { BackupError, type SecretName, type BackupCredentials } from "./model.ts";
+import { BackupError } from "./model.ts";
+import type { SecretName, BackupCredentials } from "./model.ts";
 
 export class Secrets extends Context.Service<
   Secrets,

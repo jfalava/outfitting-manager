@@ -158,13 +158,11 @@ const plugins: NonNullable<OxlintConfig["plugins"]> = [
 // Off until each is fixed or kept off with a reason (its migrate-oxlint-config skill).
 const pendingRules: DummyRuleMap = {
   "anti-slop/require-safety-comment-for-type-assertion": "off", // 31 (new to this repo)
-  "import/consistent-type-specifier-style": "off", // 124
   "no-empty": "off", // 1
   "quality/no-array-filter-map": "off", // 4
   "quality/no-known-value-widening": "off", // 4
   "quality/no-unknown-returns": "off", // 2
   "typescript/consistent-type-imports": "off", // 5
-  "typescript/no-import-type-side-effects": "off", // 1
   "typescript/no-misused-promises": "off", // 3
   "typescript/return-await": "off", // 1
   "typescript/use-unknown-in-catch-callback-variable": "off", // 1

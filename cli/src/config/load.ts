@@ -2,7 +2,8 @@ import { mkdir, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import { Option, Result, Schema } from "effect";
-import { parse as parseToml, type TomlTableWithoutBigInt } from "smol-toml";
+import { parse as parseToml } from "smol-toml";
+import type { TomlTableWithoutBigInt } from "smol-toml";
 
 import { BackupCredentials } from "@/backups/model";
 import { normalizeGitRepository, validateGitRef } from "@/config/git";
@@ -24,8 +25,8 @@ import {
   parseByorContract,
   normalizeBackups,
   BackupProfileSchema,
-  type ByorContract,
 } from "@/source/contract";
+import type { ByorContract } from "@/source/contract";
 import { isProfileName } from "@/source/profile-name";
 import { isReservedSourcePath } from "@/source/reserved";
 

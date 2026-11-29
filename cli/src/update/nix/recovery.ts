@@ -6,7 +6,8 @@ import { Schema } from "effect";
 
 import { isNotFound } from "@/errors";
 import { envValue } from "@/secrets";
-import { isNixRecoveryPhase, type NixRecoveryPhase } from "@/update/nix/types";
+import { isNixRecoveryPhase } from "@/update/nix/types";
+import type { NixRecoveryPhase } from "@/update/nix/types";
 
 const NixRecoveryContextSchema = Schema.Struct({
   machine: Schema.String,

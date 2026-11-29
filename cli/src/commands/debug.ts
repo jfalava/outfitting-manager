@@ -1,9 +1,11 @@
 import { Console, Effect, Schema } from "effect";
 import { Argument, Command, Flag, Prompt } from "effect/cli";
 
-import { outputPreviews, type OutputPreview } from "@/debug/output";
+import { outputPreviews } from "@/debug/output";
+import type { OutputPreview } from "@/debug/output";
 import { CliFailure } from "@/errors";
-import { checkNixosHost, type HostPlatform } from "@/platform";
+import { checkNixosHost } from "@/platform";
+import type { HostPlatform } from "@/platform";
 import { TerminalSession, withTerminalInput } from "@/terminal-alert";
 import { ui } from "@/ui";
 

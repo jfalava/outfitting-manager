@@ -5,7 +5,8 @@ import { join } from "node:path";
 
 import { Console, Option, Schema } from "effect";
 
-import { stateRoot, type ManagerConfig } from "@/config";
+import { stateRoot } from "@/config";
+import type { ManagerConfig } from "@/config";
 import { isNotFound } from "@/errors";
 import { pushLockfile } from "@/sync";
 import { ui } from "@/ui";

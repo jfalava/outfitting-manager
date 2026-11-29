@@ -3,7 +3,8 @@ import { join } from "node:path";
 
 import { Console, Data, Effect } from "effect";
 
-import { loadConfig, type ManagerConfig } from "@/config";
+import { loadConfig } from "@/config";
+import type { ManagerConfig } from "@/config";
 import { tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
 import { runCommand } from "@/process";

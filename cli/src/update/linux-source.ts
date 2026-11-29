@@ -1,8 +1,10 @@
 import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 
-import { configuredProfile, type ManagerConfig } from "@/config";
-import { validateOutfittingRepo, type OutfittingRepo } from "@/config/repo";
+import { configuredProfile } from "@/config";
+import type { ManagerConfig } from "@/config";
+import { validateOutfittingRepo } from "@/config/repo";
+import type { OutfittingRepo } from "@/config/repo";
 import type { ManifestFetcher } from "@/fetch/github";
 import { platformLabel } from "@/platform";
 import { runCommand } from "@/process";

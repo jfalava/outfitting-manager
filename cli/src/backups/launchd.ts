@@ -3,7 +3,8 @@ import { isAbsolute, join } from "node:path";
 import { Effect } from "effect";
 
 import { BackupError } from "./model.ts";
-import { Settings, type SettingsData } from "./settings.ts";
+import { Settings } from "./settings.ts";
+import type { SettingsData } from "./settings.ts";
 
 const xml = (value: string) =>
   value

@@ -15,11 +15,12 @@ import {
   RetentionPlan,
   Snapshot,
   SnapshotGroups,
-  type SnapshotMetadata,
 } from "./model.ts";
+import type { SnapshotMetadata } from "./model.ts";
 import { Processes, parseJson, successful } from "./process.ts";
 import { Secrets } from "./secrets.ts";
-import { Settings, type SettingsData } from "./settings.ts";
+import { Settings } from "./settings.ts";
+import type { SettingsData } from "./settings.ts";
 
 const startOfHour = (time: DateTime.Zoned, hour: number) =>
   DateTime.setParts(time, { hour, minute: 0, second: 0, millisecond: 0 });
