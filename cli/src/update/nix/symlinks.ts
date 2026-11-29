@@ -9,9 +9,9 @@ async function ensureSymlink(linkPath: string, target: string): Promise<void> {
   let existing: Awaited<ReturnType<typeof lstat>> | undefined;
   try {
     existing = await lstat(linkPath);
-  } catch (cause) {
-    if (!isNotFound(cause)) {
-      throw cause;
+  } catch (error) {
+    if (!isNotFound(error)) {
+      throw error;
     }
   }
 

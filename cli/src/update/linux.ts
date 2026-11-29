@@ -351,13 +351,13 @@ async function readOwnership(config: ManagerConfig): Promise<LinuxOwnershipState
       state.profiles[profile] = validatedOwnershipProfile(decodedProfile);
     }
     return state;
-  } catch (cause) {
-    if (isNotFound(cause)) {
+  } catch (error) {
+    if (isNotFound(error)) {
       return emptyOwnership();
     }
     throw new Error(
       `Invalid ${path}; refusing to guess package ownership. Deleting it forgets which packages --prune may remove; installed packages stay.`,
-      { cause },
+      { cause: error },
     );
   }
 }

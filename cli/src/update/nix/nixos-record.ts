@@ -34,11 +34,11 @@ export interface NixosDrift {
 async function resolved(path: string): Promise<string | undefined> {
   try {
     return await realpath(path);
-  } catch (cause) {
-    if (isNotFound(cause)) {
+  } catch (error) {
+    if (isNotFound(error)) {
       return undefined;
     }
-    throw cause;
+    throw error;
   }
 }
 
@@ -52,9 +52,9 @@ export async function nixosDrift(
   let recorded: string | undefined;
   try {
     recorded = (await readFile(options.recordPath ?? defaultNixosRecordPath(), "utf8")).trim();
-  } catch (cause) {
-    if (!isNotFound(cause)) {
-      throw cause;
+  } catch (error) {
+    if (!isNotFound(error)) {
+      throw error;
     }
   }
   if (recorded === undefined || recorded.length === 0) {

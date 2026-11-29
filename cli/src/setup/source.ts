@@ -66,26 +66,26 @@ async function replaceSourceTree(staged: string, target: string): Promise<void> 
   try {
     await rename(target, backup);
     movedExisting = true;
-  } catch (cause) {
-    if (!isNotFound(cause)) {
-      throw cause;
+  } catch (error) {
+    if (!isNotFound(error)) {
+      throw error;
     }
   }
 
   try {
     await rename(staged, target);
-  } catch (cause) {
+  } catch (error) {
     if (movedExisting) {
       try {
         await rename(backup, target);
-      } catch (restoreCause) {
+      } catch (restoreError) {
         throw new Error(
-          `Could not publish the refreshed source and could not restore the previous source. Previous source remains at ${backup}. Publish error: ${errorMessage(cause)}. Restore error: ${errorMessage(restoreCause)}.`,
-          { cause: restoreCause },
+          `Could not publish the refreshed source and could not restore the previous source. Previous source remains at ${backup}. Publish error: ${errorMessage(error)}. Restore error: ${errorMessage(restoreError)}.`,
+          { cause: restoreError },
         );
       }
     }
-    throw cause;
+    throw error;
   }
 
   if (movedExisting) {
@@ -416,16 +416,16 @@ async function readSourceMetadata(root: string): Promise<ByorSourceMetadata> {
   let value: unknown;
   try {
     value = JSON.parse(await readFile(join(root, SOURCE_METADATA_PATH), "utf8"));
-  } catch (cause) {
+  } catch (error) {
     throw new Error(
       `No cached remote source exists at ${root}. Run outfitting-manager init to fetch it.`,
-      { cause },
+      { cause: error },
     );
   }
   try {
     return decodeByorSourceMetadata(value);
-  } catch (cause) {
-    throw new Error(`Remote BYOR source metadata is invalid at ${root}.`, { cause });
+  } catch (error) {
+    throw new Error(`Remote BYOR source metadata is invalid at ${root}.`, { cause: error });
   }
 }
 
@@ -476,8 +476,8 @@ export async function syncByorSparseSource(
     await validateBackups(staged, selectedOptions);
     await replaceSourceTree(staged, target);
     return { root: target, files };
-  } catch (cause) {
+  } catch (error) {
     await rm(staged, { recursive: true, force: true });
-    throw cause;
+    throw error;
   }
 }

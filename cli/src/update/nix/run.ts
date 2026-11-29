@@ -167,9 +167,9 @@ async function stageNixLockForPush(lockPath: string): Promise<{
   try {
     await copyFile(lockPath, path);
     return { path, directory };
-  } catch (cause) {
+  } catch (error) {
     await rm(directory, { force: true, recursive: true });
-    throw cause;
+    throw error;
   }
 }
 
@@ -268,9 +268,9 @@ function runNixUpdate(
       const displayDir = await mkdtemp(join(tmpdir(), "outfitting-nix-update-"));
       try {
         return { displayDir, physicalDir: await physicalPath(displayDir) };
-      } catch (cause) {
+      } catch (error) {
         await rm(displayDir, { force: true, recursive: true });
-        throw cause;
+        throw error;
       }
     });
     const candidateLockPath = join(paths.physicalDir, "updated-flake.lock");

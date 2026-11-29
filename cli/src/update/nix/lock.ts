@@ -109,15 +109,15 @@ export async function openNixLock(
       source: "remote",
       baseHash: createHash("sha256").update(lock).digest("hex"),
     };
-  } catch (cause) {
-    const message = errorMessage(cause);
-    const status = responseStatus(cause);
+  } catch (error) {
+    const message = errorMessage(error);
+    const status = responseStatus(error);
 
     if (options.failOnRemoteError && status !== 404) {
       await closeNixLock(lockDir);
       throw new Error(
         `Could not pull the remote Nix lock for ${config.machineId}: ${message}. Check the lockfile service configuration and connectivity, then retry.`,
-        { cause },
+        { cause: error },
       );
     }
 
@@ -146,7 +146,7 @@ export async function openNixLock(
     await closeNixLock(lockDir);
     throw new Error(
       `Could not pull the required remote Nix lock for ${config.machineId}: ${message}. Check the lockfile service configuration and connectivity, then retry.`,
-      { cause },
+      { cause: error },
     );
   }
 }

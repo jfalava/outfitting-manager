@@ -28,8 +28,6 @@ export default defineConfig({
       // JSON boundary predicates are the only place `unknown`/`typeof` are allowed.
       files: ["src/json.ts"],
       rules: {
-        "anti-slop/no-unknown-parameters": "off",
-        "anti-slop/no-runtime-typeof": "off",
         complexity: "off",
       },
     },

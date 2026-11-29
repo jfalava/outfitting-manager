@@ -105,8 +105,8 @@ export async function composeBackupProfile(options: {
     let parsed: TomlTable;
     try {
       parsed = parseToml(await readFile(source, "utf8"), { integersAsBigInt: false });
-    } catch (cause) {
-      throw new Error(`Backup TOML ${path} is missing or invalid.`, { cause });
+    } catch (error) {
+      throw new Error(`Backup TOML ${path} is missing or invalid.`, { cause: error });
     }
     if ("global" in parsed) {
       throw new Error(

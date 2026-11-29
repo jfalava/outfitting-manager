@@ -30,20 +30,20 @@ async function sourcePathStatus(source: string): Promise<string | undefined> {
     if (!(await stat(source)).isDirectory()) {
       return "not a directory";
     }
-  } catch (cause) {
-    if (isNotFound(cause)) {
+  } catch (error) {
+    if (isNotFound(error)) {
       return "missing";
     }
-    throw cause;
+    throw error;
   }
   try {
     await stat(`${source}/.git`);
     return undefined;
-  } catch (cause) {
-    if (isNotFound(cause)) {
+  } catch (error) {
+    if (isNotFound(error)) {
       return "local source (no Git metadata)";
     }
-    throw cause;
+    throw error;
   }
 }
 
@@ -105,8 +105,8 @@ function readSelectedProfile(platform: HostPlatform, config: ManagerConfig): str
     return config.declarations === undefined
       ? "not selected"
       : selectedProfile(config.declarations, platform, config);
-  } catch (cause) {
-    const reason = errorMessage(cause);
+  } catch (error) {
+    const reason = errorMessage(error);
     return `invalid (${reason})`;
   }
 }
@@ -166,8 +166,8 @@ async function cacheFreshnessLines(
       offline: true,
     });
     return ["Cache validation: current"];
-  } catch (cause) {
-    const reason = errorMessage(cause);
+  } catch (error) {
+    const reason = errorMessage(error);
     return [`Cache validation: stale or missing (${reason})`];
   }
 }
@@ -179,8 +179,8 @@ async function nixosSystemLines(drift: typeof nixosDrift): Promise<string[]> {
       return ["NixOS system: no outfitting-manager activation recorded yet"];
     }
     return found.changed ? [describeNixosDrift(found)] : ["NixOS system: managed"];
-  } catch (cause) {
-    return [`NixOS system: unknown (${errorMessage(cause)})`];
+  } catch (error) {
+    return [`NixOS system: unknown (${errorMessage(error)})`];
   }
 }
 

@@ -20,8 +20,8 @@ export const decodeResponse = <A, I>(
 ): A | undefined => {
   try {
     return Schema.decodeUnknownSync(schema)(body);
-  } catch (cause) {
-    const message = cause instanceof Error ? cause.message : String(cause);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
     console.error(`[outfitting/contract] decode failed:${label}:${message}`);
     return undefined;
   }

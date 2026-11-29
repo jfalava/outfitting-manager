@@ -94,10 +94,10 @@ function parseDeployFile(raw: string, path: string): Partial<DeployConfig> {
   let root: JsonValue;
   try {
     root = Schema.decodeUnknownSync(Schema.Json)(JSON.parse(raw));
-  } catch (cause) {
+  } catch (error) {
     throw new Error(
-      `Could not parse deploy config at ${path}: ${cause instanceof Error ? cause.message : String(cause)}`,
-      { cause },
+      `Could not parse deploy config at ${path}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
   const file = jsonObject(root);
