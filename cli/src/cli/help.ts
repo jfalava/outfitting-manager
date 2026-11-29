@@ -12,7 +12,7 @@ export function makeCommandHelpLayer(root: Command.Command.Any) {
       .map((command) => ({
         name: [...path.slice(1), command.name].join(" "),
         description: (command.shortDescription ?? command.description ?? "")
-          .replace(/\s+/g, " ")
+          .replaceAll(/\s+/g, " ")
           .trim(),
       }));
     const width = Math.max(0, ...rows.map((row) => row.name.length));

@@ -6,7 +6,7 @@ const WARNING_ICON = "󰀪";
 const ERROR_ICON = "󰅚";
 
 function statusLine(icon: string, color: (value: string) => string, message: string): string {
-  const lines = message.replace(/\r\n?/g, "\n").replace(/\n+$/g, "").split("\n");
+  const lines = message.replaceAll(/\r\n?/g, "\n").replaceAll(/\n+$/g, "").split("\n");
   return lines
     .map((line, index) => (index === 0 ? `  ${color(icon)} ${line}` : `    ${line}`))
     .join("\n");

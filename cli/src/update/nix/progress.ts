@@ -130,7 +130,7 @@ function cleanLine(line: string): string {
   return (
     stripVTControlCharacters(line.split("\r").at(-1) ?? "")
       // oxlint-disable-next-line no-control-regex -- builder output may carry any control byte.
-      .replace(/[\u0000-\u001f\u007f]/g, " ")
+      .replaceAll(/[\u0000-\u001f\u007f]/g, " ")
       .trim()
   );
 }
@@ -411,7 +411,7 @@ class NixBuildState {
     for (const transfer of transfers) {
       bytes += this.counters.get(transfer.id)?.done ?? 0;
     }
-    const parts = [ref.replace(/\b([0-9a-f]{7})[0-9a-f]{33}\b/g, "$1")];
+    const parts = [ref.replaceAll(/\b([0-9a-f]{7})[0-9a-f]{33}\b/g, "$1")];
     if (bytes > 0) {
       parts.push(formatBytes(bytes));
     }

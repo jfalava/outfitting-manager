@@ -168,7 +168,6 @@ const pendingRules: DummyRuleMap = {
   "unicorn/prefer-at": "off", // 2
   "unicorn/prefer-dom-node-append": "off", // 6
   "unicorn/prefer-string-raw": "off", // 7
-  "unicorn/prefer-string-replace-all": "off", // 17
   "vitest/require-to-throw-message": "off", // 1
 };
 

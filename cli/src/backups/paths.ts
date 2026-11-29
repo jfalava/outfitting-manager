@@ -11,7 +11,7 @@ export function substituteBackupPaths(
   text: string,
   bindings: Readonly<Record<string, string>>,
 ): string {
-  const result = text.replace(/\$\{([^}]*)\}/g, (_match, key: string) => {
+  const result = text.replaceAll(/\$\{([^}]*)\}/g, (_match, key: string) => {
     if (!bindingName.test(key) || !Object.hasOwn(bindings, key)) {
       throw new Error(
         `Unsupported backup substitution: ${key}. Declare custom paths in backups.profiles.<name>.paths.`,

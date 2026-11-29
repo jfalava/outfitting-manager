@@ -33,8 +33,8 @@ export interface TerminalSessionOptions {
 function terminalText(text: string, limit = 192): string {
   const cleaned = text
     // oxlint-disable-next-line no-control-regex -- OSC text must not contain C0/C1 controls or bidi overrides.
-    .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, " ")
-    .replace(/\s+/g, " ")
+    .replaceAll(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, " ")
+    .replaceAll(/\s+/g, " ")
     .trim();
   let result = "";
   let bytes = 0;

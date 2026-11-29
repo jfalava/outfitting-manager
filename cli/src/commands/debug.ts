@@ -140,7 +140,7 @@ export const makeDebugCommand = (hostPlatform: HostPlatform) =>
         },
         ({ command, platform, state, delay, list }) =>
           Effect.gen(function* () {
-            const selector = command.join(" ").trim().replace(/\s+/g, " ");
+            const selector = command.join(" ").trim().replaceAll(/\s+/g, " ");
             const path = selector === "upgrade" ? "self-update" : selector;
             const previews = outputPreviews(platform).filter(
               (preview) =>
