@@ -7,16 +7,8 @@ import { stringify } from "smol-toml";
 
 import { commandPrefix } from "@/config/paths";
 
-import {
-  Anchor,
-  BackupError,
-  Job,
-  JobState,
-  RetentionPlan,
-  Snapshot,
-  SnapshotGroups,
-} from "./model.ts";
-import type { SnapshotMetadata } from "./model.ts";
+import { BackupError, Job, JobState, RetentionPlan, Snapshot, SnapshotGroups } from "./model.ts";
+import type { SnapshotMetadata, Anchor } from "./model.ts";
 import { Processes, parseJson, successful } from "./process.ts";
 import { Secrets } from "./secrets.ts";
 import { Settings } from "./settings.ts";

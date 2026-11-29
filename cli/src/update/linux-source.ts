@@ -7,7 +7,7 @@ import { validateOutfittingRepo } from "@/config/repo";
 import type { OutfittingRepo } from "@/config/repo";
 import type { ManifestFetcher } from "@/fetch/github";
 import { platformLabel } from "@/platform";
-import { runCommand } from "@/process";
+import type { runCommand } from "@/process";
 import { envValue } from "@/secrets";
 import { syncByorSparseSource } from "@/setup/source";
 import { profileNames, validateByorSource, validateLinuxByorSource } from "@/source/contract";

@@ -1,5 +1,5 @@
 import { encodeResponse } from "@outfitting/contract";
-import { Schema } from "effect";
+import type { Schema } from "effect";
 import type { Context } from "hono";
 
 type WorkerContext = Context<{ Bindings: Env }>;

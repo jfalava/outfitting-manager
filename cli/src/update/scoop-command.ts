@@ -1,5 +1,4 @@
-import { runCommand } from "@/process";
-import type { RunCommandOptions, RunCommandResult } from "@/process";
+import type { RunCommandOptions, RunCommandResult, runCommand } from "@/process";
 
 /** Resolve Scoop's PowerShell shim from the path returned by `where scoop`. */
 export function scoopScriptPath(shimPath: string): string {

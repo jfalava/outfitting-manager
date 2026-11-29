@@ -162,7 +162,6 @@ const pendingRules: DummyRuleMap = {
   "quality/no-array-filter-map": "off", // 4
   "quality/no-known-value-widening": "off", // 4
   "quality/no-unknown-returns": "off", // 2
-  "typescript/consistent-type-imports": "off", // 5
   "typescript/no-misused-promises": "off", // 3
   "typescript/return-await": "off", // 1
   "typescript/use-unknown-in-catch-callback-variable": "off", // 1
