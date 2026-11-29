@@ -154,7 +154,7 @@
     "build": {
       "@cloudflare/oxlint-config": "0.2.0",
       "@effect/tsgo": "0.74.1",
-      "@jfalava/ts-standard": "0.2.2",
+      "@jfalava/ts-standard": "0.2.3",
       "@oxlint/plugins": "1.95.0",
       "bun-types": "1.4.5",
       "oxfmt": "0.80.0",
@@ -495,7 +495,7 @@
 
     "@isaacs/nonrecursive-glob-match": ["@isaacs/nonrecursive-glob-match@1.1.0", "", {}, "sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw=="],
 
-    "@jfalava/ts-standard": ["@jfalava/ts-standard@0.2.2", "", { "bin": { "ts-standard": "src/cli.ts" } }, "sha512-ePXHQmCt6oEVwgb8Uaq/bIbFkj7RXkXC3C3Cftx76Bp59g9l59oG43Q0Whs7hPIkZogR6ZGOPOThxTRQoDTedg=="],
+    "@jfalava/ts-standard": ["@jfalava/ts-standard@0.2.3", "", { "bin": { "ts-standard": "src/cli.ts" } }, "sha512-vyb6y/rfyUT0+tFnHg9u50dHvA0Yxda28qcoBdbLGranL1LfHquPhPuHYHN8OLeDgLFS3TW8ncIV4YeA13+Hag=="],
 
     "@jridgewell/gen-mapping": ["@jridgewell/gen-mapping@0.3.13", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.5.0", "@jridgewell/trace-mapping": "^0.3.24" } }, "sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA=="],
 
