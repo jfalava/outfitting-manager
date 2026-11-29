@@ -28,7 +28,7 @@ const ACTIVITY_ICON = "󰔛";
 const BAR_SIZE = 8;
 const RAW_TAIL_LINES = 20;
 /** Shorter builds only count toward the summary; a system closure has many tiny ones. */
-const NOTABLE_BUILD_MS = 5_000;
+const NOTABLE_BUILD_MS = 5000;
 /** Without a live row, redirected output still shows that a long build is alive. */
 const HEARTBEAT_MS = 60_000;
 

@@ -173,7 +173,7 @@ const check = Command.make(
           0,
           Math.round(
             (DateTime.toEpochMillis(yield* DateTime.now) - DateTime.toEpochMillis(startedAt)) /
-              1_000,
+              1000,
           ),
         );
         yield* Console.log(

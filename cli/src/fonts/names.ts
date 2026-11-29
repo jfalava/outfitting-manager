@@ -116,7 +116,7 @@ interface NamedString {
 
 function nameScore(record: NamedString): number {
   const english =
-    (record.platformId === PLATFORM_WINDOWS && record.languageId === 0x0409) ||
+    (record.platformId === PLATFORM_WINDOWS && record.languageId === 0x04_09) ||
     (record.platformId === PLATFORM_MACINTOSH && record.languageId === 0) ||
     (record.platformId === PLATFORM_UNICODE && record.languageId === 0);
   const platformRank =

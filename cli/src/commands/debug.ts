@@ -127,7 +127,7 @@ export const makeDebugCommand = (hostPlatform: HostPlatform) =>
             ),
           ),
           delay: Flag.Int("delay-ms").pipe(
-            Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 60000 }))),
+            Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 60_000 }))),
             Flag.withDefault(500),
             Flag.withDescription(
               "Pause per sample operation (0–60000 ms); zero for automated checks.",

@@ -15,11 +15,11 @@ interface ZipEntry {
   nextOffset: number;
 }
 
-const END_OF_DIRECTORY = 0x06054b50;
-const CENTRAL_ENTRY = 0x02014b50;
-const LOCAL_ENTRY = 0x04034b50;
+const END_OF_DIRECTORY = 0x06_05_4b_50;
+const CENTRAL_ENTRY = 0x02_01_4b_50;
+const LOCAL_ENTRY = 0x04_03_4b_50;
 const END_RECORD_SIZE = 22;
-const MAX_COMMENT_SIZE = 0xffff;
+const MAX_COMMENT_SIZE = 0xff_ff;
 
 function readUint16(view: DataView, offset: number): number {
   return view.getUint16(offset, true);
