@@ -3,21 +3,21 @@ import { recommended } from "@effect/tsgo/oxlint-presets";
 import { defineConfig } from "oxlint";
 import type { DummyRule, DummyRuleMap, OxlintConfig } from "oxlint";
 
-// The anti-slop rules the preset does not carry (tools/oxlint/anti-slop/UPSTREAM.md). Absolute
-// specifiers, as the preset uses, resolve the same from every workspace config.
-const antiSlop = new URL("./tools/oxlint/anti-slop/", import.meta.url).pathname;
+// The anti-slop rules the preset does not carry, published by @jfalava/ts-standard. Absolute
+// paths, as the preset uses, resolve the same from every workspace config.
+const antiSlop = new URL(import.meta.resolve("@jfalava/ts-standard/oxlint")).pathname;
 
 const antiSlopRules: DummyRuleMap = {
   "anti-slop/no-module-mocking": "error",
-  "anti-slop/no-runtime-typeof": "error",
-  "anti-slop/no-shape-in-symbol-names": "error",
-  "anti-slop/no-unknown-parameters": "error",
   "anti-slop/require-safety-comment-for-type-assertion": "error",
 };
 
 // Workspaces with a direct `effect` dependency add this plugin and its rules.
 export const antiSlopEffect = {
-  jsPlugin: { name: "anti-slop-effect", specifier: `${antiSlop}effect/index.ts` },
+  jsPlugin: {
+    name: "anti-slop-effect",
+    specifier: new URL(import.meta.resolve("@jfalava/ts-standard/oxlint/effect")).pathname,
+  },
   rules: {
     "anti-slop-effect/no-manual-effect-error-tag": "error",
     "anti-slop-effect/no-manual-tag-comparison": "error",
@@ -57,9 +57,6 @@ const builtinRules: DummyRuleMap = {
   "typescript/no-non-null-assertion": "off",
   // Taste: `T[]` and `Array<T>` are both fine.
   "typescript/array-type": "off",
-  // anti-slop/no-unknown-parameters only accepts an unparsed `cause`, so catch callbacks keep
-  // that name.
-  "unicorn/catch-error-name": "off",
   // Effect idioms: `import * as Schema`, Data.TaggedError classes checked with instanceof, and
   // generator callbacks declared next to their Effect.gen.
   "import/no-namespace": "off",
@@ -163,7 +160,6 @@ const pendingRules: DummyRuleMap = {
   "anti-slop/require-safety-comment-for-type-assertion": "off", // 31 (new to this repo)
   "import/consistent-type-specifier-style": "off", // 124
   "no-empty": "off", // 1
-  "object-shorthand": "off", // 1
   "quality/no-array-filter-map": "off", // 4
   "quality/no-known-value-widening": "off", // 4
   "quality/no-unknown-returns": "off", // 2
@@ -214,10 +210,8 @@ export const base = defineConfig({
     browser: false,
     es2022: true,
   },
-  jsPlugins: [...(preset.jsPlugins ?? []), { name: "anti-slop", specifier: `${antiSlop}index.ts` }],
+  jsPlugins: [...(preset.jsPlugins ?? []), { name: "anti-slop", specifier: antiSlop }],
   rules,
-  // The anti-slop remainder is vendored; lint it where it comes from.
-  ignorePatterns: [...preset.ignorePatterns, "tools/**"],
   overrides: [
     ...(preset.overrides ?? []),
     {

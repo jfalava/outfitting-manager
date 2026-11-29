@@ -82,12 +82,12 @@ export async function detectLinuxPackageManager(
   const osReleasePath = options.osReleasePath ?? "/etc/os-release";
   const readOsRelease = options.readOsRelease ?? ((path: string) => readFile(path, "utf8"));
   const which = options.which ?? defaultWhich;
-  const osRelease = await readOsRelease(osReleasePath).catch((cause) => {
+  const osRelease = await readOsRelease(osReleasePath).catch((error) => {
     if (options.requested !== undefined) {
       return "";
     }
-    const message = errorMessage(cause);
-    throw new Error(`Unable to read ${osReleasePath}: ${message}`, { cause });
+    const message = errorMessage(error);
+    throw new Error(`Unable to read ${osReleasePath}: ${message}`, { cause: error });
   });
 
   const family = linuxDistributionFamily(osRelease);

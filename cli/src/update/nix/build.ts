@@ -79,9 +79,9 @@ async function verifyOutputLock(options: NixBuildOptions): Promise<void> {
       readFile(options.lockPath),
       readFile(options.outputLockPath),
     ]);
-  } catch (cause) {
+  } catch (error) {
     throw new Error("Nix build succeeded but did not produce its evaluated flake.lock.", {
-      cause,
+      cause: error,
     });
   }
   if (!referenceLock.equals(buildLock)) {

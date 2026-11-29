@@ -212,10 +212,10 @@ export function readFontNames(bytes: Uint8Array, sourcePath: string): FontNameRe
     if (tag === "OTTO" || tag === "true" || tag === "\0\u0001\0\0") {
       return parseNameTable(nameTableBytes(bytes, 0));
     }
-  } catch (cause) {
-    const detail = errorMessage(cause);
+  } catch (error) {
+    const detail = errorMessage(error);
     throw new Error(`Unable to read OpenType names from ${sourcePath}: ${detail}`, {
-      cause: cause,
+      cause: error,
     });
   }
   throw new Error(`Unsupported font sfnt tag in ${sourcePath}.`);

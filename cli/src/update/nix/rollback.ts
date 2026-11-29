@@ -38,11 +38,11 @@ export interface RollbackPaths {
 async function resolvedOrUndefined(path: string): Promise<string | undefined> {
   try {
     return await realpath(path);
-  } catch (cause) {
-    if (isNotFound(cause)) {
+  } catch (error) {
+    if (isNotFound(error)) {
       return undefined;
     }
-    throw cause;
+    throw error;
   }
 }
 

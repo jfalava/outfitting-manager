@@ -20,11 +20,11 @@ export async function storedSecret(service: string, name: string): Promise<strin
       service,
       name,
     });
-  } catch (cause) {
-    if (isUnavailableSecretsStore(cause)) {
+  } catch (error) {
+    if (isUnavailableSecretsStore(error)) {
       return null;
     }
-    throw cause;
+    throw error;
   }
 }
 

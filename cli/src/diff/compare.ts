@@ -251,8 +251,8 @@ export function parseWingetExport(content: string): string[] {
   let parsed: object;
   try {
     parsed = JSON.parse(content) as object;
-  } catch (cause) {
-    throw new Error(`Unable to parse WinGet export: ${errorMessage(cause)}`, { cause });
+  } catch (error) {
+    throw new Error(`Unable to parse WinGet export: ${errorMessage(error)}`, { cause: error });
   }
 
   const decoded = decodeWingetExport(parsed);
@@ -473,8 +473,8 @@ async function compareNixSection(
       profile,
       platform: context.platform,
     });
-  } catch (cause) {
-    return unavailableSection("nix", errorMessage(cause));
+  } catch (error) {
+    return unavailableSection("nix", errorMessage(error));
   }
   if (repo.flakeKind === "none") {
     return skippedSection(
@@ -637,8 +637,8 @@ async function collectSections(
     let section: DiffSection;
     try {
       section = await compareSection(manager, options.profiles, context);
-    } catch (cause) {
-      section = unavailableSection(manager, errorMessage(cause));
+    } catch (error) {
+      section = unavailableSection(manager, errorMessage(error));
     }
     sections.push(section);
     options.onProgress?.({

@@ -172,8 +172,8 @@ function requiredTextPrompt(
     }
     try {
       return Effect.succeed(options.normalize(trimmed));
-    } catch (cause) {
-      return Effect.fail(errorMessage(cause));
+    } catch (error) {
+      return Effect.fail(errorMessage(error));
     }
   };
   const prompt =
@@ -196,8 +196,8 @@ function optionalTextPrompt(
     }
     try {
       return Effect.succeed(normalize(trimmed));
-    } catch (cause) {
-      return Effect.fail(errorMessage(cause));
+    } catch (error) {
+      return Effect.fail(errorMessage(error));
     }
   };
   return withTerminalInput(
@@ -641,11 +641,11 @@ async function readExistingConfig(
   let contents: string;
   try {
     contents = await readFile(configPath, "utf8");
-  } catch (cause) {
-    if (isNotFound(cause)) {
+  } catch (error) {
+    if (isNotFound(error)) {
       return undefined;
     }
-    throw cause;
+    throw error;
   }
 
   const config = await loadConfig({ stateRoot: stateRootPath, configPath });

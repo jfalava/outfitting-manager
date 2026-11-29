@@ -21,11 +21,11 @@ const pullOne = (machine: string, kind: string, outPath: string) =>
     }
 
     const destination = yield* tryPromise(() =>
-      lstat(outPath).catch((cause: unknown) => {
-        if (isNotFound(cause)) {
+      lstat(outPath).catch((error: unknown) => {
+        if (isNotFound(error)) {
           return undefined;
         }
-        throw cause;
+        throw error;
       }),
     );
     if (destination?.isSymbolicLink()) {

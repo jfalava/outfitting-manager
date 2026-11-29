@@ -683,14 +683,14 @@ export function parseByorContractJson(contents: string, path = BYOR_CONTRACT_PAT
   let parsed: JsonValue;
   try {
     parsed = JSON.parse(contents) as JsonValue;
-  } catch (cause) {
-    throw new Error(`${path} is not valid JSON.`, { cause });
+  } catch (error) {
+    throw new Error(`${path} is not valid JSON.`, { cause: error });
   }
   try {
     return parseByorContract(parsed);
-  } catch (cause) {
-    throw new Error(`${path} is an invalid BYOR manifest: ${errorMessage(cause)}`, {
-      cause,
+  } catch (error) {
+    throw new Error(`${path} is an invalid BYOR manifest: ${errorMessage(error)}`, {
+      cause: error,
     });
   }
 }
@@ -705,8 +705,10 @@ export async function readByorContractFile(
   let filePath: string;
   try {
     filePath = await realpath(join(realRoot, manifestPath));
-  } catch (cause) {
-    throw new Error(`BYOR manifest \`${manifestPath}\` is missing from ${realRoot}.`, { cause });
+  } catch (error) {
+    throw new Error(`BYOR manifest \`${manifestPath}\` is missing from ${realRoot}.`, {
+      cause: error,
+    });
   }
   const fromRoot = relative(realRoot, filePath);
   if (fromRoot === ".." || fromRoot.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`)) {
@@ -937,10 +939,10 @@ async function validatePackageBackend(options: {
   let packages: string[];
   try {
     packages = parseLinuxPackageManifest(await readFile(manifestPath, "utf8"));
-  } catch (cause) {
+  } catch (error) {
     throw new Error(
-      `BYOR profile \`${options.profile}\` has an invalid ${options.backend} manifest ${options.declaration.manifest}: ${errorMessage(cause)}`,
-      { cause },
+      `BYOR profile \`${options.profile}\` has an invalid ${options.backend} manifest ${options.declaration.manifest}: ${errorMessage(error)}`,
+      { cause: error },
     );
   }
   if (packages.length === 0) {
@@ -996,10 +998,10 @@ async function validateWingetManifest(options: {
   let packages: ReturnType<typeof parseWindowsPackageList>;
   try {
     packages = parseWindowsPackageList(await readFile(manifestPath, "utf8"), options.manifest);
-  } catch (cause) {
+  } catch (error) {
     throw new Error(
-      `BYOR profile \`${options.profile}\` has an invalid winget manifest ${options.manifest}: ${errorMessage(cause)}`,
-      { cause },
+      `BYOR profile \`${options.profile}\` has an invalid winget manifest ${options.manifest}: ${errorMessage(error)}`,
+      { cause: error },
     );
   }
   if (packages.length === 0) {
@@ -1019,9 +1021,9 @@ async function validateOptionalSharedFile(options: {
   const content = await readDeclaredFile(options.root, options.relative, subject);
   try {
     options.parse?.(content);
-  } catch (cause) {
-    throw new Error(`${subject} is invalid (${options.relative}): ${errorMessage(cause)}`, {
-      cause,
+  } catch (error) {
+    throw new Error(`${subject} is invalid (${options.relative}): ${errorMessage(error)}`, {
+      cause: error,
     });
   }
 }
@@ -1030,8 +1032,8 @@ async function resolveByorRoot(candidate: string): Promise<string> {
   let root: string;
   try {
     root = await realpath(candidate);
-  } catch (cause) {
-    throw new Error(`BYOR repository does not exist: ${candidate}.`, { cause });
+  } catch (error) {
+    throw new Error(`BYOR repository does not exist: ${candidate}.`, { cause: error });
   }
   if (!(await stat(root)).isDirectory()) {
     throw new Error(`BYOR repository is not a directory: ${root}.`);

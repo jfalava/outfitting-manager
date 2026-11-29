@@ -244,11 +244,11 @@ async function readExistingManifest(target: string): Promise<string | undefined>
       throw new Error(`Refusing to read non-regular manifest file ${target}.`);
     }
     return await readFile(target, "utf8");
-  } catch (cause) {
-    if (isNotFound(cause)) {
+  } catch (error) {
+    if (isNotFound(error)) {
       return undefined;
     }
-    throw cause;
+    throw error;
   }
 }
 

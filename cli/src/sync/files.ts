@@ -94,13 +94,13 @@ async function isGitTrackedAt(absolutePath: string): Promise<boolean> {
       canonicalPath = resolvePath(existingDirectory, relative(directory, absolutePath));
       directory = existingDirectory;
       break;
-    } catch (cause) {
-      if (!isGitExecutionError(cause) || cause.code !== "ENOENT") {
-        throw cause;
+    } catch (error) {
+      if (!isGitExecutionError(error) || error.code !== "ENOENT") {
+        throw error;
       }
       const parent = dirname(directory);
       if (parent === directory) {
-        throw cause;
+        throw error;
       }
       directory = parent;
     }
@@ -114,11 +114,11 @@ async function isGitTrackedAt(absolutePath: string): Promise<boolean> {
       { encoding: "utf8" },
     );
     root = await realpath(stdout.trim());
-  } catch (cause) {
-    if (isOutsideGitRepository(cause)) {
+  } catch (error) {
+    if (isOutsideGitRepository(error)) {
       return false;
     }
-    throw cause;
+    throw error;
   }
 
   if (!root) {
@@ -129,11 +129,11 @@ async function isGitTrackedAt(absolutePath: string): Promise<boolean> {
   try {
     await execFileAsync("git", ["-C", root, "ls-files", "--error-unmatch", "--", repositoryPath]);
     return true;
-  } catch (cause) {
-    if (isUntrackedPath(cause)) {
+  } catch (error) {
+    if (isUntrackedPath(error)) {
       return false;
     }
-    throw cause;
+    throw error;
   }
 }
 
@@ -142,11 +142,11 @@ export async function isGitTrackedFile(path: string): Promise<boolean> {
   if (await isGitTrackedAt(requestedPath)) {
     return true;
   }
-  const target = await realpath(requestedPath).catch((cause: unknown) => {
-    if (isGitExecutionError(cause) && cause.code === "ENOENT") {
+  const target = await realpath(requestedPath).catch((error: unknown) => {
+    if (isGitExecutionError(error) && error.code === "ENOENT") {
       return requestedPath;
     }
-    throw cause;
+    throw error;
   });
   return target !== requestedPath && isGitTrackedAt(target);
 }

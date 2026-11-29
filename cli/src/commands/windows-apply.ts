@@ -404,11 +404,11 @@ function isMissingPathError(cause: unknown): boolean {
 async function isFile(path: string): Promise<boolean> {
   try {
     return (await stat(path)).isFile();
-  } catch (cause) {
-    if (isMissingPathError(cause)) {
+  } catch (error) {
+    if (isMissingPathError(error)) {
       return false;
     }
-    throw cause;
+    throw error;
   }
 }
 
@@ -441,8 +441,8 @@ async function readScoopBinTargets(prefix: string): Promise<ScoopBinInspection> 
       return { kind: "unknown", reason: "installed Scoop manifest has an empty bin target" };
     }
     return targets.length === 0 ? { kind: "no-binaries" } : { kind: "targets", targets };
-  } catch (cause) {
-    return { kind: "unknown", reason: errorMessage(cause) };
+  } catch (error) {
+    return { kind: "unknown", reason: errorMessage(error) };
   }
 }
 
@@ -463,11 +463,11 @@ async function readScoopShimTarget(shimExecutable: string): Promise<ScoopShimTar
     const shim = await readFile(shimPath, "utf8");
     const path = /^path\s*=\s*"([^"\r\n]+)"\s*$/im.exec(shim)?.[1];
     return path === undefined || !isAbsolute(path) ? { kind: "invalid" } : { kind: "target", path };
-  } catch (cause) {
-    if (isMissingPathError(cause)) {
+  } catch (error) {
+    if (isMissingPathError(error)) {
       return { kind: "missing" };
     }
-    throw cause;
+    throw error;
   }
 }
 
@@ -521,8 +521,8 @@ async function inspectScoopBinTargets(
     let exists: boolean | undefined;
     try {
       exists = await scoopBinTargetExists(target, prefix, whichFn, requireCommandResolution);
-    } catch (cause) {
-      unknownReason ??= errorMessage(cause);
+    } catch (error) {
+      unknownReason ??= errorMessage(error);
       continue;
     }
     if (exists === undefined) {
@@ -585,8 +585,8 @@ async function inspectScoopPackageBins(
       };
     }
     return inspectScoopBinTargets(prefix, targets, whichFn, requireCommandResolution);
-  } catch (cause) {
-    return { kind: "unknown", reason: errorMessage(cause) };
+  } catch (error) {
+    return { kind: "unknown", reason: errorMessage(error) };
   }
 }
 

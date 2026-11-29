@@ -154,11 +154,11 @@ async function readWindowsLockFile(path: string): Promise<WindowsLock | undefine
   let content: string;
   try {
     content = await readFile(path, "utf8");
-  } catch (cause) {
-    if (isNotFound(cause)) {
+  } catch (error) {
+    if (isNotFound(error)) {
       return undefined;
     }
-    throw cause;
+    throw error;
   }
   const decoded = decodeWindowsLock(JSON.parse(content) as object);
   if (Option.isNone(decoded)) {
