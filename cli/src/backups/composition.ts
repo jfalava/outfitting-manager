@@ -48,6 +48,7 @@ function mergeValue(
 }
 
 function mergeTable(left: TomlTable, right: TomlTable, path = ""): TomlTable {
+  // oxlint-disable-next-line quality/no-known-value-widening -- a mutable accumulator seeded with a copy; later writes need the open type.
   const result: TomlTable = { ...left };
   for (const [key, value] of Object.entries(right)) {
     const currentPath = path.length > 0 ? `${path}.${key}` : key;
@@ -59,6 +60,7 @@ function mergeTable(left: TomlTable, right: TomlTable, path = ""): TomlTable {
       result[key] = isTable(value) ? mergeTable({}, value, currentPath) : value;
     }
   }
+  // oxlint-disable-next-line quality/no-known-value-widening -- the merged table; its keys come from the documents at run time.
   return result;
 }
 

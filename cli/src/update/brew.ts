@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { Console, Effect } from "effect";
+import { Console, Effect, Match } from "effect";
 
 import { configuredProfile, loadConfig, resolveOutfittingRepo } from "@/config";
 import type { ManagerConfig } from "@/config";
@@ -38,7 +38,12 @@ export function parseBrewfileManifest(brewfile: string): BrewfileManifest {
     if (name === undefined || name.length === 0) {
       continue;
     }
-    const key = kind === "tap" ? "taps" : kind === "brew" ? "formulae" : "casks";
+    const key = Match.value(kind).pipe(
+      Match.withReturnType<keyof typeof seen>(),
+      Match.when("tap", () => "taps"),
+      Match.when("brew", () => "formulae"),
+      Match.orElse(() => "casks"),
+    );
     if (seen[key].has(name.toLowerCase())) {
       continue;
     }

@@ -1,5 +1,7 @@
 import { inflateRawSync } from "node:zlib";
 
+import { Match } from "effect";
+
 interface ZipDirectory {
   entryCount: number;
   offset: number;
@@ -116,12 +118,11 @@ function extractEntry(archive: Uint8Array, view: DataView, entry: ZipEntry): Uin
     "Downloaded release has a truncated executable entry.",
   );
   const compressed = archive.subarray(dataOffset, dataOffset + entry.compressedSize);
-  const binary =
-    entry.compressionMethod === 0
-      ? compressed
-      : entry.compressionMethod === 8
-        ? new Uint8Array(inflateRawSync(compressed))
-        : undefined;
+  const binary = Match.value(entry.compressionMethod).pipe(
+    Match.when(0, () => compressed),
+    Match.when(8, () => new Uint8Array(inflateRawSync(compressed))),
+    Match.orElse(() => undefined),
+  );
   if (!binary) {
     throw new Error(
       `Downloaded release uses unsupported ZIP compression method ${entry.compressionMethod}.`,

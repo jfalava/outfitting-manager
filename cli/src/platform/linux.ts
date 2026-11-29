@@ -40,9 +40,9 @@ export function parseOsRelease(content: string): Readonly<Record<string, string>
 
 export function linuxDistributionFamily(content: string): LinuxDistributionFamily {
   const values = parseOsRelease(content);
-  const identifiers = [values["ID"], ...(values["ID_LIKE"]?.split(/\s+/) ?? [])]
-    .filter((value): value is string => value !== undefined)
-    .map((value) => value.toLowerCase());
+  const identifiers = [values["ID"], ...(values["ID_LIKE"]?.split(/\s+/) ?? [])].flatMap((value) =>
+    value === undefined ? [] : [value.toLowerCase()],
+  );
 
   if (identifiers.some((value) => DEBIAN_IDENTIFIERS.has(value))) {
     return "debian";

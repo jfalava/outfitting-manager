@@ -1,12 +1,12 @@
 import { writeSync } from "node:fs";
 
-import { Cause, Context, Effect, Exit, Schema, Terminal } from "effect";
+import { Cause, Context, Effect, Exit, Match, Schema, Terminal } from "effect";
 
 export type TerminalAlert = "password-required" | "error";
 
 export interface TerminalAlertStream {
   readonly isTTY?: boolean;
-  write(chunk: string): unknown;
+  write(chunk: string): void;
 }
 
 const ALERT_BELL = "\u0007";
@@ -213,7 +213,12 @@ export function createTerminalSession(
           : outcome === "idle" || cancelled
             ? "idle"
             : "done";
-      const label = next === "error" ? "Failed" : next === "idle" ? "Cancelled" : "Done";
+      const label = Match.value(next).pipe(
+        Match.when("error", () => "Failed"),
+        Match.when("idle", () => "Cancelled"),
+        Match.when("done", () => "Done"),
+        Match.exhaustive,
+      );
       if (next === "idle") {
         summary = undefined;
       }

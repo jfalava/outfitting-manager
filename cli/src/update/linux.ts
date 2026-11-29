@@ -585,10 +585,12 @@ function reconcileOwnership(
       owned(ownership, owner, command.manager).filter((name) => inventory.installed.has(name)),
     );
   }
-  const shared = declared
-    .map((spec) => installedIdentity(spec, inventory))
-    .filter((name): name is string => name !== undefined)
-    .filter((name) => otherOwners(ownership, profile, command.manager, name).length > 0);
+  const shared = declared.flatMap((spec) => {
+    const name = installedIdentity(spec, inventory);
+    return name !== undefined && otherOwners(ownership, profile, command.manager, name).length > 0
+      ? [name]
+      : [];
+  });
   setOwned(ownership, profile, command.manager, [
     ...owned(ownership, profile, command.manager),
     ...shared,

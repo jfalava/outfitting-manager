@@ -23,8 +23,7 @@ export const antiSlopEffect = {
     "anti-slop-effect/no-manual-tag-comparison": "error",
     "anti-slop-effect/no-manual-tagged-construction": "error",
     "anti-slop-effect/no-service-constructor-imports": "error",
-    // Pending, as the preset rules below.
-    "anti-slop-effect/prefer-effect-match": "off", // 28 (cli)
+    "anti-slop-effect/prefer-effect-match": "error",
   } satisfies DummyRuleMap,
 };
 
@@ -154,25 +153,11 @@ const plugins: NonNullable<OxlintConfig["plugins"]> = [
   "promise",
 ];
 
-// @cloudflare/oxlint-config rules that fail today, with their finding counts.
-// Off until each is fixed or kept off with a reason (its migrate-oxlint-config skill).
-const pendingRules: DummyRuleMap = {
-  "anti-slop/require-safety-comment-for-type-assertion": "off", // 31 (new to this repo)
-  "no-empty": "off", // 1
-  "quality/no-array-filter-map": "off", // 4
-  "quality/no-known-value-widening": "off", // 4
-  "quality/no-unknown-returns": "off", // 2
-  "typescript/no-misused-promises": "off", // 3
-  "typescript/return-await": "off", // 1
-  "vitest/require-to-throw-message": "off", // 1
-};
-
 const rules: DummyRuleMap = {
   ...preset.rules,
   ...recommended.rules,
   ...builtinRules,
   ...antiSlopRules,
-  ...pendingRules,
 };
 
 // The preset relaxes these in test files; tests stay as strict as the rest of the code.

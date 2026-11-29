@@ -2,7 +2,7 @@ import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Console, Effect, Option, Schema } from "effect";
+import { Console, Effect, Match, Option, Schema } from "effect";
 
 import {
   parseWindowsPackageList,
@@ -235,9 +235,9 @@ const WingetExportSchema = Schema.Struct({
 const decodeWingetExport = Schema.decodeUnknownOption(WingetExportSchema);
 
 export function parseWingetExport(content: string): string[] {
-  let parsed: object;
+  let parsed: unknown;
   try {
-    parsed = JSON.parse(content) as object;
+    parsed = JSON.parse(content);
   } catch (error) {
     throw new Error(`Unable to parse WinGet export: ${errorMessage(error)}`, { cause: error });
   }
@@ -434,6 +434,7 @@ async function compareLinuxSection(
   };
 }
 
+// SAFETY: inherits every Console method from console and replaces only log.
 const quietConsole = Object.assign(Object.create(console), {
   log: () => undefined,
 }) as Console.Console;
@@ -513,12 +514,12 @@ async function compareNixSection(
 }
 
 function selectedManagers(platform: DiffPlatform, requested: string | undefined): DiffManager[] {
-  const allowed =
-    platform === "macos"
-      ? MACOS_MANAGERS
-      : platform === "windows"
-        ? WINDOWS_MANAGERS
-        : LINUX_MANAGERS;
+  const allowed = Match.value(platform).pipe(
+    Match.when("macos", () => MACOS_MANAGERS),
+    Match.when("windows", () => WINDOWS_MANAGERS),
+    Match.when("linux", () => LINUX_MANAGERS),
+    Match.exhaustive,
+  );
   if (requested === undefined || requested === "all") {
     return platform === "linux" ? ["apt"] : [...allowed];
   }
@@ -586,11 +587,11 @@ export async function collectDiff(options: CollectDiffOptions): Promise<Platform
     source:
       linuxSource?.root ??
       envValue("OUTFITTING_REPO") ??
-      (config.source?.kind === "local"
-        ? config.source.path
-        : config.source?.kind === "remote"
-          ? sparseSourceRoot(config.stateRoot)
-          : "Source (not configured)"),
+      Match.value(config.source).pipe(
+        Match.when({ kind: "local" }, (source) => source.path),
+        Match.when({ kind: "remote" }, () => sparseSourceRoot(config.stateRoot)),
+        Match.orElse(() => "Source (not configured)"),
+      ),
     sections,
     differences: sections.some((section) => section.status === "different"),
     unavailable: sections.some((section) => section.status === "unavailable"),

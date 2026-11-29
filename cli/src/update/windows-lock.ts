@@ -162,7 +162,7 @@ async function readWindowsLockFile(path: string): Promise<WindowsLock | undefine
     }
     throw error;
   }
-  const decoded = decodeWindowsLock(JSON.parse(content) as object);
+  const decoded = decodeWindowsLock(JSON.parse(content));
   if (Option.isNone(decoded)) {
     throw new Error(`Invalid Windows lockfile: ${path}`);
   }

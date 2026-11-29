@@ -47,6 +47,8 @@ function storage() {
       get: async (key: string) => blobs.get(key) ?? null,
     },
   };
+  // SAFETY: a test double. The Worker calls only these binding methods; a call to anything
+  // else fails the test.
   // oxlint-disable-next-line quality/no-chained-type-assertions -- the stand-ins implement only the binding methods the Worker calls.
   return { env: partialEnv as unknown as Env, blobs };
 }

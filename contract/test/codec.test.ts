@@ -4,7 +4,9 @@ import { decodeResponse, encodeResponse, ErrorBody, PushResponse, Sha256 } from 
 
 describe("encodeResponse", () => {
   test("rejects an invalid hash at encode time", () => {
-    expect(() => encodeResponse(PushResponse, { hash: "nope", size: 1 })).toThrow();
+    expect(() => encodeResponse(PushResponse, { hash: "nope", size: 1 })).toThrow(
+      "Expected a string matching the RegExp ^[0-9a-f]{64}$",
+    );
   });
 });
 

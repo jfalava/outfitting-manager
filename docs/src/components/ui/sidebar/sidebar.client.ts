@@ -161,7 +161,9 @@ function initPersistence(root: HTMLElement): (() => void) | null {
   function save() {
     try {
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify(readState()));
-    } catch {}
+    } catch {
+      // Storage can be unavailable or full; the sidebar then just isn't restored.
+    }
   }
 
   // Observe state changes on each group's trigger.
@@ -211,6 +213,8 @@ function initPersistence(root: HTMLElement): (() => void) | null {
     if (e.key !== "/") {
       return;
     }
+    // SAFETY: on a non-HTML element, such as an SVG, isContentEditable is undefined and
+    // counts as not editable.
     const active = document.activeElement as HTMLElement | null;
     if (
       active &&

@@ -1,4 +1,4 @@
-import { Console, Effect, Schema } from "effect";
+import { Console, Effect, Match, Schema } from "effect";
 import { Argument, Command, Flag, Prompt } from "effect/cli";
 
 import { outputPreviews } from "@/debug/output";
@@ -26,19 +26,25 @@ const waitForSampleInput = Effect.fn(function* (preview: OutputPreview) {
     permission: "Approve sample plan",
     question: "Sample answer required",
   }[preview.input];
-  const prompt =
-    preview.input === "auth"
-      ? Prompt.Password({ message: "Sample credential (dummy input only; never saved)" }).pipe(
-          Effect.as(true),
-        )
-      : preview.input === "permission"
-        ? Prompt.Confirm({
-            message: "Approve this sample plan? Nothing will be changed.",
-            initial: false,
-          })
-        : Prompt.String({ message: "Sample answer (discarded)", default: "workstation" }).pipe(
-            Effect.as(true),
-          );
+  const prompt = Match.value(preview.input).pipe(
+    Match.when("auth", () =>
+      Prompt.Password({ message: "Sample credential (dummy input only; never saved)" }).pipe(
+        Effect.as(true),
+      ),
+    ),
+    Match.when("permission", () =>
+      Prompt.Confirm({
+        message: "Approve this sample plan? Nothing will be changed.",
+        initial: false,
+      }),
+    ),
+    Match.when("question", () =>
+      Prompt.String({ message: "Sample answer (discarded)", default: "workstation" }).pipe(
+        Effect.as(true),
+      ),
+    ),
+    Match.exhaustive,
+  );
   const approved = yield* withTerminalInput(prompt, preview.input, label);
   if (!approved) {
     const session = yield* TerminalSession;

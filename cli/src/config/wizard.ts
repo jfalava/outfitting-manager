@@ -1,7 +1,7 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import { Console, Context, Effect, Option, Result } from "effect";
+import { Console, Context, Effect, Match, Option, Result } from "effect";
 import { Command, Flag, Prompt } from "effect/cli";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 
@@ -652,6 +652,8 @@ async function readExistingConfig(
   }
 
   const config = await loadConfig({ stateRoot: stateRootPath, configPath });
+  // SAFETY: loadConfig above has just read and validated this file against the config schema,
+  // which covers every key this document type reads.
   const document = parseToml(contents) as ExistingWizardConfigDocument;
   return { contents, document, declarations: config.declarations };
 }
@@ -1400,12 +1402,17 @@ function continueNixSetup(
       );
       return [`${prefix} nix dry-run --no-refresh --no-push`];
     }
-    const message =
-      platform === "macos"
-        ? "Activate the nix-darwin system now? This may require administrator access."
-        : platform === "nixos"
-          ? "Switch this NixOS system now? This requires administrator access."
-          : "Activate the selected Home Manager profile now?";
+    const message = Match.value(platform).pipe(
+      Match.when(
+        "macos",
+        () => "Activate the nix-darwin system now? This may require administrator access.",
+      ),
+      Match.when(
+        "nixos",
+        () => "Switch this NixOS system now? This requires administrator access.",
+      ),
+      Match.orElse(() => "Activate the selected Home Manager profile now?"),
+    );
     if (yield* confirm(message)) {
       yield* withActivity(
         "Switching the Nix profile",

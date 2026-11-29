@@ -57,6 +57,7 @@ export const provider: SearchProvider = {
     }
     const baseUrl = new URL(import.meta.env.BASE_URL ?? "/", window.location.origin);
     const pagefindUrl = new URL("pagefind/pagefind.js", baseUrl);
+    // SAFETY: pagefind.js is the Pagefind bundle the build writes, which exports this API.
     pagefind = (await import(/* @vite-ignore */ pagefindUrl.href)) as PagefindApi;
     await pagefind.init();
   },

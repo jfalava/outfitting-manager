@@ -233,6 +233,8 @@ function normalizeDeclarations(decoded: DecodedConfig): ByorContract | undefined
       windows === undefined
         ? { schema: BYOR_CONTRACT_SCHEMA, profiles: decoded.profiles }
         : { schema: BYOR_CONTRACT_SCHEMA, profiles: decoded.profiles, windows };
+    // SAFETY: raw holds only decoded TOML values, which are JSON values; parseByorContract
+    // validates the whole contract with its schema.
     const contract = parseByorContract(raw as Parameters<typeof parseByorContract>[0]);
     const reserved = declarationPaths(contract).filter(isReservedSourcePath);
     if (reserved.length > 0) {

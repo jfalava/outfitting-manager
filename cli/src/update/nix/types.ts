@@ -19,5 +19,6 @@ export const NIX_RECOVERY_PHASES = [
 ] as const satisfies readonly NixRecoveryPhase[];
 
 export function isNixRecoveryPhase(value: string): value is NixRecoveryPhase {
+  // SAFETY: widened only to look up an arbitrary string; the result is what narrows it.
   return (NIX_RECOVERY_PHASES as readonly string[]).includes(value);
 }
