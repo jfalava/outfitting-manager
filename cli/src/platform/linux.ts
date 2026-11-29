@@ -29,9 +29,9 @@ export function parseOsRelease(content: string): Readonly<Record<string, string>
     const value = match.groups.value.trim();
     const unquoted =
       value.startsWith('"') && value.endsWith('"')
-        ? value.slice(1, -1).replaceAll('\\"', '"')
+        ? value.slice(1, -1).replaceAll(String.raw`\"`, '"')
         : value.startsWith("'") && value.endsWith("'")
-          ? value.slice(1, -1).replaceAll("\\'", "'")
+          ? value.slice(1, -1).replaceAll(String.raw`\'`, "'")
           : value;
     entries.push([match.groups.key, unquoted]);
   }

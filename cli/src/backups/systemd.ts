@@ -8,7 +8,10 @@ import type { SettingsData } from "./settings.ts";
 
 // systemd expands % specifiers everywhere and $ variables in ExecStart.
 const escape = (value: string) =>
-  value.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%");
+  value
+    .replaceAll("\\", String.raw`\\`)
+    .replaceAll('"', String.raw`\"`)
+    .replaceAll("%", "%%");
 const quoted = (value: string) => `"${escape(value)}"`;
 const argument = (value: string) => quoted(value.replaceAll("$", () => "$$"));
 

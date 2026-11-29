@@ -657,7 +657,7 @@ function backupPreviews(platform: HostPlatform): OutputPreview[] {
         platform === "windows"
           ? formatScheduledTask(
               `${home}/bin/outfitting-manager.exe`,
-              "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+              String.raw`C:\Program Files\PowerShell\7\pwsh.exe`,
               `${home}/AppData/Local/rustic-backup/run-hidden.js`,
               settings,
             )

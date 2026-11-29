@@ -84,7 +84,7 @@ export function formatScheduledTask(
   // `conhost --headless` also hides it but always exits 0.
   const systemRoot =
     Object.entries(config.environment).find(([key]) => key.toUpperCase() === "SYSTEMROOT")?.[1] ??
-    "C:\\Windows";
+    String.raw`C:\Windows`;
   const args = [
     launcher,
     pwsh,

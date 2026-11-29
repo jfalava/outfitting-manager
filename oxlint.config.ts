@@ -167,7 +167,6 @@ const pendingRules: DummyRuleMap = {
   "typescript/use-unknown-in-catch-callback-variable": "off", // 1
   "unicorn/prefer-at": "off", // 2
   "unicorn/prefer-dom-node-append": "off", // 6
-  "unicorn/prefer-string-raw": "off", // 7
   "vitest/require-to-throw-message": "off", // 1
 };
 
