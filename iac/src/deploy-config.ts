@@ -175,7 +175,6 @@ function resolveDomain(
   return fromFile?.domain ?? DEFAULT_DEPLOY_CONFIG.domain;
 }
 
-// oxlint-disable-next-line complexity -- one pickString per worker field
 function resolveWorkers(
   overrides: DeployOverrides | undefined,
   fromFile: Partial<DeployConfig> | undefined,
