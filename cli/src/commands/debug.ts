@@ -1,9 +1,11 @@
 import { Console, Effect, Schema } from "effect";
 import { Argument, Command, Flag, Prompt } from "effect/cli";
 
-import { outputPreviews, type OutputPreview } from "@/debug/output";
+import { outputPreviews } from "@/debug/output";
+import type { OutputPreview } from "@/debug/output";
 import { CliFailure } from "@/errors";
-import { checkNixosHost, type HostPlatform } from "@/platform";
+import { checkNixosHost } from "@/platform";
+import type { HostPlatform } from "@/platform";
 import { TerminalSession, withTerminalInput } from "@/terminal-alert";
 import { ui } from "@/ui";
 
@@ -125,7 +127,7 @@ export const makeDebugCommand = (hostPlatform: HostPlatform) =>
             ),
           ),
           delay: Flag.Int("delay-ms").pipe(
-            Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 60000 }))),
+            Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 60_000 }))),
             Flag.withDefault(500),
             Flag.withDescription(
               "Pause per sample operation (0–60000 ms); zero for automated checks.",
@@ -138,7 +140,7 @@ export const makeDebugCommand = (hostPlatform: HostPlatform) =>
         },
         ({ command, platform, state, delay, list }) =>
           Effect.gen(function* () {
-            const selector = command.join(" ").trim().replace(/\s+/g, " ");
+            const selector = command.join(" ").trim().replaceAll(/\s+/g, " ");
             const path = selector === "upgrade" ? "self-update" : selector;
             const previews = outputPreviews(platform).filter(
               (preview) =>

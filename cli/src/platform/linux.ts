@@ -29,9 +29,9 @@ export function parseOsRelease(content: string): Readonly<Record<string, string>
     const value = match.groups.value.trim();
     const unquoted =
       value.startsWith('"') && value.endsWith('"')
-        ? value.slice(1, -1).replaceAll('\\"', '"')
+        ? value.slice(1, -1).replaceAll(String.raw`\"`, '"')
         : value.startsWith("'") && value.endsWith("'")
-          ? value.slice(1, -1).replaceAll("\\'", "'")
+          ? value.slice(1, -1).replaceAll(String.raw`\'`, "'")
           : value;
     entries.push([match.groups.key, unquoted]);
   }
@@ -82,7 +82,7 @@ export async function detectLinuxPackageManager(
   const osReleasePath = options.osReleasePath ?? "/etc/os-release";
   const readOsRelease = options.readOsRelease ?? ((path: string) => readFile(path, "utf8"));
   const which = options.which ?? defaultWhich;
-  const osRelease = await readOsRelease(osReleasePath).catch((error) => {
+  const osRelease = await readOsRelease(osReleasePath).catch((error: unknown) => {
     if (options.requested !== undefined) {
       return "";
     }

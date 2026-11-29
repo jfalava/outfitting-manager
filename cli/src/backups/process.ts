@@ -87,7 +87,7 @@ export const successful = Effect.fn("successful")(function* (
 ) {
   if (output.exitCode !== 0) {
     return yield* new BackupError({
-      message: `${operation} exited ${output.exitCode}: ${output.stderr.slice(-4_000)}`,
+      message: `${operation} exited ${output.exitCode}: ${output.stderr.slice(-4000)}`,
     });
   }
   return output;

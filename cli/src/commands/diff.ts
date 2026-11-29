@@ -2,13 +2,8 @@ import * as cliProgress from "cli-progress";
 import { Console, Effect, Option } from "effect";
 import { Command, Flag } from "effect/cli";
 
-import {
-  collectDiff,
-  hasDifferences,
-  type DiffPlatform,
-  type DiffProgress,
-  type DiffSection,
-} from "@/diff";
+import { collectDiff, hasDifferences } from "@/diff";
+import type { DiffPlatform, DiffProgress, DiffSection } from "@/diff";
 import { tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
 import { ui } from "@/ui";

@@ -4,26 +4,22 @@ import { dirname, join } from "node:path";
 
 import { Console, Effect, Schema } from "effect";
 
-import { loadConfig, type ManagerConfig } from "@/config";
+import { loadConfig } from "@/config";
+import type { ManagerConfig } from "@/config";
 import { tryPromise } from "@/effect";
 import { CliFailure, toCliFailure, isNotFound } from "@/errors";
 import type { ManifestFetcher } from "@/fetch/github";
-import {
-  detectLinuxPackageManager,
-  type DetectLinuxPackageManagerOptions,
-  type LinuxPackageManager,
-} from "@/platform/linux";
-import { runCommand, which, type RunCommandResult } from "@/process";
+import { detectLinuxPackageManager } from "@/platform/linux";
+import type { DetectLinuxPackageManagerOptions, LinuxPackageManager } from "@/platform/linux";
+import { runCommand, which } from "@/process";
+import type { RunCommandResult } from "@/process";
 import { parseLinuxPackageManifest } from "@/source/linux-manifest";
 import { TerminalSession } from "@/terminal-alert";
 import { ui } from "@/ui";
-import { logCommandOutput, withProgress, type ProgressRenderer } from "@/ui/progress";
-import {
-  prepareLinuxSource,
-  readLinuxManifest,
-  resolveLinuxProfile,
-  type LinuxSource,
-} from "@/update/linux-source";
+import { logCommandOutput, withProgress } from "@/ui/progress";
+import type { ProgressRenderer } from "@/ui/progress";
+import { prepareLinuxSource, readLinuxManifest, resolveLinuxProfile } from "@/update/linux-source";
+import type { LinuxSource } from "@/update/linux-source";
 
 const LINUX_OWNERSHIP_FILE = "linux-package-ownership.json";
 

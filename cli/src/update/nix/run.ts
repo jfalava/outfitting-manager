@@ -4,13 +4,10 @@ import { join } from "node:path";
 
 import { Console, Effect } from "effect";
 
-import { configuredProfile, loadConfig, type ManagerConfig } from "@/config";
-import {
-  physicalPath,
-  resolveOutfittingRepo,
-  type NixFlakeRepo,
-  type OutfittingRepo,
-} from "@/config/repo";
+import { configuredProfile, loadConfig } from "@/config";
+import type { ManagerConfig } from "@/config";
+import { physicalPath, resolveOutfittingRepo } from "@/config/repo";
+import type { NixFlakeRepo, OutfittingRepo } from "@/config/repo";
 import { tryPromise } from "@/effect";
 import { CliFailure, toCliFailure } from "@/errors";
 import type { ManifestFetcher } from "@/fetch/github";
@@ -25,8 +22,10 @@ import { setTerminalPhase, TerminalSession } from "@/terminal-alert";
 import { ui } from "@/ui";
 import { prepareLinuxSource, resolveLinuxProfile } from "@/update/linux-source";
 import { activateHomeManager, activateNixos, activateNixSystem } from "@/update/nix/activate";
-import { buildNixSystem, rootNixBuild, type NixBuildOptions } from "@/update/nix/build";
-import { closeNixLock, openNixLock, type NixLock } from "@/update/nix/lock";
+import { buildNixSystem, rootNixBuild } from "@/update/nix/build";
+import type { NixBuildOptions } from "@/update/nix/build";
+import { closeNixLock, openNixLock } from "@/update/nix/lock";
+import type { NixLock } from "@/update/nix/lock";
 import { describeNixosDrift, nixosDrift } from "@/update/nix/nixos-record";
 import {
   clearNixRecovery,
@@ -35,7 +34,8 @@ import {
   setNixRecoveryPhase,
 } from "@/update/nix/recovery";
 import { ensureNixSymlinks } from "@/update/nix/symlinks";
-import { NIX_LOCK_KIND, type NixAction } from "@/update/nix/types";
+import { NIX_LOCK_KIND } from "@/update/nix/types";
+import type { NixAction } from "@/update/nix/types";
 import { updateNixLock } from "@/update/nix/update-lock";
 
 export interface UpdateNixOptions {

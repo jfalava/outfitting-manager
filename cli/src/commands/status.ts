@@ -3,16 +3,11 @@ import { stat } from "node:fs/promises";
 import { Console, Effect } from "effect";
 import { Command } from "effect/cli";
 
-import {
-  autoMachineId,
-  configuredProfile,
-  loadConfig,
-  sparseSourceRoot,
-  type ManagerConfig,
-} from "@/config";
+import { autoMachineId, configuredProfile, loadConfig, sparseSourceRoot } from "@/config";
+import type { ManagerConfig } from "@/config";
 import { tryPromise } from "@/effect";
 import { isNotFound, errorMessage } from "@/errors";
-import { type HostPlatform } from "@/platform";
+import type { HostPlatform } from "@/platform";
 import { runCommand } from "@/process";
 import { envValue } from "@/secrets";
 import { syncByorSparseSource } from "@/setup/source";
@@ -21,8 +16,8 @@ import {
   selectMacosByorProfile,
   selectNixosByorProfile,
   selectWindowsByorProfiles,
-  type ByorContract,
 } from "@/source/contract";
+import type { ByorContract } from "@/source/contract";
 import { describeNixosDrift, nixosDrift } from "@/update/nix/nixos-record";
 
 async function sourcePathStatus(source: string): Promise<string | undefined> {

@@ -1,12 +1,14 @@
 import { Console, Effect } from "effect";
 
-import { loadConfig, type ManagerConfig } from "@/config";
+import { loadConfig } from "@/config";
+import type { ManagerConfig } from "@/config";
 import { tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
 import { runCommand, which } from "@/process";
 import { ui } from "@/ui";
 import { runScoopCommand } from "@/update/scoop-command";
-import { parseScoopExport, type ScoopExportState } from "@/update/scoop-export";
+import { parseScoopExport } from "@/update/scoop-export";
+import type { ScoopExportState } from "@/update/scoop-export";
 import {
   publishWindowsLock,
   recordWindowsOperation,

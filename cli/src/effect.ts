@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 
-import { toCliFailure, type CliFailure } from "@/errors";
+import { toCliFailure } from "@/errors";
+import type { CliFailure } from "@/errors";
 
 export const toError = (cause: unknown): CliFailure => toCliFailure(cause);
 

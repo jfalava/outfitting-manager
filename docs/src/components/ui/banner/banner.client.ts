@@ -36,7 +36,7 @@ function initBanner(banner: HTMLElement): () => void {
 
   function handleClick() {
     const days = Number(banner.dataset.nbBannerDays) || 0;
-    const value = days > 0 ? String(Date.now() + days * 86400000) : "0";
+    const value = days > 0 ? String(Date.now() + days * 86_400_000) : "0";
     try {
       localStorage.setItem(key, value);
     } catch {

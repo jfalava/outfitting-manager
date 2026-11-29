@@ -34,7 +34,7 @@ export function commandPrefix(configPath: string, windows: boolean): string {
   if (windows) {
     return `$env:OUTFITTING_CONFIG = '${configPath.replaceAll("'", "''")}'; outfitting-manager`;
   }
-  return `outfitting-manager --config '${configPath.replaceAll("'", "'\\''")}'`;
+  return `outfitting-manager --config '${configPath.replaceAll("'", String.raw`'\''`)}'`;
 }
 
 /** Sparse Nix/package/Zsh source tree managed by outfitting-manager. */

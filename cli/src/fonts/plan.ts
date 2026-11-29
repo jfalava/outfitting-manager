@@ -9,8 +9,8 @@ import {
   keepNamePath,
   readFontNames,
   slugifyName,
-  type FontFace,
 } from "@/fonts/names";
+import type { FontFace } from "@/fonts/names";
 
 export type FaceChange = "added" | "replaced" | "removed" | "unchanged";
 

@@ -1,5 +1,6 @@
 import { decodeResponse, ErrorBody, isJsonValue } from "@outfitting/contract";
-import { Effect, Schema, Terminal } from "effect";
+import type { Terminal } from "effect";
+import { Effect, Schema } from "effect";
 import { FetchHttpClient, HttpBody, HttpClient } from "effect/http";
 
 import { toError } from "@/effect";

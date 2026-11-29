@@ -3,11 +3,15 @@ import { isAbsolute } from "node:path";
 import { Effect } from "effect";
 
 import { BackupError } from "./model.ts";
-import { Settings, type SettingsData } from "./settings.ts";
+import { Settings } from "./settings.ts";
+import type { SettingsData } from "./settings.ts";
 
 // systemd expands % specifiers everywhere and $ variables in ExecStart.
 const escape = (value: string) =>
-  value.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%");
+  value
+    .replaceAll("\\", String.raw`\\`)
+    .replaceAll('"', String.raw`\"`)
+    .replaceAll("%", "%%");
 const quoted = (value: string) => `"${escape(value)}"`;
 const argument = (value: string) => quoted(value.replaceAll("$", () => "$$"));
 

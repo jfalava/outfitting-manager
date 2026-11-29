@@ -9,11 +9,8 @@
  * generate conflicting `[...slug]` paths at root.
  */
 
-import {
-  getIndexedEntries,
-  renderEntryAsMarkdown,
-  type IndexedEntry,
-} from "@cloudflare/nimbus-docs";
+import { getIndexedEntries, renderEntryAsMarkdown } from "@cloudflare/nimbus-docs";
+import type { IndexedEntry } from "@cloudflare/nimbus-docs";
 import { config } from "virtual:nimbus/config";
 
 export const prerender = true;

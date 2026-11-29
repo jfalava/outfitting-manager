@@ -3,14 +3,17 @@ import { join } from "node:path";
 
 import { Console, Effect } from "effect";
 
-import { configuredProfile, loadConfig, resolveOutfittingRepo, type ManagerConfig } from "@/config";
+import { configuredProfile, loadConfig, resolveOutfittingRepo } from "@/config";
+import type { ManagerConfig } from "@/config";
 import { tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
 import { runCommand, which } from "@/process";
-import { selectMacosByorProfile, type ByorContract } from "@/source/contract";
+import { selectMacosByorProfile } from "@/source/contract";
+import type { ByorContract } from "@/source/contract";
 import { setTerminalPhase, TerminalSession } from "@/terminal-alert";
 import { ui } from "@/ui";
-import { logCommandOutput, withProgress, type ProgressRenderer } from "@/ui/progress";
+import { logCommandOutput, withProgress } from "@/ui/progress";
+import type { ProgressRenderer } from "@/ui/progress";
 import { pushHomebrewInventory } from "@/update/snapshot";
 
 export interface BrewfileManifest {

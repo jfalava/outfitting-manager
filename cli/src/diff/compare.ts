@@ -10,13 +10,8 @@ import {
   windowsScoopPath,
   windowsWingetProfilePath,
 } from "@/commands/windows-apply";
-import {
-  loadConfig,
-  resolveOutfittingRepo,
-  sparseSourceRoot,
-  type ManagerConfig,
-  type OutfittingRepo,
-} from "@/config";
+import { loadConfig, resolveOutfittingRepo, sparseSourceRoot } from "@/config";
+import type { ManagerConfig, OutfittingRepo } from "@/config";
 import type { DiffManager, DiffPlatform, DiffSection, PlatformDiff } from "@/diff/types";
 import { errorMessage } from "@/errors";
 import type { ManifestFetcher } from "@/fetch/github";
@@ -30,20 +25,12 @@ import {
   missingLinuxPackages,
   parseLinuxPackageManifest,
 } from "@/update/linux";
-import {
-  prepareLinuxSource,
-  readLinuxManifest,
-  resolveLinuxProfile,
-  type LinuxSource,
-} from "@/update/linux-source";
+import { prepareLinuxSource, readLinuxManifest, resolveLinuxProfile } from "@/update/linux-source";
+import type { LinuxSource } from "@/update/linux-source";
 import { closeNixLock, openNixLock } from "@/update/nix/lock";
 import { nixEnv } from "@/update/nix/types";
-import {
-  normalizeBucketUrl,
-  parseScoopManifest,
-  scoopExport,
-  type ScoopManifest,
-} from "@/update/scoop";
+import { normalizeBucketUrl, parseScoopManifest, scoopExport } from "@/update/scoop";
+import type { ScoopManifest } from "@/update/scoop";
 import type { ScoopExportState } from "@/update/scoop-export";
 import { scoopPackageName } from "@/update/windows-lock";
 

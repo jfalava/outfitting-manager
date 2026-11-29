@@ -3,8 +3,10 @@ import { readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
 import type { NixFlakeRepo } from "@/config/repo";
-import { runCommand, type RunCommandResult } from "@/process";
-import { createNixBuildProgress, type NixBuildSession } from "@/update/nix/progress";
+import { runCommand } from "@/process";
+import type { RunCommandResult } from "@/process";
+import { createNixBuildProgress } from "@/update/nix/progress";
+import type { NixBuildSession } from "@/update/nix/progress";
 import { nixEnv } from "@/update/nix/types";
 
 export type NixBuildMode = "build" | "test" | "dry";

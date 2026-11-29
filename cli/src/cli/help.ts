@@ -1,4 +1,5 @@
-import { CliOutput, type Command } from "effect/cli";
+import { CliOutput } from "effect/cli";
+import type { Command } from "effect/cli";
 
 /** Keep built-in help and add the parent's command list to leaf commands. */
 export function makeCommandHelpLayer(root: Command.Command.Any) {
@@ -11,7 +12,7 @@ export function makeCommandHelpLayer(root: Command.Command.Any) {
       .map((command) => ({
         name: [...path.slice(1), command.name].join(" "),
         description: (command.shortDescription ?? command.description ?? "")
-          .replace(/\s+/g, " ")
+          .replaceAll(/\s+/g, " ")
           .trim(),
       }));
     const width = Math.max(0, ...rows.map((row) => row.name.length));

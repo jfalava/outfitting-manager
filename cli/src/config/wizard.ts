@@ -16,7 +16,8 @@ import { publishValidatedConfig } from "@/config/write";
 import { toError, tryPromise } from "@/effect";
 import { CliFailure, isNotFound, errorMessage } from "@/errors";
 import { classifyGitHubRepository, readGitHubFile } from "@/fetch/github";
-import { hostPlatform, type HostPlatform } from "@/platform";
+import { hostPlatform } from "@/platform";
+import type { HostPlatform } from "@/platform";
 import { envValue } from "@/secrets";
 import { runSetup } from "@/setup/run";
 import { readGitFile } from "@/setup/source";
@@ -31,18 +32,20 @@ import {
   parseByorContractJson,
   readByorContractFile,
   relativeSourcePath,
-  type ByorBackupsDeclaration,
-  type ByorContract,
-  type ByorProfileDeclaration,
-  type ByorWindowsShared,
-  type LinuxProfileDeclaration,
-  type MacosProfileDeclaration,
-  type NixosProfileDeclaration,
-  type BackupPlatform,
   profileNames,
   isWithinSourcePath,
   validateByorSource,
   windowsSharedArtifacts,
+} from "@/source/contract";
+import type {
+  ByorBackupsDeclaration,
+  ByorContract,
+  ByorProfileDeclaration,
+  ByorWindowsShared,
+  LinuxProfileDeclaration,
+  MacosProfileDeclaration,
+  NixosProfileDeclaration,
+  BackupPlatform,
 } from "@/source/contract";
 import { discoverNixSourcePaths, missingSourcePathFromNixError } from "@/source/nix-dependencies";
 import { TerminalSession, withTerminalInput } from "@/terminal-alert";

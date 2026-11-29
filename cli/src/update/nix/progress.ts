@@ -28,7 +28,7 @@ const ACTIVITY_ICON = "󰔛";
 const BAR_SIZE = 8;
 const RAW_TAIL_LINES = 20;
 /** Shorter builds only count toward the summary; a system closure has many tiny ones. */
-const NOTABLE_BUILD_MS = 5_000;
+const NOTABLE_BUILD_MS = 5000;
 /** Without a live row, redirected output still shows that a long build is alive. */
 const HEARTBEAT_MS = 60_000;
 
@@ -130,7 +130,7 @@ function cleanLine(line: string): string {
   return (
     stripVTControlCharacters(line.split("\r").at(-1) ?? "")
       // oxlint-disable-next-line no-control-regex -- builder output may carry any control byte.
-      .replace(/[\u0000-\u001f\u007f]/g, " ")
+      .replaceAll(/[\u0000-\u001f\u007f]/g, " ")
       .trim()
   );
 }
@@ -411,7 +411,7 @@ class NixBuildState {
     for (const transfer of transfers) {
       bytes += this.counters.get(transfer.id)?.done ?? 0;
     }
-    const parts = [ref.replace(/\b([0-9a-f]{7})[0-9a-f]{33}\b/g, "$1")];
+    const parts = [ref.replaceAll(/\b([0-9a-f]{7})[0-9a-f]{33}\b/g, "$1")];
     if (bytes > 0) {
       parts.push(formatBytes(bytes));
     }

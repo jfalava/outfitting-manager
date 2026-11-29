@@ -14,10 +14,9 @@ import {
   selectByorProfile,
   selectMacosByorProfile,
   selectNixosByorProfile,
-  type ByorContract,
-  type ByorProfileDeclaration,
   profileNames,
 } from "@/source/contract";
+import type { ByorContract, ByorProfileDeclaration } from "@/source/contract";
 
 interface SourceRoot {
   /** Absolute path to the full repository or published source root. */

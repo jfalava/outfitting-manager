@@ -2,15 +2,14 @@ import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 
 import { Schema } from "effect";
-import { parse as parseToml, type TomlValueWithoutBigInt } from "smol-toml";
+import { parse as parseToml } from "smol-toml";
+import type { TomlValueWithoutBigInt } from "smol-toml";
 
-import { Profile, type JobPolicy } from "@/backups/model";
+import { Profile } from "@/backups/model";
+import type { JobPolicy } from "@/backups/model";
 import { builtinPathNames, substituteBackupPaths } from "@/backups/paths";
-import {
-  normalizeBackupPath,
-  normalizeBackups,
-  type BackupProfileDeclaration,
-} from "@/source/contract";
+import { normalizeBackupPath, normalizeBackups } from "@/source/contract";
+import type { BackupProfileDeclaration } from "@/source/contract";
 
 export type TomlTable = Record<string, TomlValueWithoutBigInt>;
 

@@ -1,20 +1,17 @@
 import { Console, Effect } from "effect";
 
-import {
-  configuredProfile,
-  ensureStateRoot,
-  loadConfig,
-  validateOutfittingRepo,
-  type OutfittingRepo,
-} from "@/config";
+import { configuredProfile, ensureStateRoot, loadConfig, validateOutfittingRepo } from "@/config";
+import type { OutfittingRepo } from "@/config";
 import type { ManagerConfig } from "@/config/types";
 import { tryPromise } from "@/effect";
 import type { ManifestFetcher } from "@/fetch/github";
-import { hostPlatform, type HostPlatform } from "@/platform";
+import { hostPlatform } from "@/platform";
+import type { HostPlatform } from "@/platform";
 import type { runCommand } from "@/process";
 import { envValue } from "@/secrets";
 import { syncByorSparseSource, validateBackups } from "@/setup/source";
-import { validateByorSource, type ByorContract } from "@/source/contract";
+import { validateByorSource } from "@/source/contract";
+import type { ByorContract } from "@/source/contract";
 import { ui } from "@/ui";
 
 export interface SetupOptions {

@@ -1,4 +1,5 @@
-import { Hono, type Handler } from "hono";
+import { Hono } from "hono";
+import type { Handler } from "hono";
 
 /** Minimal fetcher shape so unit tests need no Cloudflare runtime types. */
 export type ServiceFetcher = {

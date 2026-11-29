@@ -21,8 +21,8 @@ export interface ProgressRenderer {
 
 export function logCommandOutput(progress: ProgressRenderer, result: RunCommandResult): void {
   // Carriage-return download updates overwrite a row; only replay its last state.
-  const stdout = result.stdout.replace(/\r\n/g, "\n").replace(/[^\n]*\r(?=[^\n])/g, "");
-  const stderr = result.stderr.replace(/\r\n/g, "\n").replace(/[^\n]*\r(?=[^\n])/g, "");
+  const stdout = result.stdout.replaceAll("\r\n", "\n").replaceAll(/[^\n]*\r(?=[^\n])/g, "");
+  const stderr = result.stderr.replaceAll("\r\n", "\n").replaceAll(/[^\n]*\r(?=[^\n])/g, "");
   if (stdout.trim()) {
     progress.log(ui.info(stdout));
   }
@@ -36,7 +36,7 @@ function displayLabel(label: string, maxLength: number): string {
     const codePoint = character.codePointAt(0) ?? 0;
     return codePoint < 0x20 || codePoint === 0x7f ? " " : character;
   }).join("");
-  return cleaned.replace(/\s+/g, " ").slice(0, maxLength);
+  return cleaned.replaceAll(/\s+/g, " ").slice(0, maxLength);
 }
 
 export function createProgress(
@@ -107,7 +107,7 @@ export function createProgress(
   };
 
   const log = (message: string) => {
-    const output = message.replace(/\r\n?/g, "\n").replace(/\n+$/g, "");
+    const output = message.replaceAll(/\r\n?/g, "\n").replaceAll(/\n+$/g, "");
     if (output.length === 0) {
       return;
     }

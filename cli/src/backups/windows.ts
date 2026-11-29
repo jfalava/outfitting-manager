@@ -5,7 +5,8 @@ import { delimiter, isAbsolute, join, win32 } from "node:path";
 import { Effect } from "effect";
 
 import { BackupError } from "./model.ts";
-import { Settings, type SettingsData } from "./settings.ts";
+import { Settings } from "./settings.ts";
+import type { SettingsData } from "./settings.ts";
 
 const xml = (value: string) =>
   value
@@ -83,7 +84,7 @@ export function formatScheduledTask(
   // `conhost --headless` also hides it but always exits 0.
   const systemRoot =
     Object.entries(config.environment).find(([key]) => key.toUpperCase() === "SYSTEMROOT")?.[1] ??
-    "C:\\Windows";
+    String.raw`C:\Windows`;
   const args = [
     launcher,
     pwsh,

@@ -22,7 +22,7 @@ export interface GitHubRepository {
 const GITHUB_WEB_HOSTS = new Set(["github.com", "www.github.com"]);
 
 function stripTrailingSlash(value: string): string {
-  return value.replace(/\/+$/g, "");
+  return value.replaceAll(/\/+$/g, "");
 }
 
 function repositoryFromParts(host: string, owner: string, name: string): GitHubRepository {

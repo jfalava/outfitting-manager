@@ -144,7 +144,7 @@ export function outputPreviews(platform: HostPlatform): OutputPreview[] {
     machineIdOverridden: false,
     source: { kind: "local", path: source },
   };
-  const inventory = inventoryFromFaces(faces, HASH, 24680);
+  const inventory = inventoryFromFaces(faces, HASH, 24_680);
   const sampleConfig = stringify({
     schema: 2,
     source: { kind: "local", path: source },
@@ -557,7 +557,7 @@ function backupPreviews(platform: HostPlatform): OutputPreview[] {
     finishedAt: DateTime.makeUnsafe("2026-10-26T10:00:42Z"),
     outcome: "accepted-changed",
     acceptedAt: DateTime.makeUnsafe("2026-10-26T10:00:42Z"),
-    current: { id: HASH, tree: "b".repeat(64), files: 2431, bytes: 187654321 },
+    current: { id: HASH, tree: "b".repeat(64), files: 2431, bytes: 187_654_321 },
     knownIds: [HASH],
   };
   for (const action of ["status", "run", "run-due", "accept", "reject"]) {
@@ -616,7 +616,7 @@ function backupPreviews(platform: HostPlatform): OutputPreview[] {
                     paths: [`${home}/Documents`],
                     tags: ["documents"],
                     time: DateTime.makeUnsafe(TIME),
-                    summary: { total_files_processed: 2431, total_bytes_processed: 187654321 },
+                    summary: { total_files_processed: 2431, total_bytes_processed: 187_654_321 },
                   },
                 ],
           },
@@ -657,7 +657,7 @@ function backupPreviews(platform: HostPlatform): OutputPreview[] {
         platform === "windows"
           ? formatScheduledTask(
               `${home}/bin/outfitting-manager.exe`,
-              "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+              String.raw`C:\Program Files\PowerShell\7\pwsh.exe`,
               `${home}/AppData/Local/rustic-backup/run-hidden.js`,
               settings,
             )

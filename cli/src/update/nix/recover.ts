@@ -2,7 +2,8 @@ import { stat } from "node:fs/promises";
 
 import { Console, Effect } from "effect";
 
-import { loadConfig, type ManagerConfig } from "@/config";
+import { loadConfig } from "@/config";
+import type { ManagerConfig } from "@/config";
 import { tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
 import { hostPlatform } from "@/platform";
@@ -16,8 +17,8 @@ import {
   hasNixRecovery,
   readNixRecovery,
   setNixRecoveryPhase,
-  type NixRecoveryState,
 } from "@/update/nix/recovery";
+import type { NixRecoveryState } from "@/update/nix/recovery";
 import { NIX_LOCK_KIND } from "@/update/nix/types";
 
 export interface RecoverNixOptions {

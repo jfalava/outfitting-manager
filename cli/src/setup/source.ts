@@ -20,12 +20,8 @@ import { sparseSourceRoot } from "@/config/paths";
 import { configuredProfile } from "@/config/profile";
 import type { ManagerConfig } from "@/config/types";
 import { isNotFound, errorMessage } from "@/errors";
-import {
-  classifyGitHubRepository,
-  readGitHubBlobs,
-  type GitHubRepository,
-  type ManifestFetcher,
-} from "@/fetch/github";
+import { classifyGitHubRepository, readGitHubBlobs } from "@/fetch/github";
+import type { GitHubRepository, ManifestFetcher } from "@/fetch/github";
 import type { HostPlatform } from "@/platform";
 import { runCommand } from "@/process";
 import {
@@ -39,12 +35,13 @@ import {
   selectMacosByorProfile,
   selectWindowsByorProfiles,
   windowsPathsFromContract,
-  type ByorContract,
   relativeSourcePath,
   validateByorSource,
   windowsSharedArtifacts,
 } from "@/source/contract";
-import { gitModeToFileMode, selectSourceTreeEntries, type SourceTreeEntry } from "@/source/tree";
+import type { ByorContract } from "@/source/contract";
+import { gitModeToFileMode, selectSourceTreeEntries } from "@/source/tree";
+import type { SourceTreeEntry } from "@/source/tree";
 
 export interface ByorSourceFile {
   path: string;
