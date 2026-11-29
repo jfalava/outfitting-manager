@@ -46,7 +46,7 @@ function storage() {
       get: async (key: string) => blobs.get(key) ?? null,
     },
   };
-  // oxlint-disable-next-line anti-slop/no-chained-type-assertions -- the stand-ins implement only the binding methods the Worker calls.
+  // oxlint-disable-next-line quality/no-chained-type-assertions -- the stand-ins implement only the binding methods the Worker calls.
   return { env: partialEnv as unknown as Env, blobs };
 }
 

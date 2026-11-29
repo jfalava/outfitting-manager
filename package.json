@@ -14,6 +14,7 @@
         "@types/node": "26.6.11"
       },
       "build": {
+        "@cloudflare/oxlint-config": "0.2.0",
         "@effect/tsgo": "0.74.1",
         "@oxlint/plugins": "1.95.0",
         "bun-types": "1.4.5",
@@ -55,6 +56,7 @@
     "typecheck": "bun run --workspaces --if-present typecheck"
   },
   "devDependencies": {
+    "@cloudflare/oxlint-config": "catalog:build",
     "@effect/tsgo": "catalog:build",
     "@oxlint/plugins": "catalog:build",
     "oxfmt": "catalog:build",
