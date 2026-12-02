@@ -19,7 +19,7 @@ src/
 │   ├── llms.txt.ts
 │   ├── og.png.ts                # site-level OG card
 │   ├── og/
-│   │   ├── _og-card-config.ts   # shared OG theme tokens (underscore = not a route)
+│   │   ├── _card.ts             # site name for @jfalava/ui-og (underscore = not a route)
 │   │   └── [...slug].ts         # per-page OG cards
 │   └── robots.txt.ts
 ```
@@ -61,7 +61,7 @@ Rules:
 | UI from registry             | Import from `@jfalava/ui-astro/ui/<slug>`. Register in `src/components.ts` if used in MDX. A component ui-astro lacks is added in jfalava/ui. |
 | Feature recipe               | `bunx nimbus-docs add <feature-slug>`. Pipe the printed brief to your agent.                     |
 | Custom page route            | Add a file under `src/pages/`.                                                                        |
-| Custom OG style              | Edit `src/pages/og/_og-card-config.ts`.                                                               |
+| Custom OG style              | Share cards come from `@jfalava/ui-og`; change the design there. `src/pages/og/_card.ts` sets the site's name.                                                               |
 | Check for updates            | `bunx nimbus-docs outdated` — starter files behind their tag + registry components behind.       |
 | Upgrade a starter file       | `bunx nimbus-docs diff <file>` to review, `diff --apply <file>` to pull a clean upstream change. |
 | Upgrade a registry component | Bump `@jfalava/ui-astro`; jfalava/ui re-syncs the Nimbus components. |

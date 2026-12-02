@@ -5,6 +5,7 @@ minimumReleaseAgeExcludes = [
   "@jfalava/ts-standard",
   "@jfalava/ui-astro",
   "@jfalava/ui-brand",
+  "@jfalava/ui-og",
   "@jfalava/ui-effect-cli",
   "@types/node",
   "@effect/tsgo",
