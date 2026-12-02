@@ -1,25 +1,28 @@
-import { OGImageRoute } from "astro-og-canvas";
-import { getCollection } from "astro:content";
+import { getOgImagePages, getPageSection } from "@cloudflare/nimbus-docs/runtime";
+import type { APIRoute, GetStaticPaths } from "astro";
 
-import { ogCardConfig } from "./_og-card-config";
+import { drawCard } from "./_card";
 
-const entries = await getCollection("docs", (entry) => !entry.data.draft);
+// Prerender every card as a static asset.
+export const prerender = true;
 
-const pages = Object.fromEntries(
-  entries.map((entry) => [
-    entry.id,
-    {
-      title: entry.data.title,
-      description: entry.data.description ?? "",
-    },
-  ]),
-);
+// One card per page, written at the page's `ogImageUrl`: each key is the path under /og/, `.png`
+// included.
+export const getStaticPaths = (async () =>
+  Object.entries(await getOgImagePages()).map(([slug, page]) => ({
+    params: { slug },
+    props: { page },
+  }))) satisfies GetStaticPaths;
 
-export const { getStaticPaths, GET } = await OGImageRoute({
-  pages,
-  getImageOptions: (_path, page) => ({
-    title: page.title,
-    description: page.description,
-    ...ogCardConfig,
-  }),
-});
+type Page = Awaited<ReturnType<typeof getOgImagePages>>[string];
+
+export const GET: APIRoute<{ page: Page }> = async ({ props: { page } }) =>
+  new Response(
+    await drawCard({
+      path: page.url,
+      title: page.title,
+      section: await getPageSection(page),
+      description: page.description,
+    }),
+    { headers: { "Content-Type": "image/png" } },
+  );
