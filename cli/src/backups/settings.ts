@@ -11,7 +11,8 @@ import { errorMessage } from "@/errors";
 import { syncByorSparseSource } from "@/setup/source";
 import type { BackupIntervalHours, BackupPlatform } from "@/source/contract";
 
-import { BackupError, Profile, type BackupCredentials, type JobPolicy, type Job } from "./model.ts";
+import { BackupError, Profile } from "./model.ts";
+import type { BackupCredentials, JobPolicy, Job } from "./model.ts";
 import {
   requireAbsoluteBackupPath,
   resolveBackupBindings,

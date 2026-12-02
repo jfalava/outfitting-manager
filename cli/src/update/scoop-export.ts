@@ -59,11 +59,11 @@ function normalizeScoopExport(decoded: DecodedScoopExport): ScoopExportState {
 export function parseScoopExport(output: string): ScoopExportState {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(output) as unknown;
-  } catch (cause) {
+    parsed = JSON.parse(output);
+  } catch (error) {
     throw new CliFailure({
-      message: `Unable to parse Scoop export: ${errorMessage(cause)}`,
-      cause,
+      message: `Unable to parse Scoop export: ${errorMessage(error)}`,
+      cause: error,
     });
   }
   const decoded = decodeScoopExport(parsed);

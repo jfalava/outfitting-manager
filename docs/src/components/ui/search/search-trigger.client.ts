@@ -3,6 +3,8 @@
 import { mount } from "@cloudflare/nimbus-docs/client";
 
 mount("[data-search-trigger]", (btn) => {
+  // SAFETY: adds only the optional userAgentData, which Chromium provides and other browsers
+  // leave undefined.
   const nav = navigator as Navigator & {
     userAgentData?: { platform?: string };
   };

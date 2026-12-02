@@ -1,7 +1,8 @@
 import { Console, Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
-import { loadConfig, type ManagerConfig } from "@/config";
+import { loadConfig } from "@/config";
+import type { ManagerConfig } from "@/config";
 import { tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
 import { runCommand, which } from "@/process";
@@ -11,9 +12,8 @@ import {
   isWingetAlreadyInstalledExitCode,
   publishWindowsLock,
   recordWindowsOperation,
-  type WindowsPackageAction,
-  type WindowsPackageManager,
 } from "@/update/windows-lock";
+import type { WindowsPackageAction, WindowsPackageManager } from "@/update/windows-lock";
 import { reportPackageFailure } from "@/update/windows-report";
 import { wingetPackageArgs } from "@/update/winget";
 

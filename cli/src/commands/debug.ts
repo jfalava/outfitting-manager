@@ -1,10 +1,13 @@
-import { Console, Effect, Schema } from "effect";
-import { Argument, Command, Flag, Prompt } from "effect/cli";
+import { confirm, secret, text } from "@jfalava/ui/cli/prompt";
+import { ProgramStatus } from "@jfalava/ui/cli/status";
+import { Console, Effect, Match, Schema } from "effect";
+import { Argument, Command, Flag } from "effect/cli";
 
-import { outputPreviews, type OutputPreview } from "@/debug/output";
+import { outputPreviews } from "@/debug/output";
+import type { OutputPreview } from "@/debug/output";
 import { CliFailure } from "@/errors";
-import { checkNixosHost, type HostPlatform } from "@/platform";
-import { TerminalSession, withTerminalInput } from "@/terminal-alert";
+import { checkNixosHost } from "@/platform";
+import type { HostPlatform } from "@/platform";
 import { ui } from "@/ui";
 
 type PreviewState = "success" | "empty" | "error" | "blocked" | "cancelled";
@@ -13,33 +16,33 @@ const waitForSampleInput = Effect.fn(function* (preview: OutputPreview) {
   if (!preview.input) {
     return yield* new CliFailure({ message: `${preview.path} has no input-waiting preview.` });
   }
-  if (!process.stdin.isTTY) {
-    return yield* new CliFailure({
-      message:
-        "Blocked previews require an interactive terminal. Use dummy input only; answers are discarded.",
-    });
-  }
   const label = {
     auth: "Sample credential required",
     permission: "Approve sample plan",
     question: "Sample answer required",
   }[preview.input];
-  const prompt =
-    preview.input === "auth"
-      ? Prompt.Password({ message: "Sample credential (dummy input only; never saved)" }).pipe(
-          Effect.as(true),
-        )
-      : preview.input === "permission"
-        ? Prompt.Confirm({
-            message: "Approve this sample plan? Nothing will be changed.",
-            initial: false,
-          })
-        : Prompt.String({ message: "Sample answer (discarded)", default: "workstation" }).pipe(
-            Effect.as(true),
-          );
-  const approved = yield* withTerminalInput(prompt, preview.input, label);
+  const approved = yield* Match.value(preview.input).pipe(
+    Match.when("auth", () =>
+      secret("Sample credential (dummy input only; never saved)", { label }).pipe(Effect.as(true)),
+    ),
+    Match.when("permission", () =>
+      confirm("Approve this sample plan? Nothing will be changed.", { label }),
+    ),
+    Match.when("question", () =>
+      text("Sample answer (discarded)", { default: "workstation", label }).pipe(Effect.as(true)),
+    ),
+    Match.exhaustive,
+    Effect.catchTag("PromptUnavailableError", () =>
+      Effect.fail(
+        new CliFailure({
+          message:
+            "Blocked previews require an interactive terminal. Use dummy input only; answers are discarded.",
+        }),
+      ),
+    ),
+  );
   if (!approved) {
-    const session = yield* TerminalSession;
+    const session = yield* ProgramStatus;
     session.cancel();
   }
   yield* Console.log(ui.muted("Sample input discarded. No operation was run."));
@@ -55,7 +58,7 @@ const renderPreview = Effect.fn(function* (
   yield* Console.error(
     ui.muted("Fixed sample data. No packages, files, credentials, or services are changed."),
   );
-  const session = yield* TerminalSession;
+  const session = yield* ProgramStatus;
   session.phase(`Preview ${preview.path}`);
   if (state === "error") {
     yield* Effect.sleep(delay);
@@ -125,7 +128,7 @@ export const makeDebugCommand = (hostPlatform: HostPlatform) =>
             ),
           ),
           delay: Flag.Int("delay-ms").pipe(
-            Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 60000 }))),
+            Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 60_000 }))),
             Flag.withDefault(500),
             Flag.withDescription(
               "Pause per sample operation (0–60000 ms); zero for automated checks.",
@@ -138,7 +141,7 @@ export const makeDebugCommand = (hostPlatform: HostPlatform) =>
         },
         ({ command, platform, state, delay, list }) =>
           Effect.gen(function* () {
-            const selector = command.join(" ").trim().replace(/\s+/g, " ");
+            const selector = command.join(" ").trim().replaceAll(/\s+/g, " ");
             const path = selector === "upgrade" ? "self-update" : selector;
             const previews = outputPreviews(platform).filter(
               (preview) =>

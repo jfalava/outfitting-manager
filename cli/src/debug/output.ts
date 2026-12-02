@@ -1,3 +1,5 @@
+import { withActivity, withProgress } from "@jfalava/ui/cli/progress";
+// oxlint-disable anti-slop-effect/prefer-effect-match -- each preview picks its per-platform sample text inline, where it is printed; Match pipes would bury the samples.
 import type { JsonValue } from "@outfitting/contract";
 import { Console, DateTime, Effect, Schema } from "effect";
 import { stringify } from "smol-toml";
@@ -17,6 +19,7 @@ import { inventoryFromFaces } from "@/fonts/inventory";
 import type { PlannedFace } from "@/fonts/plan";
 import { printRepopulateResult } from "@/fonts/repopulate";
 import type { HostPlatform } from "@/platform";
+import { logCommandOutput } from "@/process";
 import { parseByorContract } from "@/source/contract";
 import {
   printLockfileHistory,
@@ -26,7 +29,6 @@ import {
   printNoLocalLockfiles,
 } from "@/sync/display";
 import { ui } from "@/ui";
-import { logCommandOutput, withActivity, withProgress } from "@/ui/progress";
 
 export interface OutputPreview {
   readonly path: string;
@@ -144,7 +146,7 @@ export function outputPreviews(platform: HostPlatform): OutputPreview[] {
     machineIdOverridden: false,
     source: { kind: "local", path: source },
   };
-  const inventory = inventoryFromFaces(faces, HASH, 24680);
+  const inventory = inventoryFromFaces(faces, HASH, 24_680);
   const sampleConfig = stringify({
     schema: 2,
     source: { kind: "local", path: source },
@@ -557,7 +559,7 @@ function backupPreviews(platform: HostPlatform): OutputPreview[] {
     finishedAt: DateTime.makeUnsafe("2026-10-26T10:00:42Z"),
     outcome: "accepted-changed",
     acceptedAt: DateTime.makeUnsafe("2026-10-26T10:00:42Z"),
-    current: { id: HASH, tree: "b".repeat(64), files: 2431, bytes: 187654321 },
+    current: { id: HASH, tree: "b".repeat(64), files: 2431, bytes: 187_654_321 },
     knownIds: [HASH],
   };
   for (const action of ["status", "run", "run-due", "accept", "reject"]) {
@@ -616,7 +618,7 @@ function backupPreviews(platform: HostPlatform): OutputPreview[] {
                     paths: [`${home}/Documents`],
                     tags: ["documents"],
                     time: DateTime.makeUnsafe(TIME),
-                    summary: { total_files_processed: 2431, total_bytes_processed: 187654321 },
+                    summary: { total_files_processed: 2431, total_bytes_processed: 187_654_321 },
                   },
                 ],
           },
@@ -657,7 +659,7 @@ function backupPreviews(platform: HostPlatform): OutputPreview[] {
         platform === "windows"
           ? formatScheduledTask(
               `${home}/bin/outfitting-manager.exe`,
-              "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+              String.raw`C:\Program Files\PowerShell\7\pwsh.exe`,
               `${home}/AppData/Local/rustic-backup/run-hidden.js`,
               settings,
             )

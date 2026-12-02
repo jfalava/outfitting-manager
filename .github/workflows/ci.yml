@@ -13,7 +13,43 @@ permissions:
   contents: read
 
 jobs:
+  # Decides whether `check` runs. A skipped `check` still satisfies the branch rule, which a
+  # workflow skipped by `paths-ignore` would not. Every path counts as code except the ones
+  # negated below. On a pull request the diff is against the base branch, on a push to the
+  # default branch against the previous push, and on any other branch against its merge
+  # base with the default branch.
+  #
+  # `check` is skipped only when this job reports `code` as false. If this job fails, its
+  # output is empty and `check` runs anyway, so the branch rule needs only `check`.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          predicate-quantifier: some-with-excludes
+          filters: |
+            code:
+              - "**"
+              - "!**/README.md"
+              - "!**/AGENTS.md"
+              - "!**/CLAUDE.md"
+              - "!LICENSE*"
+              - "!.agents/**"
+              - "!.zed/**"
+              - "!.vscode/**"
+              - "!.github/dependabot.yml"
+
   check:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

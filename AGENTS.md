@@ -2,8 +2,8 @@
 
 - `bun run check` is the read-only gate for the whole repo; `bun run --cwd <package> check` for one package. It never rewrites files.
 - `bun run fix` applies lint autofixes and formatting.
-- CI: `.github/workflows/ci.yml` runs `bun run check` on every push and pull request, and `main` and `stable` should require it before merging. Cloudflare Workers Builds only deploys, on pushes to `stable` (`bun run ci:build`, then `bun run ci:deploy`).
-- `.github/README.md` lists every script, the Workers Builds settings and the documented exceptions.
+- CI: `.github/workflows/ci.yml` runs `bun run check` on every push and pull request unless only non-code files changed (its `changes` job lists them), and `main` and `stable` should require `check` before merging. Cloudflare Workers Builds only deploys, on pushes to `stable` (`bun run ci:build`, then `bun run ci:deploy`).
+- Workers Builds settings live only in the Cloudflare dashboard, on the `outfitting-manager-router` Worker: one trigger, for `stable`; root directory `/`; build cache on; build variable `OUTFITTING_SYNC_TOKEN` only; watch paths include `*` and exclude `*README.md`, `*AGENTS.md`, `*CLAUDE.md`, `LICENSE*`, `.agents/*`, `.zed/*`, `.vscode/*` and `.github/dependabot.yml`.
 
 <!-- machine-memory:start -->
 

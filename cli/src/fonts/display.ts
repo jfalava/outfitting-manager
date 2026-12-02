@@ -1,12 +1,12 @@
+import { confirm } from "@jfalava/ui/cli/prompt";
 import { Console, Effect } from "effect";
-import { Prompt } from "effect/cli";
-import pc from "picocolors";
+import type { Prompt } from "effect/cli";
 
 import { tryPromise } from "@/effect";
+import { CliFailure } from "@/errors";
 import type { FontFace } from "@/fonts/names";
 import type { FaceChange, PlannedFace } from "@/fonts/plan";
 import { baseUrl } from "@/sync/keychain";
-import { withTerminalInput } from "@/terminal-alert";
 import { ui } from "@/ui";
 
 const CHANGE_LABEL = {
@@ -18,15 +18,15 @@ const CHANGE_LABEL = {
 
 function changeColor(change: FaceChange, label: string): string {
   if (change === "added") {
-    return pc.green(label);
+    return ui.colors.green(label);
   }
   if (change === "replaced") {
-    return pc.yellow(label);
+    return ui.colors.yellow(label);
   }
   if (change === "removed") {
-    return pc.red(label);
+    return ui.colors.red(label);
   }
-  return pc.dim(label);
+  return ui.colors.dim(label);
 }
 
 export function printFaceTable(faces: ReadonlyArray<PlannedFace>): Effect.Effect<void> {
@@ -60,11 +60,17 @@ export function printFontTarget(bucket: string) {
 export function confirmPlan(
   yes: boolean,
   message: string,
-): Effect.Effect<boolean, never, Prompt.Environment> {
+): Effect.Effect<boolean, CliFailure, Prompt.Environment> {
   if (yes) {
     return Effect.succeed(true);
   }
-  return withTerminalInput(Prompt.Confirm({ message, initial: false }), "permission", message).pipe(
-    Effect.orDie,
+  return confirm(message).pipe(
+    Effect.catchTags({
+      PromptUnavailableError: () =>
+        Effect.fail(
+          new CliFailure({ message: `${message} Pass --yes to confirm without a terminal.` }),
+        ),
+      QuitError: Effect.die,
+    }),
   );
 }

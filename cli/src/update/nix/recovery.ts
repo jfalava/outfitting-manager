@@ -6,7 +6,8 @@ import { Schema } from "effect";
 
 import { isNotFound } from "@/errors";
 import { envValue } from "@/secrets";
-import { isNixRecoveryPhase, type NixRecoveryPhase } from "@/update/nix/types";
+import { isNixRecoveryPhase } from "@/update/nix/types";
+import type { NixRecoveryPhase } from "@/update/nix/types";
 
 const NixRecoveryContextSchema = Schema.Struct({
   machine: Schema.String,
@@ -40,11 +41,11 @@ function unsupportedCheckpoint(dir: string, cause?: unknown): Error {
 async function readOptionalFile(path: string): Promise<string | undefined> {
   try {
     return await readFile(path, "utf8");
-  } catch (cause) {
-    if (isNotFound(cause)) {
+  } catch (error) {
+    if (isNotFound(error)) {
       return undefined;
     }
-    throw cause;
+    throw error;
   }
 }
 
@@ -58,11 +59,11 @@ export async function hasNixRecovery(dir = defaultNixRecoveryDir()): Promise<boo
   try {
     const phase = await readFile(join(dir, "phase"), "utf8");
     return phase.trim().length > 0;
-  } catch (cause) {
-    if (isNotFound(cause)) {
+  } catch (error) {
+    if (isNotFound(error)) {
       return false;
     }
-    throw cause;
+    throw error;
   }
 }
 
@@ -88,8 +89,8 @@ export async function readNixRecovery(
     ]);
     context = decodeNixRecoveryContext(JSON.parse(contextRaw));
     baseHash = baseHashRaw?.trim();
-  } catch (cause) {
-    throw unsupportedCheckpoint(dir, cause);
+  } catch (error) {
+    throw unsupportedCheckpoint(dir, error);
   }
   if (
     !isAbsolute(context.systemConfig) ||
@@ -136,9 +137,9 @@ export async function prepareNixRecovery({
       mode: 0o600,
     });
     await rename(staging, recoveryDir);
-  } catch (cause) {
+  } catch (error) {
     await rm(staging, { force: true, recursive: true });
-    throw cause;
+    throw error;
   }
 
   return {

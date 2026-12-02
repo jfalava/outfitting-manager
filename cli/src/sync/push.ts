@@ -49,6 +49,7 @@ const pushOne = ({
     }
 
     type RequestHeaders = Record<string, string>;
+    // oxlint-disable-next-line quality/no-known-value-widening -- If-Match is added below when set.
     const headers: RequestHeaders = {
       "Content-Type": "text/plain; charset=utf-8",
     };

@@ -1,3 +1,4 @@
+import { ProgramStatus } from "@jfalava/ui/cli/status";
 import { Console, Effect } from "effect";
 
 import { tryPromise } from "@/effect";
@@ -12,7 +13,6 @@ import {
 } from "@/fonts/inventory";
 import type { FontPlan } from "@/fonts/plan";
 import type { FontObjectStore, RemoteArchiveState } from "@/fonts/r2";
-import { TerminalSession } from "@/terminal-alert";
 import { ui } from "@/ui";
 
 const baselineMismatch = () =>
@@ -63,7 +63,7 @@ export function applyFontPlan(
 
     const confirmed = yield* confirmPlan(yes, "Upload the packed archive and rewrite inventory?");
     if (!confirmed) {
-      (yield* TerminalSession).cancel();
+      (yield* ProgramStatus).cancel();
       yield* Console.log(ui.muted("Aborted."));
       return;
     }

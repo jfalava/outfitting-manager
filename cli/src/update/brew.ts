@@ -1,16 +1,19 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { Console, Effect } from "effect";
+import { withProgress } from "@jfalava/ui/cli/progress";
+import type { Progress } from "@jfalava/ui/cli/progress";
+import { ProgramStatus } from "@jfalava/ui/cli/status";
+import { Console, Effect, Match } from "effect";
 
-import { configuredProfile, loadConfig, resolveOutfittingRepo, type ManagerConfig } from "@/config";
+import { configuredProfile, loadConfig, resolveOutfittingRepo } from "@/config";
+import type { ManagerConfig } from "@/config";
 import { tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
-import { runCommand, which } from "@/process";
-import { selectMacosByorProfile, type ByorContract } from "@/source/contract";
-import { setTerminalPhase, TerminalSession } from "@/terminal-alert";
+import { logCommandOutput, runCommand, which } from "@/process";
+import { selectMacosByorProfile } from "@/source/contract";
+import type { ByorContract } from "@/source/contract";
 import { ui } from "@/ui";
-import { logCommandOutput, withProgress, type ProgressRenderer } from "@/ui/progress";
 import { pushHomebrewInventory } from "@/update/snapshot";
 
 export interface BrewfileManifest {
@@ -35,7 +38,12 @@ export function parseBrewfileManifest(brewfile: string): BrewfileManifest {
     if (name === undefined || name.length === 0) {
       continue;
     }
-    const key = kind === "tap" ? "taps" : kind === "brew" ? "formulae" : "casks";
+    const key = Match.value(kind).pipe(
+      Match.withReturnType<keyof typeof seen>(),
+      Match.when("tap", () => "taps"),
+      Match.when("brew", () => "formulae"),
+      Match.orElse(() => "casks"),
+    );
     if (seen[key].has(name.toLowerCase())) {
       continue;
     }
@@ -51,11 +59,7 @@ export function parseBrewfileTaps(brewfile: string): string[] {
   return parseBrewfileManifest(brewfile).taps;
 }
 
-function trustTaps(
-  taps: ReadonlyArray<string>,
-  run: typeof runCommand,
-  progress: ProgressRenderer,
-) {
+function trustTaps(taps: ReadonlyArray<string>, run: typeof runCommand, progress: Progress) {
   return Effect.gen(function* () {
     for (const tap of taps) {
       yield* progress.track(
@@ -166,7 +170,7 @@ const pruneBrew = <ConfirmR>(
   options: ApplyBrewOptions<ConfirmR>,
 ) =>
   Effect.gen(function* () {
-    yield* setTerminalPhase("Planning Homebrew prune");
+    (yield* ProgramStatus).phase("Planning Homebrew prune");
     const dryRun = yield* tryPromise(() =>
       run("brew", ["bundle", "cleanup", `--file=${brewfilePath}`], { inherit: false }),
     );
@@ -199,7 +203,7 @@ const pruneBrew = <ConfirmR>(
         });
       }
       if (!(yield* options.confirm)) {
-        (yield* TerminalSession).cancel();
+        (yield* ProgramStatus).cancel();
         yield* Console.log(ui.muted("Aborted. No Homebrew packages were removed."));
         return;
       }
@@ -246,7 +250,7 @@ export const applyBrew = <ConfirmR = never>(options: ApplyBrewOptions<ConfirmR> 
       if (options.strict) {
         return yield* new CliFailure({ message: `${failure}.` });
       }
-      (yield* TerminalSession).summary(
+      (yield* ProgramStatus).summary(
         "Homebrew apply was partial; one or more packages failed.",
         true,
       );
@@ -276,14 +280,14 @@ export const updateBrew = (options: UpdateBrewOptions = {}) =>
     yield* requireBrewOk(run, ["update"], "brew update");
     yield* requireBrewOk(run, ["upgrade"], "brew upgrade");
     yield* requireBrewOk(run, ["upgrade", "--cask"], "brew upgrade --cask");
-    yield* setTerminalPhase("Publishing Homebrew inventory");
+    (yield* ProgramStatus).phase("Publishing Homebrew inventory");
     yield* pushHomebrewInventory({ config, run, noPush: options.noPush });
     yield* Console.log(ui.success("Homebrew update complete."));
   });
 
 const requireBrewOk = (run: typeof runCommand, args: ReadonlyArray<string>, label: string) =>
   Effect.gen(function* () {
-    yield* setTerminalPhase(label);
+    (yield* ProgramStatus).phase(label);
     yield* Console.log(ui.heading(`${label}…`));
     const result = yield* tryPromise(() => run("brew", args, { inherit: true }));
     if (result.code !== 0) {

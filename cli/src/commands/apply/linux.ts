@@ -1,12 +1,12 @@
+import { confirm } from "@jfalava/ui/cli/prompt";
 import { Effect, Option } from "effect";
-import { Command, Flag, Prompt } from "effect/cli";
+import { Command, Flag } from "effect/cli";
 
 import {
   linuxApplyOfflineFlag,
   linuxPackageManagerFlag,
   linuxProfileFlag,
 } from "@/commands/linux-flags";
-import { withTerminalInput } from "@/terminal-alert";
 import { applyLinux } from "@/update/linux";
 
 const pruneFlag = Flag.Boolean("prune").pipe(
@@ -59,16 +59,7 @@ export const makeLinuxApplyCommand = () =>
         noRefresh: flags.noRefresh,
         ifConfigured: flags.ifConfigured,
         strict: flags.strict,
-        confirm: process.stdin.isTTY
-          ? withTerminalInput(
-              Prompt.Confirm({
-                message: "Apply this plan?",
-                initial: false,
-              }),
-              "permission",
-              "Apply this plan?",
-            ).pipe(Effect.orDie)
-          : undefined,
+        confirm: process.stdin.isTTY ? confirm("Apply this plan?").pipe(Effect.orDie) : undefined,
       }),
   ).pipe(
     Command.withDescription(

@@ -1,5 +1,6 @@
 import { errorMessage } from "@/errors";
-import { FONT_EXTENSIONS, type FontExtension } from "@/fonts/constants";
+import { FONT_EXTENSIONS } from "@/fonts/constants";
+import type { FontExtension } from "@/fonts/constants";
 
 const NAME_ID_FAMILY = 1;
 const NAME_ID_STYLE = 2;
@@ -14,6 +15,7 @@ const PLATFORM_WINDOWS = 3;
 type OpenTypeEncoding = "utf-16be" | "mac" | "latin1";
 
 function openTypeTextDecoder(encoding: OpenTypeEncoding): TextDecoder {
+  // SAFETY: utf-16be, mac and latin1 are all WHATWG encoding labels TextDecoder accepts.
   return new TextDecoder(encoding as ConstructorParameters<typeof TextDecoder>[0]);
 }
 
@@ -115,7 +117,7 @@ interface NamedString {
 
 function nameScore(record: NamedString): number {
   const english =
-    (record.platformId === PLATFORM_WINDOWS && record.languageId === 0x0409) ||
+    (record.platformId === PLATFORM_WINDOWS && record.languageId === 0x04_09) ||
     (record.platformId === PLATFORM_MACINTOSH && record.languageId === 0) ||
     (record.platformId === PLATFORM_UNICODE && record.languageId === 0);
   const platformRank =
@@ -212,10 +214,10 @@ export function readFontNames(bytes: Uint8Array, sourcePath: string): FontNameRe
     if (tag === "OTTO" || tag === "true" || tag === "\0\u0001\0\0") {
       return parseNameTable(nameTableBytes(bytes, 0));
     }
-  } catch (cause) {
-    const detail = errorMessage(cause);
+  } catch (error) {
+    const detail = errorMessage(error);
     throw new Error(`Unable to read OpenType names from ${sourcePath}: ${detail}`, {
-      cause: cause,
+      cause: error,
     });
   }
   throw new Error(`Unsupported font sfnt tag in ${sourcePath}.`);

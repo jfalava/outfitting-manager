@@ -2,9 +2,13 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
+import type { TerminalOutput } from "@jfalava/ui/cli/output";
+
 import type { NixFlakeRepo } from "@/config/repo";
-import { runCommand, type RunCommandResult } from "@/process";
-import { createNixBuildProgress, type NixBuildSession } from "@/update/nix/progress";
+import { runCommand } from "@/process";
+import type { RunCommandResult } from "@/process";
+import { createNixBuildProgress } from "@/update/nix/progress";
+import type { NixBuildSession } from "@/update/nix/progress";
 import { nixEnv } from "@/update/nix/types";
 
 export type NixBuildMode = "build" | "test" | "dry";
@@ -20,6 +24,8 @@ export interface NixBuildOptions {
   session?: NixBuildSession;
   /** Where build progress renders (default stderr). */
   stream?: NodeJS.WriteStream;
+  /** The invocation's terminal output, shared with other live regions. */
+  output?: TerminalOutput;
   run?: typeof runCommand;
 }
 
@@ -79,9 +85,9 @@ async function verifyOutputLock(options: NixBuildOptions): Promise<void> {
       readFile(options.lockPath),
       readFile(options.outputLockPath),
     ]);
-  } catch (cause) {
+  } catch (error) {
     throw new Error("Nix build succeeded but did not produce its evaluated flake.lock.", {
-      cause,
+      cause: error,
     });
   }
   if (!referenceLock.equals(buildLock)) {
@@ -113,7 +119,11 @@ export async function buildNixSystem(options: NixBuildOptions): Promise<string> 
     return "";
   }
 
-  const progress = createNixBuildProgress({ session: options.session, stream: options.stream });
+  const progress = createNixBuildProgress({
+    session: options.session,
+    stream: options.stream,
+    output: options.output,
+  });
   let result: RunCommandResult | undefined;
   try {
     result = await run("nix", args, {

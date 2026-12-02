@@ -7,19 +7,12 @@ import { stringify } from "smol-toml";
 
 import { commandPrefix } from "@/config/paths";
 
-import {
-  Anchor,
-  BackupError,
-  Job,
-  JobState,
-  RetentionPlan,
-  Snapshot,
-  SnapshotGroups,
-  type SnapshotMetadata,
-} from "./model.ts";
+import { BackupError, Job, JobState, RetentionPlan, Snapshot, SnapshotGroups } from "./model.ts";
+import type { SnapshotMetadata, Anchor } from "./model.ts";
 import { Processes, parseJson, successful } from "./process.ts";
 import { Secrets } from "./secrets.ts";
-import { Settings, type SettingsData } from "./settings.ts";
+import { Settings } from "./settings.ts";
+import type { SettingsData } from "./settings.ts";
 
 const startOfHour = (time: DateTime.Zoned, hour: number) =>
   DateTime.setParts(time, { hour, minute: 0, second: 0, millisecond: 0 });
@@ -91,6 +84,7 @@ const processAlive = (pid: number) => {
     return true;
   } catch (error) {
     // EPERM: the process exists but belongs to another user.
+    // SAFETY: process.kill throws system errors, which carry `code`.
     return (error as NodeJS.ErrnoException).code === "EPERM";
   }
 };
@@ -158,14 +152,14 @@ const lockFailure = Effect.fn("Backup.lockFailure")(function* (
     const startedAt = DateTime.toEpochMillis(owner.value.startedAt);
     stale =
       !processAlive(owner.value.pid) ||
-      startedAt < now - uptime() * 1_000 ||
-      now - startedAt > 24 * 60 * 60 * 1_000;
+      startedAt < now - uptime() * 1000 ||
+      now - startedAt > 24 * 60 * 60 * 1000;
   } else {
     // The owner file is written right after the directory; give a new lock a moment.
     const modified = (yield* fs.stat(lockPath).pipe(Effect.option)).pipe(
       Option.flatMap((info) => info.mtime),
     );
-    stale = Option.isSome(modified) && now - modified.value.getTime() > 5 * 60 * 1_000;
+    stale = Option.isSome(modified) && now - modified.value.getTime() > 5 * 60 * 1000;
   }
   return stale
     ? new BackupError({
@@ -345,7 +339,7 @@ export class Backup extends Context.Service<
           yield* successful({ ...output, stderr }, `rustic ${args[0] ?? "operation"}`);
           if (/\[(WARN|ERROR)\]/.test(stderr.replaceAll(missingCacheFile, ""))) {
             return yield* localFailure(
-              `Rustic reported warnings/errors; operation was not accepted. ${stderr.slice(-3_000)}`,
+              `Rustic reported warnings/errors; operation was not accepted. ${stderr.slice(-3000)}`,
             );
           }
           return { ...output, stderr };
@@ -369,7 +363,7 @@ export class Backup extends Context.Service<
               .replaceAll(/[\u0000-\u001f\u007f-\u009f]/g, " ")
               .slice(0, 200)
               .trim(),
-            message: message.replaceAll("\0", "").slice(0, 4_000),
+            message: message.replaceAll("\0", "").slice(0, 4000),
             timestamp,
             // No numeric exit code survives all backup validation failures.
             metadata: {
@@ -793,7 +787,7 @@ export class Backup extends Context.Service<
           states.some(
             (state) =>
               state.acceptedAt === undefined ||
-              now - DateTime.toEpochMillis(state.acceptedAt) > 48 * 60 * 60 * 1_000,
+              now - DateTime.toEpochMillis(state.acceptedAt) > 48 * 60 * 60 * 1000,
           )
         ) {
           return yield* localFailure(
@@ -830,11 +824,9 @@ export class Backup extends Context.Service<
         );
         const items = groups.flatMap((group) => group.items);
         const plannedIds = new Set(items.map((item) => item.snapshot.id));
-        const expectedIds = inventory
-          .filter(
-            (snapshot) => snapshot.hostname === config.hostname && snapshot.tags.includes(job),
-          )
-          .map((snapshot) => snapshot.id);
+        const expectedIds = inventory.flatMap((snapshot) =>
+          snapshot.hostname === config.hostname && snapshot.tags.includes(job) ? [snapshot.id] : [],
+        );
         if (
           plannedIds.size !== items.length ||
           plannedIds.size !== expectedIds.length ||

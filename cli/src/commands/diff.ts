@@ -1,14 +1,10 @@
-import * as cliProgress from "cli-progress";
-import { Console, Effect, Option } from "effect";
+import { withProgress } from "@jfalava/ui/cli/progress";
+import type { Progress } from "@jfalava/ui/cli/progress";
+import { Console, Effect, Match, Option } from "effect";
 import { Command, Flag } from "effect/cli";
 
-import {
-  collectDiff,
-  hasDifferences,
-  type DiffPlatform,
-  type DiffProgress,
-  type DiffSection,
-} from "@/diff";
+import { collectDiff, hasDifferences } from "@/diff";
+import type { DiffPlatform, DiffProgress, DiffSection } from "@/diff";
 import { tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
 import { ui } from "@/ui";
@@ -47,11 +43,6 @@ function platformLabel(platform: DiffPlatform): string {
   return platform === "windows" ? "Windows" : "Linux";
 }
 
-interface DiffProgressRenderer {
-  update: (progress: DiffProgress) => void;
-  finish: () => void;
-}
-
 interface RunDiffOptions {
   platform: DiffPlatform;
   manager: Option.Option<string>;
@@ -61,49 +52,20 @@ interface RunDiffOptions {
   refresh: boolean;
 }
 
-function makeProgressRenderer(platform: DiffPlatform): DiffProgressRenderer {
-  const bar = new cliProgress.SingleBar({
-    format: `${platformLabel(platform)} [{bar}] {percentage}% | {managerProgress} | {status} {manager}{item}`,
-    stream: process.stderr,
-    barsize: 20,
-    hideCursor: true,
-    linewrap: true,
-    clearOnComplete: true,
-  });
-  let started = false;
-  return {
-    update: (progress) => {
-      const value =
-        progress.phase === "item" &&
-        progress.itemIndex !== undefined &&
-        progress.itemTotal !== undefined
-          ? progress.completed + progress.itemIndex / progress.itemTotal
-          : progress.completed;
-      const payload = {
-        item:
-          progress.item === undefined
-            ? ""
-            : `: ${progress.item} (${progress.itemIndex}/${progress.itemTotal})`,
-        manager: progress.manager,
-        managerProgress: `${progress.completed}/${progress.total}`,
-        status:
-          progress.phase === "started"
-            ? "loading"
-            : progress.phase === "item"
-              ? "comparing"
-              : "done",
-      };
-      if (!started) {
-        bar.start(progress.total, value, payload);
-        started = true;
-      } else {
-        bar.update(value, payload);
-      }
-    },
-    finish: () => {
-      bar.stop();
-    },
-  };
+/** The manager is the item; the declaration being compared is the detail. */
+function showDiffProgress(progress: Progress, update: DiffProgress): void {
+  const status = Match.value(update.phase).pipe(
+    Match.when("started", () => "loading"),
+    Match.when("item", () => "comparing"),
+    Match.when("completed", () => "done"),
+    Match.exhaustive,
+  );
+  progress.item(`${update.manager}: ${status}`);
+  progress.update(
+    update.completed,
+    update.total,
+    update.item === undefined ? "" : `${update.item} (${update.itemIndex}/${update.itemTotal})`,
+  );
 }
 
 function printSection(section: DiffSection): Effect.Effect<void> {
@@ -156,17 +118,22 @@ export function printDiff(result: Awaited<ReturnType<typeof collectDiff>>): Effe
 
 function runDiff(options: RunDiffOptions) {
   return Effect.gen(function* () {
-    const progress = makeProgressRenderer(options.platform);
-    const result = yield* tryPromise(() =>
-      collectDiff({
-        platform: options.platform,
-        manager: Option.getOrUndefined(options.manager),
-        profiles: Option.isSome(options.profile) ? options.profile.value.split(",") : undefined,
-        offline: options.offline,
-        refresh: options.refresh,
-        onProgress: progress.update,
-      }),
-    ).pipe(Effect.ensuring(Effect.sync(progress.finish)));
+    const result = yield* withProgress(
+      `${platformLabel(options.platform)} diff`,
+      0,
+      (progress) =>
+        tryPromise(() =>
+          collectDiff({
+            platform: options.platform,
+            manager: Option.getOrUndefined(options.manager),
+            profiles: Option.isSome(options.profile) ? options.profile.value.split(",") : undefined,
+            offline: options.offline,
+            refresh: options.refresh,
+            onProgress: (update) => showDiffProgress(progress, update),
+          }),
+        ),
+      { announceNonTTY: false },
+    );
 
     if (options.json) {
       yield* Console.log(JSON.stringify(result, null, 2));
@@ -183,11 +150,22 @@ function runDiff(options: RunDiffOptions) {
 }
 
 function diffDescription(platform: DiffPlatform): string {
-  return platform === "macos"
-    ? "Compare live Homebrew and Nix state with the configured repository."
-    : platform === "windows"
-      ? "Compare live WinGet and Scoop state with the configured repository."
-      : "Check declared Linux apt or pacman packages without reporting unrelated installed packages.";
+  return Match.value(platform).pipe(
+    Match.when(
+      "macos",
+      () => "Compare live Homebrew and Nix state with the configured repository.",
+    ),
+    Match.when(
+      "windows",
+      () => "Compare live WinGet and Scoop state with the configured repository.",
+    ),
+    Match.when(
+      "linux",
+      () =>
+        "Check declared Linux apt or pacman packages without reporting unrelated installed packages.",
+    ),
+    Match.exhaustive,
+  );
 }
 
 function makeDiffCommand(platform: DiffPlatform) {

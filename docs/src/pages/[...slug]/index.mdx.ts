@@ -12,7 +12,8 @@
  * `pages/<collection>/[...slug]/index.mdx.ts`.
  */
 
-import { getIndexedEntries, type IndexedEntry } from "@cloudflare/nimbus-docs";
+import { getIndexedEntries } from "@cloudflare/nimbus-docs";
+import type { IndexedEntry } from "@cloudflare/nimbus-docs";
 import { config } from "virtual:nimbus/config";
 
 export const prerender = true;
@@ -33,7 +34,7 @@ export async function getStaticPaths() {
       params: {
         slug: item.entry.id === "index" ? undefined : item.entry.id,
       },
-      props: { item } as SlugProps,
+      props: { item } satisfies SlugProps,
     }));
 }
 

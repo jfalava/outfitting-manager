@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Writable } from "node:stream";
 
 import { describe, expect, test } from "vitest";
 
@@ -10,11 +11,14 @@ import { createNixBuildProgress } from "@/update/nix/progress";
 
 function captureStream() {
   const chunks: string[] = [];
-  const stream = {
-    isTTY: false,
-    write: (chunk: string) => chunks.push(chunk),
-  } as unknown as NodeJS.WriteStream;
-  // oxlint-disable-next-line no-control-regex -- strip picocolors styling from captured output.
+  const writable = new Writable({
+    write: (chunk, _encoding, callback) => {
+      chunks.push(String(chunk));
+      callback();
+    },
+  });
+  const stream = Object.assign(writable, { isTTY: false }) as unknown as NodeJS.WriteStream;
+  // oxlint-disable-next-line no-control-regex -- strip colour styling from captured output.
   return { stream, output: () => chunks.join("").replace(/\u001b\[[0-9;]*m/g, "") };
 }
 

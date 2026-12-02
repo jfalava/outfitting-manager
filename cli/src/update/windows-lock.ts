@@ -5,7 +5,8 @@ import { join } from "node:path";
 
 import { Console, Option, Schema } from "effect";
 
-import { stateRoot, type ManagerConfig } from "@/config";
+import { stateRoot } from "@/config";
+import type { ManagerConfig } from "@/config";
 import { isNotFound } from "@/errors";
 import { pushLockfile } from "@/sync";
 import { ui } from "@/ui";
@@ -34,13 +35,14 @@ function isHresult(code: number, hresult: number): boolean {
 
 /** WinGet's no-match result for exact `list` queries, including Bun's observed Windows exit code. */
 export function isWingetPackageAbsentExitCode(code: number): boolean {
-  return code === 20 || isHresult(code, 0x8a150014);
+  return code === 20 || isHresult(code, 0x8a_15_00_14);
 }
 
 /** Documented WinGet no-op results plus exit code 43 observed through Bun on Windows. */
 export function isWingetAlreadyInstalledExitCode(code: number): boolean {
   return (
-    code === 43 || [0x8a15002b, 0x8a150061, 0x8a15010d].some((hresult) => isHresult(code, hresult))
+    code === 43 ||
+    [0x8a_15_00_2b, 0x8a_15_00_61, 0x8a_15_01_0d].some((hresult) => isHresult(code, hresult))
   );
 }
 
@@ -154,13 +156,13 @@ async function readWindowsLockFile(path: string): Promise<WindowsLock | undefine
   let content: string;
   try {
     content = await readFile(path, "utf8");
-  } catch (cause) {
-    if (isNotFound(cause)) {
+  } catch (error) {
+    if (isNotFound(error)) {
       return undefined;
     }
-    throw cause;
+    throw error;
   }
-  const decoded = decodeWindowsLock(JSON.parse(content) as object);
+  const decoded = decodeWindowsLock(JSON.parse(content));
   if (Option.isNone(decoded)) {
     throw new Error(`Invalid Windows lockfile: ${path}`);
   }

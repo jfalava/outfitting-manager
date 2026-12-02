@@ -1,27 +1,27 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import { dirname, extname, isAbsolute, join, resolve } from "node:path";
 
+import { withProgress } from "@jfalava/ui/cli/progress";
+import type { Progress } from "@jfalava/ui/cli/progress";
+import { confirm } from "@jfalava/ui/cli/prompt";
+import { ProgramStatus } from "@jfalava/ui/cli/status";
 import { Console, Effect, Option, Predicate, Schema } from "effect";
-import { Command, Flag, Prompt } from "effect/cli";
+import { Command, Flag } from "effect/cli";
 
-import { configuredProfile, loadConfig, type ManagerConfig } from "@/config";
+import { configuredProfile, loadConfig } from "@/config";
+import type { ManagerConfig } from "@/config";
 import { toError, tryPromise } from "@/effect";
 import { CliFailure, errorMessage } from "@/errors";
-import { runCommand, which } from "@/process";
+import { logCommandOutput, runCommand, which } from "@/process";
 import { envValue } from "@/secrets";
 import { syncByorSparseSource } from "@/setup/source";
-import { validateWindowsByorSource, type SelectedWindowsByorProfiles } from "@/source/contract";
-import { parseWindowsPackageList, type WindowsWingetPackage } from "@/source/windows-manifest";
-import { TerminalSession, withTerminalInput } from "@/terminal-alert";
+import { validateWindowsByorSource } from "@/source/contract";
+import type { SelectedWindowsByorProfiles } from "@/source/contract";
+import { parseWindowsPackageList } from "@/source/windows-manifest";
+import type { WindowsWingetPackage } from "@/source/windows-manifest";
 import { ui } from "@/ui";
-import { logCommandOutput, withProgress, type ProgressRenderer } from "@/ui/progress";
-import {
-  normalizeBucketUrl,
-  parseScoopManifest,
-  scoopExport,
-  type ScoopBucket,
-  type ScoopManifest,
-} from "@/update/scoop";
+import { normalizeBucketUrl, parseScoopManifest, scoopExport } from "@/update/scoop";
+import type { ScoopBucket, ScoopManifest } from "@/update/scoop";
 import { runScoopCommand } from "@/update/scoop-command";
 import type { ScoopExportApp, ScoopExportState } from "@/update/scoop-export";
 import {
@@ -33,9 +33,11 @@ import {
   wingetIdentity,
   wingetSource,
   writeWindowsLock,
-  type WindowsLock,
-  type WindowsLockOperationInput,
-  type WindowsPackageRecord,
+} from "@/update/windows-lock";
+import type {
+  WindowsLock,
+  WindowsLockOperationInput,
+  WindowsPackageRecord,
 } from "@/update/windows-lock";
 import { reportPackageFailure } from "@/update/windows-report";
 import { wingetPackageArgs } from "@/update/winget";
@@ -319,7 +321,7 @@ const confirmPlan = Effect.fn("confirmWindowsApplyPlan")(function* <R>(
   }
   const confirmed = yield* confirmation;
   if (!confirmed) {
-    (yield* TerminalSession).cancel();
+    (yield* ProgramStatus).cancel();
     yield* Console.log(ui.muted("Aborted. No package changes were made."));
   }
   return confirmed;
@@ -395,20 +397,18 @@ function scoopBinTargets(bin: ScoopBin): ScoopBinTarget[] | undefined {
 
 function isMissingPathError(cause: unknown): boolean {
   return (
-    cause instanceof Error &&
-    "code" in cause &&
-    ["ENOENT", "ENOTDIR"].includes(String((cause as NodeJS.ErrnoException).code))
+    cause instanceof Error && "code" in cause && ["ENOENT", "ENOTDIR"].includes(String(cause.code))
   );
 }
 
 async function isFile(path: string): Promise<boolean> {
   try {
     return (await stat(path)).isFile();
-  } catch (cause) {
-    if (isMissingPathError(cause)) {
+  } catch (error) {
+    if (isMissingPathError(error)) {
       return false;
     }
-    throw cause;
+    throw error;
   }
 }
 
@@ -423,8 +423,8 @@ async function readScoopBinTargets(prefix: string): Promise<ScoopBinInspection> 
       readFile(join(prefix, "manifest.json"), "utf8"),
       readFile(join(prefix, "install.json"), "utf8"),
     ]);
-    const manifest = decodeScoopInstalledManifest(JSON.parse(manifestText) as unknown);
-    const install = decodeScoopInstallMetadata(JSON.parse(installText) as unknown);
+    const manifest = decodeScoopInstalledManifest(JSON.parse(manifestText));
+    const install = decodeScoopInstallMetadata(JSON.parse(installText));
     if (Option.isNone(manifest) || Option.isNone(install)) {
       return { kind: "unknown", reason: "installed Scoop metadata has an unsupported shape" };
     }
@@ -441,8 +441,8 @@ async function readScoopBinTargets(prefix: string): Promise<ScoopBinInspection> 
       return { kind: "unknown", reason: "installed Scoop manifest has an empty bin target" };
     }
     return targets.length === 0 ? { kind: "no-binaries" } : { kind: "targets", targets };
-  } catch (cause) {
-    return { kind: "unknown", reason: errorMessage(cause) };
+  } catch (error) {
+    return { kind: "unknown", reason: errorMessage(error) };
   }
 }
 
@@ -463,11 +463,11 @@ async function readScoopShimTarget(shimExecutable: string): Promise<ScoopShimTar
     const shim = await readFile(shimPath, "utf8");
     const path = /^path\s*=\s*"([^"\r\n]+)"\s*$/im.exec(shim)?.[1];
     return path === undefined || !isAbsolute(path) ? { kind: "invalid" } : { kind: "target", path };
-  } catch (cause) {
-    if (isMissingPathError(cause)) {
+  } catch (error) {
+    if (isMissingPathError(error)) {
       return { kind: "missing" };
     }
-    throw cause;
+    throw error;
   }
 }
 
@@ -521,8 +521,8 @@ async function inspectScoopBinTargets(
     let exists: boolean | undefined;
     try {
       exists = await scoopBinTargetExists(target, prefix, whichFn, requireCommandResolution);
-    } catch (cause) {
-      unknownReason ??= errorMessage(cause);
+    } catch (error) {
+      unknownReason ??= errorMessage(error);
       continue;
     }
     if (exists === undefined) {
@@ -584,9 +584,10 @@ async function inspectScoopPackageBins(
         reason: "repaired Scoop manifest no longer declares the missing target",
       };
     }
+    // oxlint-disable-next-line typescript/return-await -- awaiting here would route inspectScoopBinTargets rejections into this catch, which today only covers the repair above.
     return inspectScoopBinTargets(prefix, targets, whichFn, requireCommandResolution);
-  } catch (cause) {
-    return { kind: "unknown", reason: errorMessage(cause) };
+  } catch (error) {
+    return { kind: "unknown", reason: errorMessage(error) };
   }
 }
 
@@ -784,12 +785,11 @@ function prepareApply<ConfirmR>(options: WindowsApplyOptions<ConfirmR>) {
   });
 }
 
-const logTo = (progress: ProgressRenderer) => (message: string) =>
-  Effect.sync(() => progress.log(message));
+const logTo = (progress: Progress) => (message: string) => Effect.sync(() => progress.log(message));
 
 const installWinget = Effect.fn("installWindowsWinget")(function* (
   context: ApplyContext,
-  progress: ProgressRenderer,
+  progress: Progress,
   failures: string[],
 ) {
   for (const entry of context.plan.wingetInstalls) {
@@ -857,7 +857,7 @@ const repairScoopPackage = Effect.fn("repairWindowsScoopPackage")(function* (
   context: ApplyContext,
   scoopPath: string,
   repair: ScoopRepair,
-  progress: ProgressRenderer,
+  progress: Progress,
 ) {
   const name = scoopPackageName(repair.packageSpec);
   const args = ["update", name, "--force", ...(repair.scope === "global" ? ["--global"] : [])];
@@ -894,7 +894,7 @@ const installScoopPackage = Effect.fn("installWindowsScoopPackage")(function* (
   context: ApplyContext,
   scoopPath: string,
   spec: string,
-  progress: ProgressRenderer,
+  progress: Progress,
 ) {
   const args = ["install", spec];
   const result = yield* tryPromise(() =>
@@ -918,7 +918,7 @@ const installScoopPackage = Effect.fn("installWindowsScoopPackage")(function* (
 
 const installScoop = Effect.fn("installWindowsScoop")(function* (
   context: ApplyContext,
-  progress: ProgressRenderer,
+  progress: Progress,
   failures: string[],
 ) {
   if (context.scoop === undefined) {
@@ -961,7 +961,7 @@ const installScoop = Effect.fn("installWindowsScoop")(function* (
 
 const executeRemovals = Effect.fn("pruneWindowsPackages")(function* (
   context: ApplyContext,
-  progress: ProgressRenderer,
+  progress: Progress,
 ) {
   for (const removal of context.plan.removals) {
     yield* progress.track(
@@ -1090,13 +1090,7 @@ export const windowsApplyCommand = Command.make(
       strict,
       prune,
       yes,
-      confirm: process.stdin.isTTY
-        ? withTerminalInput(
-            Prompt.Confirm({ message: "Apply this plan?", initial: false }),
-            "permission",
-            "Apply this plan?",
-          ).pipe(Effect.orDie)
-        : undefined,
+      confirm: process.stdin.isTTY ? confirm("Apply this plan?").pipe(Effect.orDie) : undefined,
     }),
 ).pipe(
   Command.withDescription(

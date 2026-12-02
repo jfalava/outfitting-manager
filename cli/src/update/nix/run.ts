@@ -2,15 +2,14 @@ import { access, copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Console, Effect } from "effect";
+import { Output } from "@jfalava/ui/cli/output";
+import { ProgramStatus } from "@jfalava/ui/cli/status";
+import { Console, Effect, Match } from "effect";
 
-import { configuredProfile, loadConfig, type ManagerConfig } from "@/config";
-import {
-  physicalPath,
-  resolveOutfittingRepo,
-  type NixFlakeRepo,
-  type OutfittingRepo,
-} from "@/config/repo";
+import { configuredProfile, loadConfig } from "@/config";
+import type { ManagerConfig } from "@/config";
+import { physicalPath, resolveOutfittingRepo } from "@/config/repo";
+import type { NixFlakeRepo, OutfittingRepo } from "@/config/repo";
 import { tryPromise } from "@/effect";
 import { CliFailure, toCliFailure } from "@/errors";
 import type { ManifestFetcher } from "@/fetch/github";
@@ -21,12 +20,13 @@ import { syncByorSparseSource } from "@/setup/source";
 import { validateMacosByorSource } from "@/source/contract";
 import { pullLockfile, pushLockfile, resolveLockfileCredentials } from "@/sync";
 import { isGitTrackedFile } from "@/sync/files";
-import { setTerminalPhase, TerminalSession } from "@/terminal-alert";
 import { ui } from "@/ui";
 import { prepareLinuxSource, resolveLinuxProfile } from "@/update/linux-source";
 import { activateHomeManager, activateNixos, activateNixSystem } from "@/update/nix/activate";
-import { buildNixSystem, rootNixBuild, type NixBuildOptions } from "@/update/nix/build";
-import { closeNixLock, openNixLock, type NixLock } from "@/update/nix/lock";
+import { buildNixSystem, rootNixBuild } from "@/update/nix/build";
+import type { NixBuildOptions } from "@/update/nix/build";
+import { closeNixLock, openNixLock } from "@/update/nix/lock";
+import type { NixLock } from "@/update/nix/lock";
 import { describeNixosDrift, nixosDrift } from "@/update/nix/nixos-record";
 import {
   clearNixRecovery,
@@ -35,7 +35,8 @@ import {
   setNixRecoveryPhase,
 } from "@/update/nix/recovery";
 import { ensureNixSymlinks } from "@/update/nix/symlinks";
-import { NIX_LOCK_KIND, type NixAction } from "@/update/nix/types";
+import { NIX_LOCK_KIND } from "@/update/nix/types";
+import type { NixAction } from "@/update/nix/types";
 import { updateNixLock } from "@/update/nix/update-lock";
 
 export interface UpdateNixOptions {
@@ -93,7 +94,7 @@ function resolveMacosRepo(
       return repo;
     }
 
-    yield* setTerminalPhase("Refreshing source");
+    (yield* ProgramStatus).phase("Refreshing source");
     yield* Console.log(ui.heading("Refreshing remote source…"));
     const source = yield* tryPromise(() =>
       syncByorSparseSource({
@@ -167,15 +168,15 @@ async function stageNixLockForPush(lockPath: string): Promise<{
   try {
     await copyFile(lockPath, path);
     return { path, directory };
-  } catch (cause) {
+  } catch (error) {
     await rm(directory, { force: true, recursive: true });
-    throw cause;
+    throw error;
   }
 }
 
 function activateNixProfile(repo: NixFlakeRepo, systemConfig: string) {
   return Effect.gen(function* () {
-    yield* setTerminalPhase("Activating");
+    (yield* ProgramStatus).phase("Activating");
     if (repo.flakeKind === "home-manager") {
       yield* Console.log(ui.heading("Activating Home Manager…"));
       yield* tryPromise(() =>
@@ -183,26 +184,36 @@ function activateNixProfile(repo: NixFlakeRepo, systemConfig: string) {
       );
       return;
     }
-    const session = yield* TerminalSession;
+    const session = yield* ProgramStatus;
     if (repo.flakeKind === "nixos") {
       yield* Console.log(ui.heading(`Activating ${nixTargetLabel(repo)}…`));
       yield* tryPromise(() =>
-        activateNixos({ systemConfig, alert: session.alert, resume: session.resume }),
+        activateNixos({
+          systemConfig,
+          alert: session.alert,
+          resume: session.resume,
+        }),
       );
       return;
     }
     yield* Console.log(ui.heading("Activating nix-darwin system…"));
     yield* tryPromise(() =>
-      activateNixSystem({ systemConfig, alert: session.alert, resume: session.resume }),
+      activateNixSystem({
+        systemConfig,
+        alert: session.alert,
+        resume: session.resume,
+      }),
     );
   });
 }
 
 /** Build with the live progress view, which also reports to the terminal title. */
-const buildWithProgress = (options: Omit<NixBuildOptions, "session">) =>
-  Effect.flatMap(TerminalSession, (session) =>
-    tryPromise(() => buildNixSystem({ ...options, session })),
-  );
+const buildWithProgress = (options: Omit<NixBuildOptions, "session" | "output">) =>
+  Effect.gen(function* () {
+    const session = yield* ProgramStatus;
+    const output = yield* Output;
+    return yield* tryPromise(() => buildNixSystem({ ...options, session, output }));
+  });
 
 function runNixAction(
   action: Exclude<NixAction, "update">,
@@ -213,38 +224,38 @@ function runNixAction(
     const label = nixTargetLabel(repo);
     switch (action) {
       case "build": {
-        yield* setTerminalPhase("Building");
+        (yield* ProgramStatus).phase("Building");
         yield* Console.log(ui.heading(`Building ${label}…`));
         const path = yield* buildWithProgress({ repo, lockPath, mode: "build" });
         yield* Console.log(ui.success(`Built ${path}`));
         return;
       }
       case "test": {
-        yield* setTerminalPhase("Testing build");
+        (yield* ProgramStatus).phase("Testing build");
         yield* Console.log(ui.heading(`Testing ${label} build…`));
         yield* buildWithProgress({ repo, lockPath, mode: "test" });
         yield* Console.log(ui.success("Build successful — ready to switch."));
         return;
       }
       case "dry-run": {
-        yield* setTerminalPhase("Dry-run build");
+        (yield* ProgramStatus).phase("Dry-run build");
         yield* Console.log(ui.heading(`Dry-run ${label} build…`));
         yield* tryPromise(() => buildNixSystem({ repo, lockPath, mode: "dry" }));
         yield* Console.log(ui.success("Dry-run complete."));
         return;
       }
       case "switch": {
-        yield* setTerminalPhase("Building");
+        (yield* ProgramStatus).phase("Building");
         yield* Console.log(ui.heading(`Building ${label}…`));
         const systemConfig = yield* buildWithProgress({ repo, lockPath, mode: "build" });
         yield* activateNixProfile(repo, systemConfig);
         yield* Console.log(
           ui.success(
-            repo.flakeKind === "home-manager"
-              ? "Home Manager switch complete."
-              : repo.flakeKind === "nixos"
-                ? "NixOS switch complete."
-                : "nix-darwin switch complete.",
+            Match.value(repo.flakeKind).pipe(
+              Match.when("home-manager", () => "Home Manager switch complete."),
+              Match.when("nixos", () => "NixOS switch complete."),
+              Match.orElse(() => "nix-darwin switch complete."),
+            ),
           ),
         );
         return;
@@ -268,9 +279,9 @@ function runNixUpdate(
       const displayDir = await mkdtemp(join(tmpdir(), "outfitting-nix-update-"));
       try {
         return { displayDir, physicalDir: await physicalPath(displayDir) };
-      } catch (cause) {
+      } catch (error) {
         await rm(displayDir, { force: true, recursive: true });
-        throw cause;
+        throw error;
       }
     });
     const candidateLockPath = join(paths.physicalDir, "updated-flake.lock");
@@ -278,7 +289,7 @@ function runNixUpdate(
 
     // Effect.gen does not run `finally` on failure, so cleanup must be a finalizer.
     return yield* Effect.gen(function* () {
-      yield* setTerminalPhase("Updating flake inputs");
+      (yield* ProgramStatus).phase("Updating flake inputs");
       yield* Console.log(ui.heading(`Updating flake inputs for ${nixTargetLabel(repo)}…`));
       yield* tryPromise(() =>
         updateNixLock({
@@ -288,7 +299,7 @@ function runNixUpdate(
         }),
       );
 
-      yield* setTerminalPhase("Building updated profile");
+      (yield* ProgramStatus).phase("Building updated profile");
       yield* Console.log(ui.heading(`Building updated ${nixTargetLabel(repo)}…`));
       const systemConfig = yield* buildWithProgress({
         repo,
@@ -315,7 +326,7 @@ function runNixUpdate(
       yield* activateNixProfile(repo, systemConfig);
       yield* tryPromise(() => setNixRecoveryPhase("activated", checkpoint.dir));
 
-      yield* setTerminalPhase("Publishing Nix lock");
+      (yield* ProgramStatus).phase("Publishing Nix lock");
       yield* Console.log(ui.heading(`Publishing ${config.machineId}/${NIX_LOCK_KIND}…`));
       yield* pushLockfile({
         machine: config.machineId,
@@ -402,7 +413,7 @@ export const updateNix = (options: UpdateNixOptions) =>
       }
     }
 
-    yield* setTerminalPhase("Preparing source");
+    (yield* ProgramStatus).phase("Preparing source");
     const repo = yield* requireNixFlake(
       yield* resolveActiveRepo(options, config, selection),
       selection.profile,
@@ -419,7 +430,7 @@ function runNixActionWithPublish(
   repo: NixFlakeRepo,
 ) {
   return Effect.gen(function* () {
-    yield* setTerminalPhase("Loading Nix lock");
+    (yield* ProgramStatus).phase("Loading Nix lock");
     const lock = yield* tryPromise(async () =>
       openNixLock(config, pullLockfile, {
         fallbackPath: await localFlakeLockPath(repo),
@@ -451,7 +462,7 @@ function runNixActionWithPublish(
       }
       const stagedLock = yield* tryPromise(() => stageNixLockForPush(publishPath));
       stagedLockDir = stagedLock.directory;
-      yield* setTerminalPhase("Publishing Nix lock");
+      (yield* ProgramStatus).phase("Publishing Nix lock");
       yield* Console.log(ui.heading(`Publishing ${config.machineId}/${NIX_LOCK_KIND}…`));
       yield* pushLockfile({
         machine: config.machineId,

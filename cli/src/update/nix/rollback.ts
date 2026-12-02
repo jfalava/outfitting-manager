@@ -1,12 +1,12 @@
 import { readdir, readlink, realpath } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
+import { ProgramStatus } from "@jfalava/ui/cli/status";
 import { Console, Effect } from "effect";
 
 import { tryPromise } from "@/effect";
 import { CliFailure, isNotFound } from "@/errors";
 import { runCommand } from "@/process";
-import { setTerminalPhase, TerminalSession } from "@/terminal-alert";
 import { ui } from "@/ui";
 import { activateNixos, NIXOS_SYSTEM_PROFILE } from "@/update/nix/activate";
 import { hasNixRecovery } from "@/update/nix/recovery";
@@ -38,11 +38,11 @@ export interface RollbackPaths {
 async function resolvedOrUndefined(path: string): Promise<string | undefined> {
   try {
     return await realpath(path);
-  } catch (cause) {
-    if (isNotFound(cause)) {
+  } catch (error) {
+    if (isNotFound(error)) {
       return undefined;
     }
-    throw cause;
+    throw error;
   }
 }
 
@@ -129,8 +129,8 @@ export const rollbackNixos = (target: RollbackTarget) =>
   Effect.gen(function* () {
     const selection = yield* tryPromise(() => selectRollback(target));
     const left = yield* tryPromise(() => resolvedOrUndefined("/run/current-system"));
-    const session = yield* TerminalSession;
-    yield* setTerminalPhase("Rolling back");
+    const session = yield* ProgramStatus;
+    (yield* ProgramStatus).phase("Rolling back");
     yield* Console.log(ui.heading(`Switching to ${selection.label}…`));
     yield* Console.log(ui.muted(selection.systemConfig));
     yield* tryPromise(() =>

@@ -32,7 +32,6 @@ export default defineConfig({
     "docs/**",
     "iac/**",
     "router/**",
-    "tools/**",
     "node_modules/**",
     "result/**",
     // machine-memory init owns the managed block in this file.

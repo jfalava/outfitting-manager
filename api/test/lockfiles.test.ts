@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
+import type { SQLInputValue } from "node:sqlite";
 import { URL } from "node:url";
 
 import { describe, expect, test } from "vitest";
@@ -46,7 +47,9 @@ function storage() {
       get: async (key: string) => blobs.get(key) ?? null,
     },
   };
-  // oxlint-disable-next-line anti-slop/no-chained-type-assertions -- the stand-ins implement only the binding methods the Worker calls.
+  // SAFETY: a test double. The Worker calls only these binding methods; a call to anything
+  // else fails the test.
+  // oxlint-disable-next-line quality/no-chained-type-assertions -- the stand-ins implement only the binding methods the Worker calls.
   return { env: partialEnv as unknown as Env, blobs };
 }
 

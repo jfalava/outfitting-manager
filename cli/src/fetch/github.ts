@@ -22,7 +22,7 @@ export interface GitHubRepository {
 const GITHUB_WEB_HOSTS = new Set(["github.com", "www.github.com"]);
 
 function stripTrailingSlash(value: string): string {
-  return value.replace(/\/+$/g, "");
+  return value.replaceAll(/\/+$/g, "");
 }
 
 function repositoryFromParts(host: string, owner: string, name: string): GitHubRepository {
@@ -142,10 +142,7 @@ const ghApi = Effect.fn("github.ghApi")(function* (
   const result = yield* Effect.tryPromise({
     try: () => run("gh", ["api", "--hostname", host, apiPath], { inherit: false }),
     catch: (cause) => {
-      const code =
-        cause instanceof Error && "code" in cause
-          ? (cause as NodeJS.ErrnoException).code
-          : undefined;
+      const code = cause instanceof Error && "code" in cause ? cause.code : undefined;
       return new CliFailure({
         message:
           code === "ENOENT"
@@ -199,6 +196,7 @@ const repositoryJson = Effect.fn("github.repositoryJson")(function* (
 ): Effect.fn.Return<unknown, CliFailure | GitHubHttpError> {
   if (options.repository.transport === "gh") {
     const body = yield* ghApi(options.repository.host, endpoint, options.run ?? runCommand);
+    // oxlint-disable-next-line quality/no-unknown-returns -- raw GitHub API JSON; each caller decodes it with its own schema.
     return yield* Effect.try({ try: (): unknown => JSON.parse(body), catch: toError });
   }
   const response = yield* publicResponse(`https://api.github.com${endpoint}`, options.fetcher);

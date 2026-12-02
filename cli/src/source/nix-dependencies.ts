@@ -127,9 +127,9 @@ export async function discoverNixSourcePaths(options: {
         } else if (info.isFile() && path.endsWith(".nix")) {
           queue.push(absolutePath);
         }
-      } catch (cause) {
-        if (!isNotFound(cause)) {
-          throw cause;
+      } catch (error) {
+        if (!isNotFound(error)) {
+          throw error;
         }
       }
     }

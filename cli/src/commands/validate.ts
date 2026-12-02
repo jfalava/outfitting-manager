@@ -3,7 +3,8 @@ import { Command, Flag } from "effect/cli";
 
 import { configuredProfile, loadConfig, sparseSourceRoot } from "@/config";
 import { tryPromise } from "@/effect";
-import { platformLabel, type HostPlatform } from "@/platform";
+import { platformLabel } from "@/platform";
+import type { HostPlatform } from "@/platform";
 import { envValue } from "@/secrets";
 import { syncByorSparseSource } from "@/setup/source";
 import {
@@ -13,8 +14,8 @@ import {
   selectNixosByorProfile,
   selectWindowsByorProfiles,
   validateByorSource,
-  type ByorContract,
 } from "@/source/contract";
+import type { ByorContract } from "@/source/contract";
 import { ui } from "@/ui";
 
 function resolveValidatePlatform(

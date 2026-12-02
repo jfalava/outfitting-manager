@@ -14,10 +14,9 @@ import {
   selectByorProfile,
   selectMacosByorProfile,
   selectNixosByorProfile,
-  type ByorContract,
-  type ByorProfileDeclaration,
   profileNames,
 } from "@/source/contract";
+import type { ByorContract, ByorProfileDeclaration } from "@/source/contract";
 
 interface SourceRoot {
   /** Absolute path to the full repository or published source root. */
@@ -265,6 +264,7 @@ export async function validateOutfittingRepo(
   }
 
   const selection: FlakeSelection =
+    // oxlint-disable-next-line anti-slop-effect/prefer-effect-match -- two branches await; as Match handlers they would return a mix of values and promises.
     options.platform === "windows"
       ? { flakeKind: "none" }
       : options.platform === "nixos"

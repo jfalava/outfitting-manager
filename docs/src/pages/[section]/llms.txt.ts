@@ -16,7 +16,8 @@
  * contain; this route just renders one file per section it returns.
  */
 
-import { getIndexedTopLevel, type IndexedEntry } from "@cloudflare/nimbus-docs";
+import { getIndexedTopLevel } from "@cloudflare/nimbus-docs";
+import type { IndexedEntry } from "@cloudflare/nimbus-docs";
 import { config } from "virtual:nimbus/config";
 
 export const prerender = true;
@@ -41,7 +42,7 @@ export async function getStaticPaths() {
           slug: group.slug,
           label: group.label,
           members: group.members,
-        } as SectionProps,
+        } satisfies SectionProps,
       }))
   );
 }

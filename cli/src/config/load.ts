@@ -2,7 +2,8 @@ import { mkdir, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import { Option, Result, Schema } from "effect";
-import { parse as parseToml, type TomlTableWithoutBigInt } from "smol-toml";
+import { parse as parseToml } from "smol-toml";
+import type { TomlTableWithoutBigInt } from "smol-toml";
 
 import { BackupCredentials } from "@/backups/model";
 import { normalizeGitRepository, validateGitRef } from "@/config/git";
@@ -24,8 +25,8 @@ import {
   parseByorContract,
   normalizeBackups,
   BackupProfileSchema,
-  type ByorContract,
 } from "@/source/contract";
+import type { ByorContract } from "@/source/contract";
 import { isProfileName } from "@/source/profile-name";
 import { isReservedSourcePath } from "@/source/reserved";
 
@@ -232,6 +233,8 @@ function normalizeDeclarations(decoded: DecodedConfig): ByorContract | undefined
       windows === undefined
         ? { schema: BYOR_CONTRACT_SCHEMA, profiles: decoded.profiles }
         : { schema: BYOR_CONTRACT_SCHEMA, profiles: decoded.profiles, windows };
+    // SAFETY: raw holds only decoded TOML values, which are JSON values; parseByorContract
+    // validates the whole contract with its schema.
     const contract = parseByorContract(raw as Parameters<typeof parseByorContract>[0]);
     const reserved = declarationPaths(contract).filter(isReservedSourcePath);
     if (reserved.length > 0) {
@@ -240,9 +243,9 @@ function normalizeDeclarations(decoded: DecodedConfig): ByorContract | undefined
       );
     }
     return contract;
-  } catch (cause) {
-    throw new Error(`config.toml profile declarations are invalid: ${errorMessage(cause)}`, {
-      cause,
+  } catch (error) {
+    throw new Error(`config.toml profile declarations are invalid: ${errorMessage(error)}`, {
+      cause: error,
     });
   }
 }
@@ -290,8 +293,8 @@ function parseConfigFile(raw: string, configPath: string): ManagerConfigFile {
   let parsed: TomlTableWithoutBigInt;
   try {
     parsed = parseToml(raw, { integersAsBigInt: false });
-  } catch (cause) {
-    throw new Error(`${configPath} is not valid TOML.`, { cause });
+  } catch (error) {
+    throw new Error(`${configPath} is not valid TOML.`, { cause: error });
   }
   const decoded = decodeConfigFile(parsed);
   if (Result.isFailure(decoded)) {
@@ -306,11 +309,11 @@ async function readConfigFile(path: string): Promise<ManagerConfigFile | undefin
   try {
     const raw = await readFile(path, "utf8");
     return parseConfigFile(raw, path);
-  } catch (cause) {
-    if (isNotFound(cause)) {
+  } catch (error) {
+    if (isNotFound(error)) {
       return undefined;
     }
-    throw cause;
+    throw error;
   }
 }
 

@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { PromptIO } from "@jfalava/ui/cli/prompt";
 import { Cause, Effect, FileSystem, Layer, Option, Path, Queue, Terminal } from "effect";
 import type { Prompt } from "effect/cli";
 import { stringify as stringifyToml } from "smol-toml";
@@ -86,6 +87,8 @@ function answerPrompts<A, E>(
   });
   return Effect.runPromise(
     effect.pipe(
+      // Prompts take this terminal as interactive and draw with its display.
+      Effect.provideService(PromptIO, { input: { isTTY: true } }),
       Effect.provide(
         Layer.mergeAll(
           FileSystem.layerNoop({}),

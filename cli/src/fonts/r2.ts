@@ -4,9 +4,11 @@ import { Effect } from "effect";
 import { loadConfig } from "@/config/load";
 import { tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
-import { emptyFontArchive, sha256Hex, unpackFontArchive, type FontArchive } from "@/fonts/archive";
+import { emptyFontArchive, sha256Hex, unpackFontArchive } from "@/fonts/archive";
+import type { FontArchive } from "@/fonts/archive";
 import { FONT_ARCHIVE_KEY, FONT_CHECKSUM_KEY } from "@/fonts/constants";
-import { r2Credentials, r2StoredBucket, type R2Credentials } from "@/fonts/keychain";
+import { r2Credentials, r2StoredBucket } from "@/fonts/keychain";
+import type { R2Credentials } from "@/fonts/keychain";
 import { envValue } from "@/secrets";
 
 export interface FontObjectStore {
@@ -62,11 +64,11 @@ function objectStore(bucket: string, credentials: R2Credentials): FontObjectStor
           throw new Error("R2 font archive is missing an ETag; refusing an unsafe publish.");
         }
         return { bytes: await bodyBytes(response.Body), etag: response.ETag };
-      } catch (cause) {
-        if (cause instanceof NoSuchKey) {
+      } catch (error) {
+        if (error instanceof NoSuchKey) {
           return undefined;
         }
-        throw cause;
+        throw error;
       }
     },
     async getChecksum() {
@@ -75,11 +77,11 @@ function objectStore(bucket: string, credentials: R2Credentials): FontObjectStor
           new GetObjectCommand({ Bucket: bucket, Key: FONT_CHECKSUM_KEY }),
         );
         return new TextDecoder().decode(await bodyBytes(response.Body));
-      } catch (cause) {
-        if (cause instanceof NoSuchKey) {
+      } catch (error) {
+        if (error instanceof NoSuchKey) {
           return undefined;
         }
-        throw cause;
+        throw error;
       }
     },
     async putArchive(archive, checksum, expectedEtag) {

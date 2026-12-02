@@ -1,9 +1,5 @@
-import {
-  checkNixosHost,
-  defaultNixosHostProbe,
-  isNixosOsRelease,
-  type NixosHostProbe,
-} from "@/platform/nixos";
+import { checkNixosHost, defaultNixosHostProbe, isNixosOsRelease } from "@/platform/nixos";
+import type { NixosHostProbe } from "@/platform/nixos";
 
 /**
  * Invocations that must work on a mismatched host: help and version output, `debug`

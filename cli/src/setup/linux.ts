@@ -1,4 +1,5 @@
-import { runSetup, type SetupOptions } from "@/setup/run";
+import { runSetup } from "@/setup/run";
+import type { SetupOptions } from "@/setup/run";
 
 export interface LinuxInitOptions extends SetupOptions {
   profile?: string;

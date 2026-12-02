@@ -29,9 +29,9 @@ export function parseOsRelease(content: string): Readonly<Record<string, string>
     const value = match.groups.value.trim();
     const unquoted =
       value.startsWith('"') && value.endsWith('"')
-        ? value.slice(1, -1).replaceAll('\\"', '"')
+        ? value.slice(1, -1).replaceAll(String.raw`\"`, '"')
         : value.startsWith("'") && value.endsWith("'")
-          ? value.slice(1, -1).replaceAll("\\'", "'")
+          ? value.slice(1, -1).replaceAll(String.raw`\'`, "'")
           : value;
     entries.push([match.groups.key, unquoted]);
   }
@@ -40,9 +40,9 @@ export function parseOsRelease(content: string): Readonly<Record<string, string>
 
 export function linuxDistributionFamily(content: string): LinuxDistributionFamily {
   const values = parseOsRelease(content);
-  const identifiers = [values["ID"], ...(values["ID_LIKE"]?.split(/\s+/) ?? [])]
-    .filter((value): value is string => value !== undefined)
-    .map((value) => value.toLowerCase());
+  const identifiers = [values["ID"], ...(values["ID_LIKE"]?.split(/\s+/) ?? [])].flatMap((value) =>
+    value === undefined ? [] : [value.toLowerCase()],
+  );
 
   if (identifiers.some((value) => DEBIAN_IDENTIFIERS.has(value))) {
     return "debian";
@@ -82,12 +82,12 @@ export async function detectLinuxPackageManager(
   const osReleasePath = options.osReleasePath ?? "/etc/os-release";
   const readOsRelease = options.readOsRelease ?? ((path: string) => readFile(path, "utf8"));
   const which = options.which ?? defaultWhich;
-  const osRelease = await readOsRelease(osReleasePath).catch((cause) => {
+  const osRelease = await readOsRelease(osReleasePath).catch((error: unknown) => {
     if (options.requested !== undefined) {
       return "";
     }
-    const message = errorMessage(cause);
-    throw new Error(`Unable to read ${osReleasePath}: ${message}`, { cause });
+    const message = errorMessage(error);
+    throw new Error(`Unable to read ${osReleasePath}: ${message}`, { cause: error });
   });
 
   const family = linuxDistributionFamily(osRelease);

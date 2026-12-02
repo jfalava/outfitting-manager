@@ -1,9 +1,8 @@
 import { BunServices } from "@effect/platform-bun";
+import { secret as secretPrompt, text } from "@jfalava/ui/cli/prompt";
 import { Effect, Redacted } from "effect";
-import { Prompt } from "effect/cli";
 
 import { CliFailure } from "@/errors";
-import { withTerminalInput } from "@/terminal-alert";
 
 export function envValue(name: string): string | undefined {
   const value = process.env[name]?.trim();
@@ -20,11 +19,11 @@ export async function storedSecret(service: string, name: string): Promise<strin
       service,
       name,
     });
-  } catch (cause) {
-    if (isUnavailableSecretsStore(cause)) {
+  } catch (error) {
+    if (isUnavailableSecretsStore(error)) {
       return null;
     }
-    throw cause;
+    throw error;
   }
 }
 
@@ -38,21 +37,21 @@ function isUnavailableSecretsStore(cause: unknown): boolean {
 /** Prompt for a keychain value. Secret input is masked; a blank answer fails with `missing`. */
 export function promptCredential(message: string, secret: boolean, missing: string) {
   return Effect.gen(function* () {
-    if (!process.stdin.isTTY) {
-      return yield* new CliFailure({
-        message: `${missing} Entering it requires an interactive terminal.`,
-      });
-    }
     const answer = secret
-      ? Redacted.value(
-          yield* withTerminalInput(Prompt.Password({ message }), "auth", "Credential required"),
-        )
-      : yield* withTerminalInput(Prompt.String({ message }), "question", message);
+      ? Redacted.value(yield* secretPrompt(message, { label: "Credential required" }))
+      : yield* text(message);
     const value = answer.trim();
     if (value.length === 0) {
       return yield* new CliFailure({ message: missing });
     }
     return value;
+  }).pipe(
+    Effect.catchTag("PromptUnavailableError", () =>
+      Effect.fail(
+        new CliFailure({ message: `${missing} Entering it requires an interactive terminal.` }),
+      ),
+    ),
     // oxlint-disable-next-line effecttsgo/strict-effect-provide -- self-contained prompt run from non-Effect callers; BunServices is stateless.
-  }).pipe(Effect.provide(BunServices.layer));
+    Effect.provide(BunServices.layer),
+  );
 }

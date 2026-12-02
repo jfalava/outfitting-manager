@@ -1,10 +1,10 @@
+import { confirm } from "@jfalava/ui/cli/prompt";
 import { Console, Effect, Option } from "effect";
-import { Command, Flag, Prompt } from "effect/cli";
+import { Command, Flag } from "effect/cli";
 
 import { configuredProfile, loadConfig } from "@/config";
 import { tryPromise } from "@/effect";
 import { runSetup } from "@/setup/run";
-import { withTerminalInput } from "@/terminal-alert";
 import { ui } from "@/ui";
 import { applyBrew, declaredBrewfile } from "@/update/brew";
 
@@ -73,11 +73,7 @@ export const macosApplyCommand = Command.make(
         prune,
         yes,
         confirm: process.stdin.isTTY
-          ? withTerminalInput(
-              Prompt.Confirm({ message: "Remove these Homebrew packages?", initial: false }),
-              "permission",
-              "Remove these Homebrew packages?",
-            ).pipe(Effect.orDie)
+          ? confirm("Remove these Homebrew packages?").pipe(Effect.orDie)
           : undefined,
       });
     }),

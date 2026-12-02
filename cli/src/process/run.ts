@@ -1,5 +1,9 @@
 import { spawn } from "node:child_process";
 
+import type { Progress } from "@jfalava/ui/cli/progress";
+
+import { ui } from "@/ui";
+
 export interface RunCommandOptions {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
@@ -31,6 +35,8 @@ export function runCommand(
 ): Promise<RunCommandResult> {
   const inherit = options.inherit !== false;
   return new Promise((resolve, reject) => {
+    // SAFETY: a ChildProcess emits `error` and `close` with these arguments; the overloads
+    // only name the two events this function listens to.
     const child = spawn(command, [...args], {
       cwd: options.cwd,
       env: options.env ?? process.env,
@@ -87,5 +93,18 @@ export async function which(command: string): Promise<string | undefined> {
     return line || undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** Replay captured package-manager output above the live progress region. */
+export function logCommandOutput(progress: Progress, result: RunCommandResult): void {
+  // Carriage-return download updates overwrite a row; only replay its last state.
+  const stdout = result.stdout.replaceAll("\r\n", "\n").replaceAll(/[^\n]*\r(?=[^\n])/g, "");
+  const stderr = result.stderr.replaceAll("\r\n", "\n").replaceAll(/[^\n]*\r(?=[^\n])/g, "");
+  if (stdout.trim()) {
+    progress.log(ui.info(stdout));
+  }
+  if (stderr.trim()) {
+    progress.log(result.code === 0 ? ui.note(stderr) : ui.error(stderr));
   }
 }

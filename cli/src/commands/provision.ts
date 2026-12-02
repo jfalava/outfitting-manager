@@ -4,18 +4,13 @@ import { resolve } from "node:path";
 
 import { Console, Effect, Option } from "effect";
 import { Command, Flag } from "effect/cli";
-import pc from "picocolors";
 
 import { toCliFailure, errorMessage } from "@/errors";
 import { storeApiToken, storeWorkerUrl } from "@/sync/keychain";
 import { ui } from "@/ui";
 
-import {
-  deployConfigToEnv,
-  loadDeployConfig,
-  type DeployConfig,
-  type DeployOverrides,
-} from "../../../iac/src/deploy-config";
+import { deployConfigToEnv, loadDeployConfig } from "../../../iac/src/deploy-config";
+import type { DeployConfig, DeployOverrides } from "../../../iac/src/deploy-config";
 
 function optionalFlag(value: Option.Option<string>): string | undefined {
   return Option.getOrUndefined(value);
@@ -100,18 +95,18 @@ async function runAlchemyDeploy(options: {
 
 export function printProvisioned(apiBaseUrl: string, resolved: DeployConfig): void {
   console.info();
-  console.info(pc.green(pc.bold("✓ Outfitting Manager API stack provisioned")));
-  console.info(`${pc.dim("API")}       ${pc.cyan(apiBaseUrl)}`);
-  console.info(`${pc.dim("Stack")}     ${resolved.stackName}`);
-  console.info(`${pc.dim("Router")}    ${resolved.workers.router}`);
-  console.info(`${pc.dim("API name")}  ${resolved.workers.api}`);
+  console.info(ui.colors.green(ui.colors.bold("✓ Outfitting Manager API stack provisioned")));
+  console.info(`${ui.colors.dim("API")}       ${ui.colors.cyan(apiBaseUrl)}`);
+  console.info(`${ui.colors.dim("Stack")}     ${resolved.stackName}`);
+  console.info(`${ui.colors.dim("Router")}    ${resolved.workers.router}`);
+  console.info(`${ui.colors.dim("API name")}  ${resolved.workers.api}`);
   if (resolved.domain) {
-    console.info(`${pc.dim("Domain")}    ${resolved.domain}`);
+    console.info(`${ui.colors.dim("Domain")}    ${resolved.domain}`);
   }
   if (resolved.configPath) {
-    console.info(`${pc.dim("Config")}    ${resolved.configPath}`);
+    console.info(`${ui.colors.dim("Config")}    ${resolved.configPath}`);
   }
-  console.info(`${pc.dim("Token")}     ${pc.dim("stored in the OS keychain")}`);
+  console.info(`${ui.colors.dim("Token")}     ${ui.colors.dim("stored in the OS keychain")}`);
   console.info();
 }
 

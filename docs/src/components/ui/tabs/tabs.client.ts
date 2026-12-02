@@ -16,7 +16,7 @@ function initTabContainer(container: HTMLElement): () => void {
   // Scope to this container so a nested <Tabs>'s triggers don't flip the
   // parent into manual mode (or vice-versa), independent of mount order.
   const existingTriggers = Array.from(container.querySelectorAll("[data-nb-tabs-trigger]")).filter(
-    (t) => (t as HTMLElement).closest("[data-nb-tabs]") === container,
+    (t) => t.closest("[data-nb-tabs]") === container,
   );
   const synthesize = existingTriggers.length === 0;
 
@@ -46,7 +46,7 @@ function initTabContainer(container: HTMLElement): () => void {
       if (indicator) {
         tablist.insertBefore(btn, indicator);
       } else {
-        tablist.appendChild(btn);
+        tablist.append(btn);
       }
     });
   }

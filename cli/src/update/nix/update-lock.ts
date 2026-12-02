@@ -1,7 +1,8 @@
 import { access } from "node:fs/promises";
 
 import type { NixFlakeRepo } from "@/config/repo";
-import { runCommand, type RunCommandResult } from "@/process";
+import { runCommand } from "@/process";
+import type { RunCommandResult } from "@/process";
 import { nixEnv } from "@/update/nix/types";
 
 export interface UpdateNixLockOptions {

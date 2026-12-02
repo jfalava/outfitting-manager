@@ -9,10 +9,10 @@ import {
   inventoryFromFaces,
   pullInventory,
   pushInventory,
-  type InventorySnapshot,
-  type PrivateFontsInventory,
 } from "@/fonts/inventory";
-import { createR2ObjectStore, loadRemoteArchiveState, type RemoteArchiveState } from "@/fonts/r2";
+import type { InventorySnapshot, PrivateFontsInventory } from "@/fonts/inventory";
+import { createR2ObjectStore, loadRemoteArchiveState } from "@/fonts/r2";
+import type { RemoteArchiveState } from "@/fonts/r2";
 import { ui } from "@/ui";
 
 export interface RepopulateResult {

@@ -2,7 +2,7 @@ import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Console, Effect, Option, Schema } from "effect";
+import { Console, Effect, Match, Option, Schema } from "effect";
 
 import {
   parseWindowsPackageList,
@@ -10,13 +10,8 @@ import {
   windowsScoopPath,
   windowsWingetProfilePath,
 } from "@/commands/windows-apply";
-import {
-  loadConfig,
-  resolveOutfittingRepo,
-  sparseSourceRoot,
-  type ManagerConfig,
-  type OutfittingRepo,
-} from "@/config";
+import { loadConfig, resolveOutfittingRepo, sparseSourceRoot } from "@/config";
+import type { ManagerConfig, OutfittingRepo } from "@/config";
 import type { DiffManager, DiffPlatform, DiffSection, PlatformDiff } from "@/diff/types";
 import { errorMessage } from "@/errors";
 import type { ManifestFetcher } from "@/fetch/github";
@@ -30,20 +25,12 @@ import {
   missingLinuxPackages,
   parseLinuxPackageManifest,
 } from "@/update/linux";
-import {
-  prepareLinuxSource,
-  readLinuxManifest,
-  resolveLinuxProfile,
-  type LinuxSource,
-} from "@/update/linux-source";
+import { prepareLinuxSource, readLinuxManifest, resolveLinuxProfile } from "@/update/linux-source";
+import type { LinuxSource } from "@/update/linux-source";
 import { closeNixLock, openNixLock } from "@/update/nix/lock";
 import { nixEnv } from "@/update/nix/types";
-import {
-  normalizeBucketUrl,
-  parseScoopManifest,
-  scoopExport,
-  type ScoopManifest,
-} from "@/update/scoop";
+import { normalizeBucketUrl, parseScoopManifest, scoopExport } from "@/update/scoop";
+import type { ScoopManifest } from "@/update/scoop";
 import type { ScoopExportState } from "@/update/scoop-export";
 import { scoopPackageName } from "@/update/windows-lock";
 
@@ -248,11 +235,11 @@ const WingetExportSchema = Schema.Struct({
 const decodeWingetExport = Schema.decodeUnknownOption(WingetExportSchema);
 
 export function parseWingetExport(content: string): string[] {
-  let parsed: object;
+  let parsed: unknown;
   try {
-    parsed = JSON.parse(content) as object;
-  } catch (cause) {
-    throw new Error(`Unable to parse WinGet export: ${errorMessage(cause)}`, { cause });
+    parsed = JSON.parse(content);
+  } catch (error) {
+    throw new Error(`Unable to parse WinGet export: ${errorMessage(error)}`, { cause: error });
   }
 
   const decoded = decodeWingetExport(parsed);
@@ -447,6 +434,7 @@ async function compareLinuxSection(
   };
 }
 
+// SAFETY: inherits every Console method from console and replaces only log.
 const quietConsole = Object.assign(Object.create(console), {
   log: () => undefined,
 }) as Console.Console;
@@ -473,8 +461,8 @@ async function compareNixSection(
       profile,
       platform: context.platform,
     });
-  } catch (cause) {
-    return unavailableSection("nix", errorMessage(cause));
+  } catch (error) {
+    return unavailableSection("nix", errorMessage(error));
   }
   if (repo.flakeKind === "none") {
     return skippedSection(
@@ -526,12 +514,12 @@ async function compareNixSection(
 }
 
 function selectedManagers(platform: DiffPlatform, requested: string | undefined): DiffManager[] {
-  const allowed =
-    platform === "macos"
-      ? MACOS_MANAGERS
-      : platform === "windows"
-        ? WINDOWS_MANAGERS
-        : LINUX_MANAGERS;
+  const allowed = Match.value(platform).pipe(
+    Match.when("macos", () => MACOS_MANAGERS),
+    Match.when("windows", () => WINDOWS_MANAGERS),
+    Match.when("linux", () => LINUX_MANAGERS),
+    Match.exhaustive,
+  );
   if (requested === undefined || requested === "all") {
     return platform === "linux" ? ["apt"] : [...allowed];
   }
@@ -599,11 +587,11 @@ export async function collectDiff(options: CollectDiffOptions): Promise<Platform
     source:
       linuxSource?.root ??
       envValue("OUTFITTING_REPO") ??
-      (config.source?.kind === "local"
-        ? config.source.path
-        : config.source?.kind === "remote"
-          ? sparseSourceRoot(config.stateRoot)
-          : "Source (not configured)"),
+      Match.value(config.source).pipe(
+        Match.when({ kind: "local" }, (source) => source.path),
+        Match.when({ kind: "remote" }, () => sparseSourceRoot(config.stateRoot)),
+        Match.orElse(() => "Source (not configured)"),
+      ),
     sections,
     differences: sections.some((section) => section.status === "different"),
     unavailable: sections.some((section) => section.status === "unavailable"),
@@ -637,8 +625,8 @@ async function collectSections(
     let section: DiffSection;
     try {
       section = await compareSection(manager, options.profiles, context);
-    } catch (cause) {
-      section = unavailableSection(manager, errorMessage(cause));
+    } catch (error) {
+      section = unavailableSection(manager, errorMessage(error));
     }
     sections.push(section);
     options.onProgress?.({

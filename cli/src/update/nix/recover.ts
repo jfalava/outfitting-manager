@@ -1,13 +1,14 @@
 import { stat } from "node:fs/promises";
 
+import { ProgramStatus } from "@jfalava/ui/cli/status";
 import { Console, Effect } from "effect";
 
-import { loadConfig, type ManagerConfig } from "@/config";
+import { loadConfig } from "@/config";
+import type { ManagerConfig } from "@/config";
 import { tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
 import { hostPlatform } from "@/platform";
 import { pushLockfile } from "@/sync";
-import { setTerminalPhase, TerminalSession } from "@/terminal-alert";
 import { ui } from "@/ui";
 import { activateHomeManager, activateNixos, activateNixSystem } from "@/update/nix/activate";
 import {
@@ -16,8 +17,8 @@ import {
   hasNixRecovery,
   readNixRecovery,
   setNixRecoveryPhase,
-  type NixRecoveryState,
 } from "@/update/nix/recovery";
+import type { NixRecoveryState } from "@/update/nix/recovery";
 import { NIX_LOCK_KIND } from "@/update/nix/types";
 
 export interface RecoverNixOptions {
@@ -46,10 +47,10 @@ function activatePreparedNix(
         message: `Pinned Nix build no longer exists: ${state.systemConfig}. Checkpoint retained; refusing to rebuild from a changed source. Run 'outfitting-manager recover nix --clear' to abandon it.`,
       });
     }
-    yield* setTerminalPhase("Activating recovered profile");
+    (yield* ProgramStatus).phase("Activating recovered profile");
     if (state.platform === "nixos") {
       const activateNixosFn = options.activateNixos ?? activateNixos;
-      const session = yield* TerminalSession;
+      const session = yield* ProgramStatus;
       yield* Console.log(ui.heading("Activating the recovered NixOS system…"));
       yield* tryPromise(() =>
         activateNixosFn({
@@ -69,7 +70,7 @@ function activatePreparedNix(
       );
     } else {
       const activate = options.activate ?? activateNixSystem;
-      const session = yield* TerminalSession;
+      const session = yield* ProgramStatus;
       yield* Console.log(ui.heading("Activating the recovered nix-darwin system…"));
       yield* tryPromise(() =>
         activate({
@@ -133,7 +134,7 @@ export const recoverNix = (options: RecoverNixOptions = {}) =>
       yield* activatePreparedNix(options, state, recoveryDir);
     }
 
-    yield* setTerminalPhase("Publishing recovered Nix lock");
+    (yield* ProgramStatus).phase("Publishing recovered Nix lock");
     yield* Console.log(ui.heading("Publishing the recovered Nix lock…"));
     yield* push({
       machine: config.machineId,

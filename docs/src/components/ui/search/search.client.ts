@@ -80,20 +80,20 @@ export function initSearch(config: SearchConfig): SearchInstance {
       result.url,
       "block truncate text-sm font-medium text-foreground no-underline focus-visible:outline-none",
     );
-    option.appendChild(link);
+    option.append(link);
 
     if (result.snippet) {
       const snippet = document.createElement("p");
       snippet.className = "mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground";
       snippet.innerHTML = result.snippet;
-      option.appendChild(snippet);
+      option.append(snippet);
     }
 
     if (result.subResults?.length) {
       const subList = document.createElement("div");
       subList.className = "mt-2 border-l border-border pl-3";
       for (const sub of result.subResults.slice(0, 3)) {
-        subList.appendChild(
+        subList.append(
           resultLink(
             sub.title,
             sub.url,
@@ -101,10 +101,11 @@ export function initSearch(config: SearchConfig): SearchInstance {
           ),
         );
       }
-      option.appendChild(subList);
+      option.append(subList);
     }
 
     option.addEventListener("click", (event) => {
+      // SAFETY: click events on the option are dispatched to elements inside it.
       if ((event.target as Element | null)?.closest("a")) {
         return;
       }
@@ -159,7 +160,7 @@ export function initSearch(config: SearchConfig): SearchInstance {
       emptyState.style.display = "none";
       input.setAttribute("aria-expanded", "true");
       for (const result of results) {
-        resultsContainer.appendChild(buildResult(result));
+        resultsContainer.append(buildResult(result));
       }
     } catch {
       if (signal.aborted) {
@@ -265,6 +266,7 @@ function bindGlobals() {
   globalsBound = true;
 
   document.addEventListener("click", (event) => {
+    // SAFETY: click events target elements; null is handled.
     const trigger = (event.target as Element | null)?.closest("[data-search-trigger]");
     if (!trigger) {
       return;
@@ -293,6 +295,8 @@ function bindGlobals() {
 // on astro:before-swap. Replaces the hand-rolled data-search-ready init loop;
 // data-search-ready is now just the "wired" marker primaryDialog() selects on.
 mount("[data-search-dialog]", (root) => {
+  // SAFETY: mount selects [data-search-dialog], which is the search <dialog>;
+  // openSearchDialog is optional.
   const dialog = root as SearchDialogElement;
   dialog.setAttribute("data-search-ready", "true");
 

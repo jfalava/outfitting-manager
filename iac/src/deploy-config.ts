@@ -3,7 +3,8 @@ import { isAbsolute, join, resolve } from "node:path";
 
 import { Schema } from "effect";
 
-import { jsonObject, jsonString, type JsonObject, type JsonValue } from "./json";
+import { jsonObject, jsonString } from "./json";
+import type { JsonObject, JsonValue } from "./json";
 
 type RuntimeGlobals = typeof globalThis & {
   process?: {
@@ -94,10 +95,10 @@ function parseDeployFile(raw: string, path: string): Partial<DeployConfig> {
   let root: JsonValue;
   try {
     root = Schema.decodeUnknownSync(Schema.Json)(JSON.parse(raw));
-  } catch (cause) {
+  } catch (error) {
     throw new Error(
-      `Could not parse deploy config at ${path}: ${cause instanceof Error ? cause.message : String(cause)}`,
-      { cause },
+      `Could not parse deploy config at ${path}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
   const file = jsonObject(root);
@@ -175,7 +176,6 @@ function resolveDomain(
   return fromFile?.domain ?? DEFAULT_DEPLOY_CONFIG.domain;
 }
 
-// oxlint-disable-next-line complexity -- one pickString per worker field
 function resolveWorkers(
   overrides: DeployOverrides | undefined,
   fromFile: Partial<DeployConfig> | undefined,

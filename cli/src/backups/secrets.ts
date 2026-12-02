@@ -1,6 +1,7 @@
-import { Context, Effect, Layer, Redacted } from "effect";
+import { Context, Effect, Layer, Match, Redacted } from "effect";
 
-import { BackupError, type SecretName, type BackupCredentials } from "./model.ts";
+import { BackupError } from "./model.ts";
+import type { SecretName, BackupCredentials } from "./model.ts";
 
 export class Secrets extends Context.Service<
   Secrets,
@@ -14,12 +15,11 @@ export class Secrets extends Context.Service<
     identities: BackupCredentials,
     platform: NodeJS.Platform = "darwin",
   ) {
-    const store =
-      platform === "win32"
-        ? "Credential Manager"
-        : platform === "linux"
-          ? "Secret Service"
-          : "Keychain";
+    const store = Match.value(platform).pipe(
+      Match.when("win32", () => "Credential Manager"),
+      Match.when("linux", () => "Secret Service"),
+      Match.orElse(() => "Keychain"),
+    );
     return Layer.succeed(
       Secrets,
       Secrets.of({

@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 
-import { Effect } from "effect";
+import { ConfigProvider, Effect } from "effect";
 import { Command } from "effect/cli";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -29,9 +29,9 @@ async function run(args: string[]) {
   );
   await Effect.runPromise(
     runCli(root, "0.8.0", ["debug", "output", ...args, "--delay-ms", "0"], {
-      stream: { isTTY: true, write: (value) => statuses.push(value) },
-      env: {},
-    }),
+      isTTY: true,
+      write: (value) => void statuses.push(value),
+    }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
   );
   return {
     stdout: vi.mocked(console.log).mock.calls.flat().join("\n"),

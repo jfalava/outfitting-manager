@@ -2,28 +2,24 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { withProgress } from "@jfalava/ui/cli/progress";
+import type { Progress } from "@jfalava/ui/cli/progress";
+import { ProgramStatus } from "@jfalava/ui/cli/status";
 import { Console, Effect, Schema } from "effect";
 
-import { loadConfig, type ManagerConfig } from "@/config";
+import { loadConfig } from "@/config";
+import type { ManagerConfig } from "@/config";
 import { tryPromise } from "@/effect";
 import { CliFailure, toCliFailure, isNotFound } from "@/errors";
 import type { ManifestFetcher } from "@/fetch/github";
-import {
-  detectLinuxPackageManager,
-  type DetectLinuxPackageManagerOptions,
-  type LinuxPackageManager,
-} from "@/platform/linux";
-import { runCommand, which, type RunCommandResult } from "@/process";
+import { detectLinuxPackageManager } from "@/platform/linux";
+import type { DetectLinuxPackageManagerOptions, LinuxPackageManager } from "@/platform/linux";
+import { logCommandOutput, runCommand, which } from "@/process";
+import type { RunCommandResult } from "@/process";
 import { parseLinuxPackageManifest } from "@/source/linux-manifest";
-import { TerminalSession } from "@/terminal-alert";
 import { ui } from "@/ui";
-import { logCommandOutput, withProgress, type ProgressRenderer } from "@/ui/progress";
-import {
-  prepareLinuxSource,
-  readLinuxManifest,
-  resolveLinuxProfile,
-  type LinuxSource,
-} from "@/update/linux-source";
+import { prepareLinuxSource, readLinuxManifest, resolveLinuxProfile } from "@/update/linux-source";
+import type { LinuxSource } from "@/update/linux-source";
 
 const LINUX_OWNERSHIP_FILE = "linux-package-ownership.json";
 
@@ -219,7 +215,7 @@ interface LinuxCommandOptions {
 interface LinuxPackageCommandBehavior {
   offline?: boolean;
   allowFailure?: boolean;
-  progress?: ProgressRenderer;
+  progress?: Progress;
 }
 
 async function runLinuxPackageCommand(
@@ -351,13 +347,13 @@ async function readOwnership(config: ManagerConfig): Promise<LinuxOwnershipState
       state.profiles[profile] = validatedOwnershipProfile(decodedProfile);
     }
     return state;
-  } catch (cause) {
-    if (isNotFound(cause)) {
+  } catch (error) {
+    if (isNotFound(error)) {
       return emptyOwnership();
     }
     throw new Error(
       `Invalid ${path}; refusing to guess package ownership. Deleting it forgets which packages --prune may remove; installed packages stay.`,
-      { cause },
+      { cause: error },
     );
   }
 }
@@ -453,7 +449,7 @@ interface LinuxApplyContext {
 function installMissingPackages(
   context: LinuxApplyContext,
   missing: ReadonlyArray<string>,
-  progress: ProgressRenderer,
+  progress: Progress,
 ) {
   return Effect.gen(function* () {
     const { command, config, ownership, profile, offline, strict } = context;
@@ -589,10 +585,12 @@ function reconcileOwnership(
       owned(ownership, owner, command.manager).filter((name) => inventory.installed.has(name)),
     );
   }
-  const shared = declared
-    .map((spec) => installedIdentity(spec, inventory))
-    .filter((name): name is string => name !== undefined)
-    .filter((name) => otherOwners(ownership, profile, command.manager, name).length > 0);
+  const shared = declared.flatMap((spec) => {
+    const name = installedIdentity(spec, inventory);
+    return name !== undefined && otherOwners(ownership, profile, command.manager, name).length > 0
+      ? [name]
+      : [];
+  });
   setOwned(ownership, profile, command.manager, [
     ...owned(ownership, profile, command.manager),
     ...shared,
@@ -691,7 +689,7 @@ export const applyLinux = <ConfirmR = never>(options: LinuxApplyOptions<ConfirmR
       }
       const confirmed = yield* options.confirm;
       if (!confirmed) {
-        (yield* TerminalSession).cancel();
+        (yield* ProgramStatus).cancel();
         yield* Console.log(ui.muted("Aborted. No package changes were made."));
         return;
       }
