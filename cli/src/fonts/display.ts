@@ -1,4 +1,4 @@
-import { confirm } from "@jfalava/ui/cli/prompt";
+import { confirm } from "@jfalava/ui-effect-cli/prompt";
 import { Console, Effect } from "effect";
 import type { Prompt } from "effect/cli";
 

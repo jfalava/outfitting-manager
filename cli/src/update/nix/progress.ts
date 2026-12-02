@@ -1,8 +1,8 @@
 import { stripVTControlCharacters } from "node:util";
 
-import { TerminalOutput } from "@jfalava/ui/cli/output";
-import { LiveProgress } from "@jfalava/ui/cli/progress";
-import type { StatusSession } from "@jfalava/ui/cli/status";
+import { TerminalOutput } from "@jfalava/ui-effect-cli/output";
+import { LiveProgress } from "@jfalava/ui-effect-cli/progress";
+import type { StatusSession } from "@jfalava/ui-effect-cli/status";
 import { Option, Schema } from "effect";
 
 import { ui } from "@/ui";

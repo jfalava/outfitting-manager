@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
-import type { TerminalOutput } from "@jfalava/ui/cli/output";
+import type { TerminalOutput } from "@jfalava/ui-effect-cli/output";
 
 import type { NixFlakeRepo } from "@/config/repo";
 import { runCommand } from "@/process";

@@ -1,9 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { withProgress } from "@jfalava/ui/cli/progress";
-import type { Progress } from "@jfalava/ui/cli/progress";
-import { ProgramStatus } from "@jfalava/ui/cli/status";
+import { withProgress } from "@jfalava/ui-effect-cli/progress";
+import type { Progress } from "@jfalava/ui-effect-cli/progress";
+import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
 import { Console, Effect, Match } from "effect";
 
 import { configuredProfile, loadConfig, resolveOutfittingRepo } from "@/config";

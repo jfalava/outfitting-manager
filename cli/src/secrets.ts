@@ -1,5 +1,5 @@
 import { BunServices } from "@effect/platform-bun";
-import { secret as secretPrompt, text } from "@jfalava/ui/cli/prompt";
+import { secret as secretPrompt, text } from "@jfalava/ui-effect-cli/prompt";
 import { Effect, Redacted } from "effect";
 
 import { CliFailure } from "@/errors";

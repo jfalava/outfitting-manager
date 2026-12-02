@@ -1,8 +1,8 @@
 import { access } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { ringBell } from "@jfalava/ui/cli/status";
-import type { TerminalAlert } from "@jfalava/ui/cli/status";
+import { ringBell } from "@jfalava/ui-effect-cli/status";
+import type { TerminalAlert } from "@jfalava/ui-effect-cli/status";
 
 import { runCommand } from "@/process";
 import { recordNixosActivation } from "@/update/nix/nixos-record";

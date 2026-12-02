@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 
-import type { Progress } from "@jfalava/ui/cli/progress";
+import type { Progress } from "@jfalava/ui-effect-cli/progress";
 
 import { ui } from "@/ui";
 

@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { withProgress } from "@jfalava/ui/cli/progress";
-import type { Progress } from "@jfalava/ui/cli/progress";
-import { ProgramStatus } from "@jfalava/ui/cli/status";
+import { withProgress } from "@jfalava/ui-effect-cli/progress";
+import type { Progress } from "@jfalava/ui-effect-cli/progress";
+import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
 import { Console, Effect, Schema } from "effect";
 
 import { loadConfig } from "@/config";

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { PromptIO } from "@jfalava/ui/cli/prompt";
+import { PromptIO } from "@jfalava/ui-effect-cli/prompt";
 import { Cause, Effect, FileSystem, Layer, Option, Path, Queue, Terminal } from "effect";
 import type { Prompt } from "effect/cli";
 import { stringify as stringifyToml } from "smol-toml";

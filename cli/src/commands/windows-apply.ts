@@ -1,10 +1,10 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import { dirname, extname, isAbsolute, join, resolve } from "node:path";
 
-import { withProgress } from "@jfalava/ui/cli/progress";
-import type { Progress } from "@jfalava/ui/cli/progress";
-import { confirm } from "@jfalava/ui/cli/prompt";
-import { ProgramStatus } from "@jfalava/ui/cli/status";
+import { withProgress } from "@jfalava/ui-effect-cli/progress";
+import type { Progress } from "@jfalava/ui-effect-cli/progress";
+import { confirm } from "@jfalava/ui-effect-cli/prompt";
+import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
 import { Console, Effect, Option, Predicate, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
 

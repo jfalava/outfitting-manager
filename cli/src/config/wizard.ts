@@ -1,9 +1,9 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import { withActivity } from "@jfalava/ui/cli/progress";
-import { confirm as confirmPrompt, multiSelect, select, text } from "@jfalava/ui/cli/prompt";
-import { ProgramStatus } from "@jfalava/ui/cli/status";
+import { withActivity } from "@jfalava/ui-effect-cli/progress";
+import { confirm as confirmPrompt, multiSelect, select, text } from "@jfalava/ui-effect-cli/prompt";
+import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
 import { Console, Context, Effect, Match, Option, Result } from "effect";
 import { Command, Flag } from "effect/cli";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";

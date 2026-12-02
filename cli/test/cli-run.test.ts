@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { Writable } from "node:stream";
 
-import { withActivity, withProgress } from "@jfalava/ui/cli/progress";
-import { ProgramStatus, withInput } from "@jfalava/ui/cli/status";
-import type { StatusOutput, StatusSession } from "@jfalava/ui/cli/status";
+import { withActivity, withProgress } from "@jfalava/ui-effect-cli/progress";
+import { ProgramStatus, withInput } from "@jfalava/ui-effect-cli/status";
+import type { StatusOutput, StatusSession } from "@jfalava/ui-effect-cli/status";
 import { ConfigProvider, Effect, Exit, Terminal } from "effect";
 import { Argument, CliError, Command, Flag } from "effect/cli";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
