@@ -2,6 +2,9 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { withProgress } from "@jfalava/ui/cli/progress";
+import type { Progress } from "@jfalava/ui/cli/progress";
+import { ProgramStatus } from "@jfalava/ui/cli/status";
 import { Console, Effect, Schema } from "effect";
 
 import { loadConfig } from "@/config";
@@ -11,13 +14,10 @@ import { CliFailure, toCliFailure, isNotFound } from "@/errors";
 import type { ManifestFetcher } from "@/fetch/github";
 import { detectLinuxPackageManager } from "@/platform/linux";
 import type { DetectLinuxPackageManagerOptions, LinuxPackageManager } from "@/platform/linux";
-import { runCommand, which } from "@/process";
+import { logCommandOutput, runCommand, which } from "@/process";
 import type { RunCommandResult } from "@/process";
 import { parseLinuxPackageManifest } from "@/source/linux-manifest";
-import { TerminalSession } from "@/terminal-alert";
 import { ui } from "@/ui";
-import { logCommandOutput, withProgress } from "@/ui/progress";
-import type { ProgressRenderer } from "@/ui/progress";
 import { prepareLinuxSource, readLinuxManifest, resolveLinuxProfile } from "@/update/linux-source";
 import type { LinuxSource } from "@/update/linux-source";
 
@@ -215,7 +215,7 @@ interface LinuxCommandOptions {
 interface LinuxPackageCommandBehavior {
   offline?: boolean;
   allowFailure?: boolean;
-  progress?: ProgressRenderer;
+  progress?: Progress;
 }
 
 async function runLinuxPackageCommand(
@@ -449,7 +449,7 @@ interface LinuxApplyContext {
 function installMissingPackages(
   context: LinuxApplyContext,
   missing: ReadonlyArray<string>,
-  progress: ProgressRenderer,
+  progress: Progress,
 ) {
   return Effect.gen(function* () {
     const { command, config, ownership, profile, offline, strict } = context;
@@ -689,7 +689,7 @@ export const applyLinux = <ConfirmR = never>(options: LinuxApplyOptions<ConfirmR
       }
       const confirmed = yield* options.confirm;
       if (!confirmed) {
-        (yield* TerminalSession).cancel();
+        (yield* ProgramStatus).cancel();
         yield* Console.log(ui.muted("Aborted. No package changes were made."));
         return;
       }

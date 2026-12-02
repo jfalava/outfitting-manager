@@ -1,8 +1,11 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
+import { withActivity } from "@jfalava/ui/cli/progress";
+import { confirm as confirmPrompt, multiSelect, select, text } from "@jfalava/ui/cli/prompt";
+import { ProgramStatus } from "@jfalava/ui/cli/status";
 import { Console, Context, Effect, Match, Option, Result } from "effect";
-import { Command, Flag, Prompt } from "effect/cli";
+import { Command, Flag } from "effect/cli";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 
 import { composeBackupProfile } from "@/backups/composition";
@@ -48,9 +51,7 @@ import type {
   BackupPlatform,
 } from "@/source/contract";
 import { discoverNixSourcePaths, missingSourcePathFromNixError } from "@/source/nix-dependencies";
-import { TerminalSession, withTerminalInput } from "@/terminal-alert";
 import { ui } from "@/ui";
-import { withActivity } from "@/ui/progress";
 import { applyBrew } from "@/update/brew";
 import { applyLinux } from "@/update/linux";
 import { buildNixSystem } from "@/update/nix/build";
@@ -109,26 +110,22 @@ interface WizardDocumentOptions {
 }
 
 function targetPathPrompt(defaultPath: string) {
-  return withTerminalInput(
-    Prompt.String({
-      message: "Where should config.toml be read from or written to?",
-      default: defaultPath,
-      validate: (value) => {
-        const path = value.trim();
-        if (path.length === 0) {
-          return Effect.fail("Enter a path for config.toml.");
-        }
-        return Effect.succeed(resolve(path));
-      },
-    }),
-  );
+  return text("Where should config.toml be read from or written to?", {
+    default: defaultPath,
+    validate: (value) => {
+      const path = value.trim();
+      if (path.length === 0) {
+        return Effect.fail("Enter a path for config.toml.");
+      }
+      return Effect.succeed(resolve(path));
+    },
+  });
 }
 
 function localSourcePathPrompt(configDirectory: string, defaultPath = process.cwd()) {
-  return withTerminalInput(
-    Prompt.String({
-      message:
-        "Path to the local source checkout containing your declared package or Nix files (relative to config.toml)",
+  return text(
+    "Path to the local source checkout containing your declared package or Nix files (relative to config.toml)",
+    {
       default: defaultPath,
       validate: (value) =>
         Effect.tryPromise({
@@ -145,7 +142,7 @@ function localSourcePathPrompt(configDirectory: string, defaultPath = process.cw
           },
           catch: errorMessage,
         }),
-    }),
+    },
   ).pipe(
     Effect.flatMap((path) =>
       Effect.tryPromise({
@@ -179,11 +176,7 @@ function requiredTextPrompt(
       return Effect.fail(errorMessage(error));
     }
   };
-  const prompt =
-    defaultValue === undefined
-      ? Prompt.String({ message, validate })
-      : Prompt.String({ message, default: defaultValue, validate });
-  return withTerminalInput(prompt, "question", message);
+  return text(message, { default: defaultValue, validate });
 }
 
 /** A blank answer is `undefined`; `normalize` validates and rewrites any other answer. */
@@ -203,11 +196,9 @@ function optionalTextPrompt(
       return Effect.fail(errorMessage(error));
     }
   };
-  return withTerminalInput(
-    Prompt.String({ message, default: defaultValue ?? "", validate }),
-    "question",
-    message,
-  ).pipe(Effect.map((value) => value || undefined));
+  return text(message, { default: defaultValue, validate }).pipe(
+    Effect.map((value) => value || undefined),
+  );
 }
 
 /**
@@ -282,15 +273,10 @@ const enterProfileSentinel = "\u0000enter-profile";
 
 function profileNamePrompt(message: string, defaultName: string | undefined, candidates: string[]) {
   if (defaultName === undefined && candidates.length > 1) {
-    return withTerminalInput(
-      Prompt.Select({
-        message: `${message} (or choose to enter another profile)`,
-        choices: [
-          ...candidates.map((name) => ({ title: name, value: name })),
-          { title: "Enter a different profile", value: enterProfileSentinel },
-        ],
-      }),
-    ).pipe(
+    return select(`${message} (or choose to enter another profile)`, [
+      ...candidates.map((name) => ({ title: name, value: name })),
+      { title: "Enter a different profile", value: enterProfileSentinel },
+    ]).pipe(
       Effect.filterOrElse(
         (name) => name !== enterProfileSentinel,
         () => requiredTextPrompt(message),
@@ -345,16 +331,14 @@ export function selectLinuxBackends(
   profileName: string,
   existing?: ByorProfileDeclaration["linux"],
 ) {
-  return withTerminalInput(
-    Prompt.MultiSelect({
-      message: `Choose package sources for Linux profile ${profileName}`,
-      min: 1,
-      choices: [
-        { title: "APT manifest", value: "apt", selected: existing?.apt !== undefined },
-        { title: "pacman manifest", value: "pacman", selected: existing?.pacman !== undefined },
-        { title: "Nix flake", value: "nix", selected: existing?.nix !== undefined },
-      ],
-    }),
+  return multiSelect(
+    `Choose package sources for Linux profile ${profileName}`,
+    [
+      { title: "APT manifest", value: "apt", selected: existing?.apt !== undefined },
+      { title: "pacman manifest", value: "pacman", selected: existing?.pacman !== undefined },
+      { title: "Nix flake", value: "nix", selected: existing?.nix !== undefined },
+    ],
+    { min: 1 },
   );
 }
 
@@ -811,12 +795,9 @@ function backupSetupPrompt(document: WizardConfigDocument, host: HostPlatform, r
   return Effect.gen(function* () {
     const current = document.backups;
     if (
-      !(yield* withTerminalInput(
-        Prompt.Confirm({
-          message: "Configure independent backup profiles?",
-          initial: current !== undefined,
-        }),
-      ))
+      !(yield* confirmPrompt("Configure independent backup profiles?", {
+        initial: current !== undefined,
+      }))
     ) {
       return;
     }
@@ -900,23 +881,18 @@ function configLocationPrompt() {
 }
 
 function sourceKindPrompt(existingSource?: WizardSource) {
-  return withTerminalInput(
-    Prompt.Select({
-      message: "Where is the Outfitting source?",
-      choices: [
-        {
-          title: "Use a local checkout",
-          value: "local",
-          selected: existingSource !== undefined && "path" in existingSource,
-        },
-        {
-          title: "Use a remote Git repository",
-          value: "remote",
-          selected: existingSource !== undefined && "repository" in existingSource,
-        },
-      ],
-    }),
-  );
+  return select("Where is the Outfitting source?", [
+    {
+      title: "Use a local checkout",
+      value: "local",
+      selected: existingSource !== undefined && "path" in existingSource,
+    },
+    {
+      title: "Use a remote Git repository",
+      value: "remote",
+      selected: existingSource !== undefined && "repository" in existingSource,
+    },
+  ]);
 }
 
 function localSourceSetupPrompt(configPath: string, existingSource?: WizardSource) {
@@ -968,11 +944,7 @@ function manifestPathPrompt(localRoot: string | undefined, explicitPath?: string
       catch: errorMessage,
     });
   }
-  return withTerminalInput(
-    Prompt.Confirm({ message: "Import declarations from a repo-side manifest?", initial: false }),
-    "permission",
-    "Import declarations from a repo-side manifest?",
-  ).pipe(
+  return confirmPrompt("Import declarations from a repo-side manifest?").pipe(
     Effect.flatMap((importManifest) =>
       importManifest
         ? requiredTextPrompt("Repo-relative manifest path", BYOR_CONTRACT_PATH, {
@@ -1037,16 +1009,10 @@ function interview(platform: HostPlatform, explicitManifestPath?: string) {
   );
 }
 
-const confirmPackagePlan = withTerminalInput(
-  Prompt.Confirm({ message: "Apply the displayed package plan?", initial: false }),
-  "permission",
-  "Apply the displayed package plan?",
-).pipe(Effect.orDie);
+const confirmPackagePlan = confirmPrompt("Apply the displayed package plan?").pipe(Effect.orDie);
 
 function confirm(message: string) {
-  return withTerminalInput(Prompt.Confirm({ message, initial: false }), "permission", message).pipe(
-    Effect.catchTag("QuitError", () => Effect.succeed(false)),
-  );
+  return confirmPrompt(message).pipe(Effect.catchTag("QuitError", () => Effect.succeed(false)));
 }
 
 function selectedNixDeclaration(
@@ -1152,16 +1118,10 @@ function reviewLinuxNixPaths(
         "Possible repository paths referenced by Nix files under the flake (heuristic scan):",
       ),
     );
-    const selected = yield* withTerminalInput(
-      Prompt.MultiSelect({
-        message: "Select the paths to include in the sparse source",
-        min: 0,
-        choices: candidates.map((path) => ({
-          title: path,
-          value: path,
-          selected: true,
-        })),
-      }),
+    const selected = yield* multiSelect(
+      "Select the paths to include in the sparse source",
+      candidates.map((path) => ({ title: path, value: path, selected: true })),
+      { min: 0 },
     );
     const selectedPaths = new Set(selected);
     for (const path of candidates) {
@@ -1490,7 +1450,7 @@ const runWizard = (strict: boolean, manifestPath?: string) =>
           : "Write this config and initialize the selected Outfitting source?",
       ))
     ) {
-      (yield* TerminalSession).cancel();
+      (yield* ProgramStatus).cancel();
       yield* Console.log(
         ui.muted(
           editing

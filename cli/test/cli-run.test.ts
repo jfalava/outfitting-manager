@@ -1,6 +1,10 @@
 import { spawnSync } from "node:child_process";
+import { Writable } from "node:stream";
 
-import { Effect, Exit, Terminal } from "effect";
+import { withActivity, withProgress } from "@jfalava/ui/cli/progress";
+import { ProgramStatus, withInput } from "@jfalava/ui/cli/status";
+import type { StatusOutput, StatusSession } from "@jfalava/ui/cli/status";
+import { ConfigProvider, Effect, Exit, Terminal } from "effect";
 import { Argument, CliError, Command, Flag } from "effect/cli";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -8,8 +12,6 @@ import { runCli } from "@/cli/run";
 import { tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
 import type { runCommand } from "@/process";
-import { TerminalSession, withTerminalInput, type TerminalSessionControls } from "@/terminal-alert";
-import { withActivity, withProgress } from "@/ui/progress";
 import { activateNixSystem } from "@/update/nix/activate";
 
 const originalExitCode = process.exitCode;
@@ -27,14 +29,47 @@ afterEach(() => {
 
 function output() {
   const chunks: string[] = [];
+  const all = () => chunks.join("");
+  const status: StatusOutput = { isTTY: true, write: (chunk) => void chunks.push(chunk) };
   return {
     chunks,
-    options: {
-      stream: { isTTY: true, write: (chunk: string) => chunks.push(chunk) },
-      env: {},
-    },
+    status,
+    all,
+    /** Window titles in order; the final report hands the title back with an empty one. */
+    titles: () => [...all().matchAll(/\u001b\]2;([^\u001b]*)\u001b\\/g)].map((match) => match[1]),
+    /** OSC 7501 reports in order. */
+    records: () =>
+      [...all().matchAll(/\u001b\]7501;([^\u001b]*)\u001b\\/g)].map((match) => match[1]!),
   };
 }
+
+/** A non-TTY progress stream whose output the test ignores. */
+function quietStream() {
+  const stream = new Writable({ write: (_chunk, _encoding, callback) => callback() });
+  return Object.assign(stream, { isTTY: false }) as unknown as NodeJS.WriteStream;
+}
+
+/** Subprocesses report regardless of the host's TERM and opt-out. */
+const reportingEnv = { ...process.env, TERM: "xterm-256color", OUTFITTING_PROGRAM_STATUS: "1" };
+
+/** A decoded free-text key of one OSC 7501 report. */
+function field(record: string | undefined, key: "title" | "msg") {
+  const value = record?.split(":").find((pair) => pair.startsWith(`${key}=`));
+  return value === undefined
+    ? undefined
+    : Buffer.from(value.slice(key.length + 1), "base64").toString();
+}
+
+/** Run with an empty environment, so the host's TERM and opt-out do not decide reporting. */
+const run = <Name extends string, Input, ContextInput, E, R>(
+  root: Command.Command<Name, Input, ContextInput, E, R>,
+  args: ReadonlyArray<string>,
+  status?: StatusOutput,
+  env: Record<string, string> = {},
+) =>
+  runCli(root, "1.0.0", args, status).pipe(
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+  );
 
 test("canonical command titles precede the handler and preserve grouped aliases and shared flags", async () => {
   const captured = output();
@@ -46,7 +81,7 @@ test("canonical command titles precede the handler and preserve grouped aliases 
     Effect.gen(function* () {
       const parent = yield* family;
       values.push(`${parent.profile}:${token}`);
-      expect(captured.chunks).toContain("\u001b]2;Outfitting: Working\u001b\\");
+      expect(captured.titles()).toContain("Outfitting: Working");
     }),
   ).pipe(Command.withAlias("s"));
   const root = Command.make("outfitting-manager").pipe(
@@ -56,18 +91,13 @@ test("canonical command titles precede the handler and preserve grouped aliases 
   );
 
   await Effect.runPromise(
-    runCli(
-      root,
-      "1.0.0",
-      ["nix", "s", "secret-token", "--profile", "private-profile"],
-      captured.options,
-    ),
+    run(root, ["nix", "s", "secret-token", "--profile", "private-profile"], captured.status),
   );
 
   expect(values).toEqual(["private-profile:secret-token"]);
   expect(captured.chunks.join("")).not.toContain("secret-token");
   expect(captured.chunks.join("")).not.toContain("private-profile");
-  expect(captured.chunks.at(-2)).toContain("state=done");
+  expect(captured.records().at(-1)).toContain("state=done");
   expect(process.exitCode).toBeUndefined();
 });
 
@@ -94,7 +124,7 @@ test.each(
     ]),
   );
 
-  await Effect.runPromise(runCli(root, "1.0.0", args, captured.options));
+  await Effect.runPromise(run(root, args, captured.status));
 
   expect(captured.chunks).toEqual([]);
   expect(handler).not.toHaveBeenCalled();
@@ -110,12 +140,12 @@ test.each(["failure", "defect"])("%s retains the error and preserves exit code",
     Command.withSubcommands([Command.make("update", {}, () => failed)]),
   );
 
-  await Effect.runPromise(runCli(root, "1.0.0", ["update"], captured.options));
+  await Effect.runPromise(run(root, ["update"], captured.status));
 
   expect(process.exitCode).toBe(1);
-  expect(captured.chunks.at(-2)).toContain("state=error");
-  expect(captured.chunks).toContain("\u001b]2;Outfitting: Failed\u001b\\");
-  expect(captured.chunks.at(-1)).toBe("\u001b]2;\u001b\\");
+  expect(captured.records().at(-1)).toContain("state=error");
+  expect(captured.titles()).toContain("Outfitting: Failed");
+  expect(captured.titles().at(-1)).toBe("");
   expect(captured.chunks.join("")).not.toContain("SECRET");
   expect(captured.chunks.join("")).not.toContain("state=clear");
   expect(captured.chunks.join("")).not.toContain("\u0007");
@@ -123,12 +153,12 @@ test.each(["failure", "defect"])("%s retains the error and preserves exit code",
 
 test("interruption reports idle and seals captured callbacks", async () => {
   const captured = output();
-  let callbacks: TerminalSessionControls | undefined;
+  let callbacks: StatusSession | undefined;
   const root = Command.make("outfitting-manager").pipe(
     Command.withSubcommands([
       Command.make("update", {}, () =>
         Effect.gen(function* () {
-          callbacks = yield* TerminalSession;
+          callbacks = yield* ProgramStatus;
           callbacks.phase("Downloading");
           callbacks.alert("password-required");
           return yield* Effect.interrupt;
@@ -137,9 +167,9 @@ test("interruption reports idle and seals captured callbacks", async () => {
     ]),
   );
 
-  const exit = await Effect.runPromiseExit(runCli(root, "1.0.0", ["update"], captured.options));
+  const exit = await Effect.runPromiseExit(run(root, ["update"], captured.status));
   expect(Exit.hasInterrupts(exit)).toBe(true);
-  expect(captured.chunks.at(-2)).toContain("state=idle");
+  expect(captured.records().at(-1)).toContain("state=idle");
   expect(captured.chunks.join("")).not.toContain("state=error");
   const beforeLateCallback = [...captured.chunks];
   callbacks!.resume();
@@ -150,7 +180,7 @@ test("interruption reports idle and seals captured callbacks", async () => {
 
 test("shared activity progress updates the title without inventing a percentage", async () => {
   const captured = output();
-  const progressOutput = { isTTY: false, write: vi.fn() } as unknown as NodeJS.WriteStream;
+  const progressOutput = quietStream();
   const root = Command.make("outfitting-manager").pipe(
     Command.withSubcommands([
       Command.make("apply", {}, () =>
@@ -159,12 +189,14 @@ test("shared activity progress updates the title without inventing a percentage"
     ]),
   );
 
-  await Effect.runPromise(runCli(root, "1.0.0", ["apply"], captured.options));
+  await Effect.runPromise(run(root, ["apply"], captured.status));
 
-  expect(captured.chunks.filter((chunk) => chunk.startsWith("\u001b]2;"))).toEqual([
-    "\u001b]2;Outfitting: Working\u001b\\",
-    "\u001b]2;Outfitting: Installing packages\u001b\\",
-    "\u001b]2;\u001b\\",
+  // The activity hands the previous phase back when it ends.
+  expect(captured.titles()).toEqual([
+    "Outfitting: Working",
+    "Outfitting: Installing packages",
+    "Outfitting: Working",
+    "",
   ]);
   expect(captured.chunks.join("")).not.toContain("progress=");
 });
@@ -180,7 +212,7 @@ test("reporting does not read, subscribe to input data, or change stdin", async 
     Command.withSubcommands([Command.make("status", {}, () => Effect.void)]),
   );
 
-  await Effect.runPromise(runCli(root, "1.0.0", ["status"], captured.options));
+  await Effect.runPromise(run(root, ["status"], captured.status));
 
   expect(read).not.toHaveBeenCalled();
   expect(on.mock.calls.filter(([event]) => event === "data" || event === "readable")).toEqual([]);
@@ -205,19 +237,19 @@ test.each(["SIGINT", "SIGTERM"])("runMain installs %s handling before titles sta
       ]));
       let interrupted = false;
       BunRuntime.runMain(runCli(root, "1.0.0", ["demo"], {
-        stream: { isTTY: true, write: (text) => {
+        isTTY: true,
+        write: (text) => {
           process.stdout.write(text);
           if (!interrupted) {
             interrupted = true;
             if (process.listenerCount("${signal}") === 0) process.exit(2);
             process.kill(process.pid, "${signal}");
           }
-        } },
-        env: {},
+        },
       }), { disableErrorReporting: true });
       `,
     ],
-    { cwd: new URL("..", import.meta.url), encoding: "utf8", timeout: 5000 },
+    { cwd: new URL("..", import.meta.url), encoding: "utf8", timeout: 5000, env: reportingEnv },
   );
 
   expect(result.error).toBeUndefined();
@@ -235,10 +267,10 @@ test.each([0, 7])(
   async (code) => {
     const captured = output();
     const observed: string[] = [];
-    const run = vi.fn<typeof runCommand>().mockImplementation(async (_command, args) => {
+    const runSudo = vi.fn<typeof runCommand>().mockImplementation(async (_command, args) => {
       const stage =
         args[0] === "-n" ? "check" : args.includes("nix-env") ? "set-profile" : "activate";
-      const current = captured.chunks.filter((chunk) => chunk.startsWith("\u001b]7501;")).at(-1)!;
+      const current = captured.records().at(-1)!;
       observed.push(`${stage}:${current.match(/state=([a-z]+)/)![1]}`);
       return {
         code: stage === "check" ? 1 : stage === "set-profile" ? code : 0,
@@ -249,12 +281,12 @@ test.each([0, 7])(
     const root = Command.make("outfitting-manager").pipe(
       Command.withSubcommands([
         Command.make("switch", {}, () =>
-          Effect.flatMap(TerminalSession, (session) => {
+          Effect.flatMap(ProgramStatus, (session) => {
             session.phase("Activating");
             return tryPromise(() =>
               activateNixSystem({
                 systemConfig: "/nix/store/system",
-                run,
+                run: runSudo,
                 alert: session.alert,
                 resume: session.resume,
               }),
@@ -264,7 +296,7 @@ test.each([0, 7])(
       ]),
     );
 
-    await Effect.runPromise(runCli(root, "1.0.0", ["switch"], captured.options));
+    await Effect.runPromise(run(root, ["switch"], captured.status));
 
     expect(observed).toEqual(
       code === 0
@@ -272,40 +304,51 @@ test.each([0, 7])(
         : ["check:working", "set-profile:blocked"],
     );
     expect(process.exitCode).toBe(code === 0 ? undefined : 1);
-    expect(captured.chunks.at(-2)).toContain(code === 0 ? "state=done" : "state=error");
+    expect(captured.records().at(-1)).toContain(code === 0 ? "state=done" : "state=error");
   },
 );
 
-test.each([
-  "handler-cli-error",
-  "cleanup-defect",
-  "exit-code",
-  "interrupt-with-defect",
-  "quit-with-defect",
-])("%s cannot be published as successful completion or pure cancellation", async (scenario) => {
+test.each(["handler-cli-error", "cleanup-defect", "exit-code", "interrupt-with-defect"])(
+  "%s cannot be published as successful completion or pure cancellation",
+  async (scenario) => {
+    const captured = output();
+    const cleanup = Effect.addFinalizer(() => Effect.die(new Error("cleanup failed")));
+    const effects = {
+      "handler-cli-error": Effect.fail(new CliError.UserError({ cause: "failed" })),
+      "cleanup-defect": cleanup,
+      "exit-code": Effect.sync(() => {
+        process.exitCode = 7;
+      }),
+      "interrupt-with-defect": cleanup.pipe(Effect.andThen(Effect.interrupt)),
+    };
+    const root = Command.make("outfitting-manager").pipe(
+      Command.withSubcommands([
+        Command.make("apply", {}, () => effects[scenario as keyof typeof effects]),
+      ]),
+    );
+    await Effect.runPromiseExit(run(root, ["apply"], captured.status));
+    expect(captured.records().at(-1)).toContain("state=error");
+    expect(captured.chunks.join("")).not.toContain("state=done");
+    expect(captured.chunks.join("")).not.toContain("state=idle");
+  },
+);
+
+test("a prompt quit reports cancellation even when cleanup then fails", async () => {
   const captured = output();
-  const cleanup = Effect.addFinalizer(() => Effect.die(new Error("cleanup failed")));
-  const effects = {
-    "handler-cli-error": Effect.fail(new CliError.UserError({ cause: "failed" })),
-    "cleanup-defect": cleanup,
-    "exit-code": Effect.sync(() => {
-      process.exitCode = 7;
-    }),
-    "interrupt-with-defect": cleanup.pipe(Effect.andThen(Effect.interrupt)),
-    "quit-with-defect": withTerminalInput(Effect.fail(new Terminal.QuitError())).pipe(
-      Effect.orDie,
-      Effect.ensuring(Effect.die(new Error("cleanup failed"))),
-    ),
-  };
   const root = Command.make("outfitting-manager").pipe(
     Command.withSubcommands([
-      Command.make("apply", {}, () => effects[scenario as keyof typeof effects]),
+      Command.make("apply", {}, () =>
+        withInput(Effect.fail(new Terminal.QuitError())).pipe(
+          Effect.orDie,
+          Effect.ensuring(Effect.die(new Error("cleanup failed"))),
+        ),
+      ),
     ]),
   );
-  await Effect.runPromiseExit(runCli(root, "1.0.0", ["apply"], captured.options));
-  expect(captured.chunks.at(-2)).toContain("state=error");
-  expect(captured.chunks.join("")).not.toContain("state=done");
-  expect(captured.chunks.join("")).not.toContain("state=idle");
+  await Effect.runPromiseExit(run(root, ["apply"], captured.status));
+  expect(process.exitCode).toBe(1);
+  expect(captured.records().at(-1)).toContain("state=idle");
+  expect(captured.all()).not.toContain("state=done");
 });
 
 test.each(["explicit", "implicit"])(
@@ -340,11 +383,11 @@ test.each(["explicit", "implicit"])(
       return result;
     };
     BunRuntime.runMain(runCli(root, "1.0.0", ["demo"], {
-      stream: { isTTY: true, write: (text) => process.stdout.write(text) }, env: {},
+      isTTY: true, write: (text) => process.stdout.write(text),
     }), { disableErrorReporting: true });
   `,
       ],
-      { cwd: new URL("..", import.meta.url), encoding: "utf8", timeout: 5000 },
+      { cwd: new URL("..", import.meta.url), encoding: "utf8", timeout: 5000, env: reportingEnv },
     );
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(130);
@@ -411,11 +454,11 @@ test.skipIf(process.platform === "win32").each(["cancel", "answer"])(
   },
 );
 
-test("tracked operation progress counts attempts and drops the percentage in the next activity", async () => {
+test("tracked operations are named in status, count attempts, and the next activity drops the percentage", async () => {
   const captured = output();
-  const progressOutput = { isTTY: false, write: vi.fn() } as unknown as NodeJS.WriteStream;
+  const progressOutput = quietStream();
   const observed: string[] = [];
-  const observe = () => observed.push(captured.chunks.at(-1)!);
+  const observe = () => observed.push(captured.records().at(-1)!);
   const root = Command.make("outfitting-manager").pipe(
     Command.withSubcommands([
       Command.make("apply", {}, () =>
@@ -436,10 +479,15 @@ test("tracked operation progress counts attempts and drops the percentage in the
       ),
     ]),
   );
-  await Effect.runPromise(runCli(root, "1.0.0", ["apply"], captured.options));
+  await Effect.runPromise(run(root, ["apply"], captured.status));
   expect(observed[0]).toContain("progress=0");
+  expect(field(observed[0], "title")).toBe("Outfitting: First 0%");
+  expect(field(observed[0], "msg")).toBe("apply: Apply · First");
   expect(observed[1]).toContain("progress=66");
+  expect(field(observed[1], "title")).toBe("Outfitting: Third 66%");
   expect(observed[2]).not.toContain("progress=");
+  expect(field(observed[2], "title")).toBe("Outfitting: Publishing");
+  expect(field(observed[2], "msg")).toBe("apply: Publishing");
   expect(captured.chunks.some((chunk) => chunk.includes("progress=100"))).toBe(true);
-  expect(captured.chunks.at(-2)).toContain("state=done");
+  expect(captured.records().at(-1)).toContain("state=done");
 });

@@ -1,24 +1,25 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import { dirname, extname, isAbsolute, join, resolve } from "node:path";
 
+import { withProgress } from "@jfalava/ui/cli/progress";
+import type { Progress } from "@jfalava/ui/cli/progress";
+import { confirm } from "@jfalava/ui/cli/prompt";
+import { ProgramStatus } from "@jfalava/ui/cli/status";
 import { Console, Effect, Option, Predicate, Schema } from "effect";
-import { Command, Flag, Prompt } from "effect/cli";
+import { Command, Flag } from "effect/cli";
 
 import { configuredProfile, loadConfig } from "@/config";
 import type { ManagerConfig } from "@/config";
 import { toError, tryPromise } from "@/effect";
 import { CliFailure, errorMessage } from "@/errors";
-import { runCommand, which } from "@/process";
+import { logCommandOutput, runCommand, which } from "@/process";
 import { envValue } from "@/secrets";
 import { syncByorSparseSource } from "@/setup/source";
 import { validateWindowsByorSource } from "@/source/contract";
 import type { SelectedWindowsByorProfiles } from "@/source/contract";
 import { parseWindowsPackageList } from "@/source/windows-manifest";
 import type { WindowsWingetPackage } from "@/source/windows-manifest";
-import { TerminalSession, withTerminalInput } from "@/terminal-alert";
 import { ui } from "@/ui";
-import { logCommandOutput, withProgress } from "@/ui/progress";
-import type { ProgressRenderer } from "@/ui/progress";
 import { normalizeBucketUrl, parseScoopManifest, scoopExport } from "@/update/scoop";
 import type { ScoopBucket, ScoopManifest } from "@/update/scoop";
 import { runScoopCommand } from "@/update/scoop-command";
@@ -320,7 +321,7 @@ const confirmPlan = Effect.fn("confirmWindowsApplyPlan")(function* <R>(
   }
   const confirmed = yield* confirmation;
   if (!confirmed) {
-    (yield* TerminalSession).cancel();
+    (yield* ProgramStatus).cancel();
     yield* Console.log(ui.muted("Aborted. No package changes were made."));
   }
   return confirmed;
@@ -784,12 +785,11 @@ function prepareApply<ConfirmR>(options: WindowsApplyOptions<ConfirmR>) {
   });
 }
 
-const logTo = (progress: ProgressRenderer) => (message: string) =>
-  Effect.sync(() => progress.log(message));
+const logTo = (progress: Progress) => (message: string) => Effect.sync(() => progress.log(message));
 
 const installWinget = Effect.fn("installWindowsWinget")(function* (
   context: ApplyContext,
-  progress: ProgressRenderer,
+  progress: Progress,
   failures: string[],
 ) {
   for (const entry of context.plan.wingetInstalls) {
@@ -857,7 +857,7 @@ const repairScoopPackage = Effect.fn("repairWindowsScoopPackage")(function* (
   context: ApplyContext,
   scoopPath: string,
   repair: ScoopRepair,
-  progress: ProgressRenderer,
+  progress: Progress,
 ) {
   const name = scoopPackageName(repair.packageSpec);
   const args = ["update", name, "--force", ...(repair.scope === "global" ? ["--global"] : [])];
@@ -894,7 +894,7 @@ const installScoopPackage = Effect.fn("installWindowsScoopPackage")(function* (
   context: ApplyContext,
   scoopPath: string,
   spec: string,
-  progress: ProgressRenderer,
+  progress: Progress,
 ) {
   const args = ["install", spec];
   const result = yield* tryPromise(() =>
@@ -918,7 +918,7 @@ const installScoopPackage = Effect.fn("installWindowsScoopPackage")(function* (
 
 const installScoop = Effect.fn("installWindowsScoop")(function* (
   context: ApplyContext,
-  progress: ProgressRenderer,
+  progress: Progress,
   failures: string[],
 ) {
   if (context.scoop === undefined) {
@@ -961,7 +961,7 @@ const installScoop = Effect.fn("installWindowsScoop")(function* (
 
 const executeRemovals = Effect.fn("pruneWindowsPackages")(function* (
   context: ApplyContext,
-  progress: ProgressRenderer,
+  progress: Progress,
 ) {
   for (const removal of context.plan.removals) {
     yield* progress.track(
@@ -1090,13 +1090,7 @@ export const windowsApplyCommand = Command.make(
       strict,
       prune,
       yes,
-      confirm: process.stdin.isTTY
-        ? withTerminalInput(
-            Prompt.Confirm({ message: "Apply this plan?", initial: false }),
-            "permission",
-            "Apply this plan?",
-          ).pipe(Effect.orDie)
-        : undefined,
+      confirm: process.stdin.isTTY ? confirm("Apply this plan?").pipe(Effect.orDie) : undefined,
     }),
 ).pipe(
   Command.withDescription(

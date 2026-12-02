@@ -1,9 +1,10 @@
 import { access } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { ringBell } from "@jfalava/ui/cli/status";
+import type { TerminalAlert } from "@jfalava/ui/cli/status";
+
 import { runCommand } from "@/process";
-import { emitTerminalAlert } from "@/terminal-alert";
-import type { TerminalAlert } from "@/terminal-alert";
 import { recordNixosActivation } from "@/update/nix/nixos-record";
 import { nixEnv } from "@/update/nix/types";
 
@@ -38,7 +39,7 @@ function sudoEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
  */
 export async function activateNixSystem(options: ActivateNixSystemOptions): Promise<void> {
   const run = options.run ?? runCommand;
-  const alert = options.alert ?? emitTerminalAlert;
+  const alert = options.alert ?? ringBell;
   const user = options.user ?? process.env.USER ?? process.env.LOGNAME ?? "";
 
   const sudoCheck = await run("sudo", ["-n", "-v"], { inherit: false });
@@ -113,7 +114,7 @@ const pathExists = (path: string) =>
  */
 export async function activateNixos(options: ActivateNixosOptions): Promise<void> {
   const run = options.run ?? runCommand;
-  const alert = options.alert ?? emitTerminalAlert;
+  const alert = options.alert ?? ringBell;
   const exists = options.exists ?? pathExists;
   const system = options.systemConfig;
 

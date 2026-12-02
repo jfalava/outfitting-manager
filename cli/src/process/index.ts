@@ -1,1 +1,7 @@
-export { runCommand, which, type RunCommandOptions, type RunCommandResult } from "@/process/run";
+export {
+  logCommandOutput,
+  runCommand,
+  which,
+  type RunCommandOptions,
+  type RunCommandResult,
+} from "@/process/run";

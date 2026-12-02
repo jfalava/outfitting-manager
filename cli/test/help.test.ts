@@ -3,12 +3,12 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { BunServices } from "@effect/platform-bun";
+import { commandHelpLayer } from "@jfalava/ui/cli/help";
 import { Effect, Exit } from "effect";
 import { Argument, CliError, Command, Flag } from "effect/cli";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { makeMacosRootCommand } from "@/cli";
-import { makeCommandHelpLayer } from "@/cli/help";
 import { makeLinuxRootCommand } from "@/cli/linux";
 import { makeWindowsRootCommand } from "@/cli/windows";
 
@@ -57,7 +57,7 @@ async function help(root: Command.Command.Any, args: string[]) {
   vi.mocked(console.error).mockClear();
   const exit = await Effect.runPromiseExit(
     Command.runWith(root, { version: "1.0.0" })(args).pipe(
-      Effect.provide([makeCommandHelpLayer(root), BunServices.layer]),
+      Effect.provide([commandHelpLayer(root), BunServices.layer]),
     ) as Effect.Effect<void, unknown>,
   );
   return {

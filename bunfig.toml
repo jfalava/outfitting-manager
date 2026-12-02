@@ -1,8 +1,9 @@
 [install]
 minimumReleaseAge = 86400
 minimumReleaseAgeExcludes = [
-  # ts-standard; a release would otherwise wait a day before it installs.
+  # ts-standard and ui; a release would otherwise wait a day before it installs.
   "@jfalava/ts-standard",
+  "@jfalava/ui",
   "@types/node",
   "@effect/tsgo",
   # @effect/tsgo's native binaries are optional dependencies; without these,

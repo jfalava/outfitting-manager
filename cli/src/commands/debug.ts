@@ -1,12 +1,13 @@
+import { confirm, secret, text } from "@jfalava/ui/cli/prompt";
+import { ProgramStatus } from "@jfalava/ui/cli/status";
 import { Console, Effect, Match, Schema } from "effect";
-import { Argument, Command, Flag, Prompt } from "effect/cli";
+import { Argument, Command, Flag } from "effect/cli";
 
 import { outputPreviews } from "@/debug/output";
 import type { OutputPreview } from "@/debug/output";
 import { CliFailure } from "@/errors";
 import { checkNixosHost } from "@/platform";
 import type { HostPlatform } from "@/platform";
-import { TerminalSession, withTerminalInput } from "@/terminal-alert";
 import { ui } from "@/ui";
 
 type PreviewState = "success" | "empty" | "error" | "blocked" | "cancelled";
@@ -15,39 +16,33 @@ const waitForSampleInput = Effect.fn(function* (preview: OutputPreview) {
   if (!preview.input) {
     return yield* new CliFailure({ message: `${preview.path} has no input-waiting preview.` });
   }
-  if (!process.stdin.isTTY) {
-    return yield* new CliFailure({
-      message:
-        "Blocked previews require an interactive terminal. Use dummy input only; answers are discarded.",
-    });
-  }
   const label = {
     auth: "Sample credential required",
     permission: "Approve sample plan",
     question: "Sample answer required",
   }[preview.input];
-  const prompt = Match.value(preview.input).pipe(
+  const approved = yield* Match.value(preview.input).pipe(
     Match.when("auth", () =>
-      Prompt.Password({ message: "Sample credential (dummy input only; never saved)" }).pipe(
-        Effect.as(true),
-      ),
+      secret("Sample credential (dummy input only; never saved)", { label }).pipe(Effect.as(true)),
     ),
     Match.when("permission", () =>
-      Prompt.Confirm({
-        message: "Approve this sample plan? Nothing will be changed.",
-        initial: false,
-      }),
+      confirm("Approve this sample plan? Nothing will be changed.", { label }),
     ),
     Match.when("question", () =>
-      Prompt.String({ message: "Sample answer (discarded)", default: "workstation" }).pipe(
-        Effect.as(true),
-      ),
+      text("Sample answer (discarded)", { default: "workstation", label }).pipe(Effect.as(true)),
     ),
     Match.exhaustive,
+    Effect.catchTag("PromptUnavailableError", () =>
+      Effect.fail(
+        new CliFailure({
+          message:
+            "Blocked previews require an interactive terminal. Use dummy input only; answers are discarded.",
+        }),
+      ),
+    ),
   );
-  const approved = yield* withTerminalInput(prompt, preview.input, label);
   if (!approved) {
-    const session = yield* TerminalSession;
+    const session = yield* ProgramStatus;
     session.cancel();
   }
   yield* Console.log(ui.muted("Sample input discarded. No operation was run."));
@@ -63,7 +58,7 @@ const renderPreview = Effect.fn(function* (
   yield* Console.error(
     ui.muted("Fixed sample data. No packages, files, credentials, or services are changed."),
   );
-  const session = yield* TerminalSession;
+  const session = yield* ProgramStatus;
   session.phase(`Preview ${preview.path}`);
   if (state === "error") {
     yield* Effect.sleep(delay);

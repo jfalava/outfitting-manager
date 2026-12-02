@@ -1,10 +1,10 @@
 import { stripVTControlCharacters } from "node:util";
 
-import * as cliProgress from "cli-progress";
+import { TerminalOutput } from "@jfalava/ui/cli/output";
+import { LiveProgress } from "@jfalava/ui/cli/progress";
+import type { StatusSession } from "@jfalava/ui/cli/status";
 import { Option, Schema } from "effect";
-import pc from "picocolors";
 
-import type { TerminalSessionControls } from "@/terminal-alert";
 import { ui } from "@/ui";
 
 // Activity and result types of `nix --log-format internal-json` (libutil/logging.hh).
@@ -24,18 +24,21 @@ const LVL_ERROR = 0;
 const LVL_WARN = 1;
 const LVL_INFO = 3;
 
-const ACTIVITY_ICON = "󰔛";
 const BAR_SIZE = 8;
 const RAW_TAIL_LINES = 20;
 /** Shorter builds only count toward the summary; a system closure has many tiny ones. */
 const NOTABLE_BUILD_MS = 5000;
 /** Without a live row, redirected output still shows that a long build is alive. */
 const HEARTBEAT_MS = 60_000;
+/** Live rows only change when redrawn, so elapsed times tick on this interval between events. */
+const REFRESH_MS = 1000;
 
-export type NixBuildSession = Pick<TerminalSessionControls, "phase" | "progress">;
+export type NixBuildSession = Pick<StatusSession, "phase" | "progress">;
 
 export interface NixBuildProgressOptions {
   stream?: NodeJS.WriteStream;
+  /** The invocation's terminal output, so retained logs clear the live rows first. */
+  output?: TerminalOutput;
   session?: NixBuildSession;
   now?: () => number;
 }
@@ -492,7 +495,9 @@ class NixBuildState {
     if (counts.failed > this.failedSeen) {
       this.failedSeen += 1;
       const phase = activity.phase ? ` ${ui.muted(`(${activity.phase})`)}` : "";
-      this.log(`  ${pc.red("✗")} ${activity.name} failed after ${elapsed}${phase}`);
+      this.log(
+        `  ${ui.colors.red(ui.glyphs.failure)} ${activity.name} failed after ${elapsed}${phase}`,
+      );
       return;
     }
     if (counts.done > this.doneSeen) {
@@ -627,71 +632,39 @@ function sessionReporter(session: NixBuildSession | undefined, state: NixBuildSt
 }
 
 /** Two live rows under the log: what Nix is doing, then its latest output line. */
-function liveRows(stream: NodeJS.WriteStream, state: NixBuildState) {
-  const width = () => Math.max(20, (stream.columns ?? 80) - 1);
-  // cli-progress clips rows with a raw substr that counts escape codes, so fit them first.
+function liveRows(live: LiveProgress, state: NixBuildState) {
+  const width = () => Math.max(20, (live.stream.columns ?? 80) - 1);
+  // Keep the row's head and elapsed tail visible; only the middle is shortened.
   const renderMain = () => {
-    const icon = `${pc.cyan(ACTIVITY_ICON)} `;
+    const icon = `${ui.colors.cyan(ui.glyphs.activity)} `;
     const row = state.mainRow();
-    const budget = width() - icon.length - row.head.length - row.tail.length;
+    const budget = width() - 2 - row.head.length - row.tail.length;
     return `${icon}${row.head}${truncate(row.middle, budget)}${row.tail}`;
   };
-  const renderDetail = () => {
-    const prefix = "    › ";
-    const overhead = pc.dim(prefix).length - prefix.length;
-    return pc.dim(truncate(`${prefix}${state.detailRow()}`, width() - overhead));
-  };
-  const container = new cliProgress.MultiBar({
-    format: (_options, _params, payload: { render: () => string }) => payload.render(),
-    stream,
-    forceRedraw: true,
-    fps: 5,
-    gracefulExit: true,
-    hideCursor: true,
-    linewrap: true,
-    clearOnComplete: true,
-    stopOnComplete: false,
-  });
-  const main = container.create(1, 0, { render: renderMain });
-  let detail: cliProgress.SingleBar | undefined;
-  return {
-    log: (message: string) => container.log(`${message}\n`),
-    sync: () => {
-      const wanted = state.detailRow() !== "";
-      if (wanted && detail === undefined) {
-        detail = container.create(1, 0, { render: renderDetail });
-      } else if (!wanted && detail !== undefined) {
-        container.remove(detail);
-        detail = undefined;
-      }
-    },
-    stop: () => {
-      // remove() flushes queued logs; stop() alone would drop them (cli-progress 3.12).
-      if (detail !== undefined) {
-        container.remove(detail);
-      }
-      container.remove(main);
-      container.stop();
-    },
-  };
+  const renderDetail = () => ui.colors.dim(truncate(`    › ${state.detailRow()}`, width()));
+  const draw = () =>
+    live.update(state.detailRow() === "" ? [renderMain()] : [renderMain(), renderDetail()]);
+  const refresh = setInterval(draw, REFRESH_MS);
+  refresh.unref();
+  return { draw, stop: () => clearInterval(refresh) };
 }
 
 /** Turn Nix's event stream into live rows, a log of notable steps, and a summary. */
 export function createNixBuildProgress(options: NixBuildProgressOptions = {}): NixBuildProgress {
   const stream = options.stream ?? process.stderr;
+  const output = options.output ?? new TerminalOutput();
   const now = options.now ?? Date.now;
-  const isTTY = stream.isTTY;
+  const live = new LiveProgress({ stream, output, showElapsed: false });
   let finished = false;
-  const log = (message: string) =>
-    rows !== undefined && !finished ? rows.log(message) : stream.write(`${message}\n`);
+  const log = (message: string) => output.write(`${message}\n`, stream);
   const state = new NixBuildState(now, log);
-  const rows = isTTY ? liveRows(stream, state) : undefined;
+  const rows = live.isTTY ? liveRows(live, state) : undefined;
   const report = sessionReporter(options.session, state);
-  const heartbeat = isTTY
+  const heartbeat = live.isTTY
     ? undefined
     : setInterval(() => {
         const row = state.mainRow();
-        log(ui.muted(`${ACTIVITY_ICON} ${row.head}${row.middle}${row.tail}`));
+        log(ui.muted(`${ui.glyphs.activity} ${row.head}${row.middle}${row.tail}`));
       }, HEARTBEAT_MS);
   heartbeat?.unref();
 
@@ -706,7 +679,7 @@ export function createNixBuildProgress(options: NixBuildProgressOptions = {}): N
       } else {
         state.apply(event);
       }
-      rows?.sync();
+      rows?.draw();
       report();
     },
     finish: (success) => {
@@ -721,6 +694,7 @@ export function createNixBuildProgress(options: NixBuildProgressOptions = {}): N
         }
       }
       rows?.stop();
+      live.finish();
       finished = true;
       if (success) {
         const summary = summaryLine(
@@ -734,7 +708,7 @@ export function createNixBuildProgress(options: NixBuildProgressOptions = {}): N
     },
     failureDetail: () => {
       const detail = (state.errors.length > 0 ? state.errors : state.rawTail).join("\n").trim();
-      return isTTY ? detail : stripVTControlCharacters(detail);
+      return live.isTTY ? detail : stripVTControlCharacters(detail);
     },
   };
 }

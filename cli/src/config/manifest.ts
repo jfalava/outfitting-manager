@@ -1,8 +1,10 @@
 import { lstat, readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 
+import { confirm, multiSelect, text } from "@jfalava/ui/cli/prompt";
+import { ProgramStatus } from "@jfalava/ui/cli/status";
 import { Console, Effect, Option } from "effect";
-import { Command, Flag, Prompt } from "effect/cli";
+import { Command, Flag } from "effect/cli";
 
 import { composeBackupProfile } from "@/backups/composition";
 import { loadConfig } from "@/config/load";
@@ -33,7 +35,6 @@ import {
   profileNames,
 } from "@/source/contract";
 import type { ByorContract, ByorProfileDeclaration } from "@/source/contract";
-import { TerminalSession, withTerminalInput } from "@/terminal-alert";
 import { ui } from "@/ui";
 
 type MutableByorProfiles = { [name: string]: ByorProfileDeclaration };
@@ -46,11 +47,7 @@ function validateProfileNames(value: string) {
 }
 
 function profileNamesPrompt(message: string, defaults: ReadonlyArray<string>) {
-  const prompt =
-    defaults.length > 0
-      ? Prompt.String({ message, default: defaults.join(", "), validate: validateProfileNames })
-      : Prompt.String({ message, validate: validateProfileNames });
-  return withTerminalInput(prompt, "question", message).pipe(
+  return text(message, { default: defaults.join(", "), validate: validateProfileNames }).pipe(
     Effect.map((names) => names.split(",")),
   );
 }
@@ -59,24 +56,21 @@ function windowsDefaultProfilesPrompt(
   names: ReadonlyArray<string>,
   defaults: ReadonlyArray<string>,
 ) {
-  return withTerminalInput(
-    Prompt.String({
-      message: "Default Windows profiles (comma-separated)",
-      default: (defaults.length > 0 ? defaults : names).join(", "),
-      validate: (value) =>
-        Effect.try({
-          try: () => {
-            const selected = requiredProfileNames(value).split(",");
-            const unknown = selected.filter((name) => !names.includes(name));
-            if (unknown.length > 0) {
-              throw new Error(`Unknown Windows profile(s): ${unknown.join(", ")}.`);
-            }
-            return selected.join(",");
-          },
-          catch: (cause) => errorMessage(cause),
-        }),
-    }),
-  ).pipe(Effect.map((profiles) => profiles.split(",")));
+  return text("Default Windows profiles (comma-separated)", {
+    default: (defaults.length > 0 ? defaults : names).join(", "),
+    validate: (value) =>
+      Effect.try({
+        try: () => {
+          const selected = requiredProfileNames(value).split(",");
+          const unknown = selected.filter((name) => !names.includes(name));
+          if (unknown.length > 0) {
+            throw new Error(`Unknown Windows profile(s): ${unknown.join(", ")}.`);
+          }
+          return selected.join(",");
+        },
+        catch: (cause) => errorMessage(cause),
+      }),
+  }).pipe(Effect.map((profiles) => profiles.split(",")));
 }
 
 function collectLinuxProfiles(existing?: ByorContract) {
@@ -275,19 +269,17 @@ const runManifest = (repoPath: string | undefined, force: boolean) =>
         : yield* tryPromise(async () => parseByorContractJson(originalContents));
     const configured = yield* tryPromise(() => loadConfig());
     const defaults = mergeByorContractDefaults(existing, configured.declarations);
-    const selected = yield* withTerminalInput(
-      Prompt.MultiSelect({
-        message: "Choose platforms to include in the repo manifest",
-        min: 1,
-        choices: (["linux", "macos", "nixos", "windows"] as const).map((platform) => ({
-          title: platformLabel(platform),
-          value: platform,
-          selected:
-            profileNames(defaults, platform).length > 0 ||
-            (platform === "windows" && configured.windows !== undefined) ||
-            (defaults === undefined && platform === hostPlatform()),
-        })),
-      }),
+    const selected = yield* multiSelect(
+      "Choose platforms to include in the repo manifest",
+      (["linux", "macos", "nixos", "windows"] as const).map((platform) => ({
+        title: platformLabel(platform),
+        value: platform,
+        selected:
+          profileNames(defaults, platform).length > 0 ||
+          (platform === "windows" && configured.windows !== undefined) ||
+          (defaults === undefined && platform === hostPlatform()),
+      })),
+      { min: 1 },
     );
     const edits: Partial<Record<HostPlatform, ByorContract>> = {};
     for (const platform of selected) {
@@ -305,19 +297,14 @@ const runManifest = (repoPath: string | undefined, force: boolean) =>
     yield* Console.log(ui.heading(`Review ${BYOR_CONTRACT_PATH}:`));
     yield* Console.log(serialized);
     if (
-      !(yield* withTerminalInput(
-        Prompt.Confirm({
-          message:
-            originalContents === undefined
-              ? "Write this repo manifest?"
-              : "Replace the reviewed repo manifest?",
-          initial: false,
-        }),
-        "permission",
-        "Write the reviewed repo manifest?",
+      !(yield* confirm(
+        originalContents === undefined
+          ? "Write this repo manifest?"
+          : "Replace the reviewed repo manifest?",
+        { label: "Write the reviewed repo manifest?" },
       ))
     ) {
-      (yield* TerminalSession).cancel();
+      (yield* ProgramStatus).cancel();
       yield* Console.log(ui.muted("Manifest generation cancelled; no file was written."));
       return;
     }

@@ -1,8 +1,9 @@
 import { resolve } from "node:path";
 
 import { BunServices } from "@effect/platform-bun";
+import { secret } from "@jfalava/ui/cli/prompt";
 import { Console, DateTime, Effect, Layer, Match, Option, Redacted, Result, Schema } from "effect";
-import { Argument, Command, Flag, Prompt } from "effect/cli";
+import { Argument, Command, Flag } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
 
 import { Backup } from "@/backups/backup";
@@ -20,7 +21,6 @@ import { Secrets } from "@/backups/secrets";
 import { Settings } from "@/backups/settings";
 import { systemdUnits } from "@/backups/systemd";
 import { scheduledTask } from "@/backups/windows";
-import { withTerminalInput } from "@/terminal-alert";
 
 const root = Command.make("backups").pipe(
   Command.withDescription(
@@ -255,33 +255,33 @@ const secrets = Command.make("secrets").pipe(
     Command.make(
       "set",
       { name: Argument.Literals("name", secretNames) },
-      Effect.fn("cli.secretsSet")(function* ({ name }) {
-        if (!process.stdin.isTTY) {
-          return yield* new BackupError({
-            message:
-              "Secret entry requires an interactive terminal. Values are never accepted in arguments or environment variables.",
+      Effect.fn("cli.secretsSet")(
+        function* ({ name }) {
+          const value = yield* secret(`Credential ${name}`, {
+            label: "Backup credential required",
           });
-        }
-        const value = yield* withTerminalInput(
-          Prompt.Password({ message: `Credential ${name}` }),
-          "auth",
-          "Backup credential required",
-        );
-        const repeated = yield* withTerminalInput(
-          Prompt.Password({ message: "Repeat secret" }),
-          "auth",
-          "Confirm backup credential",
-        );
-        if (Redacted.value(value) !== Redacted.value(repeated)) {
-          return yield* new BackupError({ message: "Secrets did not match; nothing was stored." });
-        }
-        yield* configured(
-          Effect.gen(function* () {
-            yield* (yield* Secrets).set(name, value);
-            yield* Console.log(`Stored ${name} in the native credential store.`);
-          }),
-        );
-      }),
+          const repeated = yield* secret("Repeat secret", { label: "Confirm backup credential" });
+          if (Redacted.value(value) !== Redacted.value(repeated)) {
+            return yield* new BackupError({
+              message: "Secrets did not match; nothing was stored.",
+            });
+          }
+          yield* configured(
+            Effect.gen(function* () {
+              yield* (yield* Secrets).set(name, value);
+              yield* Console.log(`Stored ${name} in the native credential store.`);
+            }),
+          );
+        },
+        Effect.catchTag("PromptUnavailableError", () =>
+          Effect.fail(
+            new BackupError({
+              message:
+                "Secret entry requires an interactive terminal. Values are never accepted in arguments or environment variables.",
+            }),
+          ),
+        ),
+      ),
     ).pipe(
       Command.withDescription("Interactively store a backup credential without exposing its value"),
     ),

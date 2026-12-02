@@ -1,3 +1,4 @@
+import { withActivity, withProgress } from "@jfalava/ui/cli/progress";
 // oxlint-disable anti-slop-effect/prefer-effect-match -- each preview picks its per-platform sample text inline, where it is printed; Match pipes would bury the samples.
 import type { JsonValue } from "@outfitting/contract";
 import { Console, DateTime, Effect, Schema } from "effect";
@@ -18,6 +19,7 @@ import { inventoryFromFaces } from "@/fonts/inventory";
 import type { PlannedFace } from "@/fonts/plan";
 import { printRepopulateResult } from "@/fonts/repopulate";
 import type { HostPlatform } from "@/platform";
+import { logCommandOutput } from "@/process";
 import { parseByorContract } from "@/source/contract";
 import {
   printLockfileHistory,
@@ -27,7 +29,6 @@ import {
   printNoLocalLockfiles,
 } from "@/sync/display";
 import { ui } from "@/ui";
-import { logCommandOutput, withActivity, withProgress } from "@/ui/progress";
 
 export interface OutputPreview {
   readonly path: string;

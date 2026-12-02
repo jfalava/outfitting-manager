@@ -2,6 +2,8 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
+import type { TerminalOutput } from "@jfalava/ui/cli/output";
+
 import type { NixFlakeRepo } from "@/config/repo";
 import { runCommand } from "@/process";
 import type { RunCommandResult } from "@/process";
@@ -22,6 +24,8 @@ export interface NixBuildOptions {
   session?: NixBuildSession;
   /** Where build progress renders (default stderr). */
   stream?: NodeJS.WriteStream;
+  /** The invocation's terminal output, shared with other live regions. */
+  output?: TerminalOutput;
   run?: typeof runCommand;
 }
 
@@ -115,7 +119,11 @@ export async function buildNixSystem(options: NixBuildOptions): Promise<string> 
     return "";
   }
 
-  const progress = createNixBuildProgress({ session: options.session, stream: options.stream });
+  const progress = createNixBuildProgress({
+    session: options.session,
+    stream: options.stream,
+    output: options.output,
+  });
   let result: RunCommandResult | undefined;
   try {
     result = await run("nix", args, {

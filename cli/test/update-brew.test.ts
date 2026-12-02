@@ -2,12 +2,12 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { createStatusSession, ProgramStatus } from "@jfalava/ui/cli/status";
 import { Effect } from "effect";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { RunCommandOptions, RunCommandResult } from "@/process";
 import { pushLockfile } from "@/sync";
-import { createTerminalSession, TerminalSession } from "@/terminal-alert";
 import { applyBrew, parseBrewfileManifest, updateBrew } from "@/update/brew";
 import { captureHomebrewInventory, pushHomebrewInventory } from "@/update/snapshot";
 
@@ -175,14 +175,15 @@ test("Homebrew apply warns and returns normally for a failed bundle unless stric
   const terminal = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
   const reports: string[] = [];
-  const session = createTerminalSession({
-    stream: { isTTY: true, write: (chunk) => reports.push(chunk) },
-    env: {},
+  const session = createStatusSession({
+    app: "outfitting-manager",
+    titlePrefix: "Outfitting",
+    output: { isTTY: true, write: (chunk) => void reports.push(chunk) },
   });
-  session.begin(["outfitting-manager", "apply"]);
-  await Effect.runPromise(applyBrew(options).pipe(Effect.provideService(TerminalSession, session)));
+  session.begin("apply");
+  await Effect.runPromise(applyBrew(options).pipe(Effect.provideService(ProgramStatus, session)));
   session.close();
-  expect(reports.at(-2)).toContain("state=error");
+  expect(reports.at(-1)).toContain("state=error");
   expect(reports.join("")).not.toContain("state=done");
   await expect(Effect.runPromise(applyBrew({ ...options, strict: true }))).rejects.toThrow(
     /brew bundle failed/,
