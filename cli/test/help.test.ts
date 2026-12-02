@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { BunServices } from "@effect/platform-bun";
-import { commandHelpLayer } from "@jfalava/ui/cli/help";
+import { commandHelpLayer } from "@jfalava/ui-effect-cli/help";
 import { Effect, Exit } from "effect";
 import { Argument, CliError, Command, Flag } from "effect/cli";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";

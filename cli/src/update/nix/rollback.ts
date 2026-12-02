@@ -1,7 +1,7 @@
 import { readdir, readlink, realpath } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
-import { ProgramStatus } from "@jfalava/ui/cli/status";
+import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
 import { Console, Effect } from "effect";
 
 import { tryPromise } from "@/effect";

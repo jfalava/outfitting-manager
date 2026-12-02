@@ -2,8 +2,8 @@ import { access, copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Output } from "@jfalava/ui/cli/output";
-import { ProgramStatus } from "@jfalava/ui/cli/status";
+import { Output } from "@jfalava/ui-effect-cli/output";
+import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
 import { Console, Effect, Match } from "effect";
 
 import { configuredProfile, loadConfig } from "@/config";

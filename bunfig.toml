@@ -3,7 +3,9 @@ minimumReleaseAge = 86400
 minimumReleaseAgeExcludes = [
   # ts-standard and ui; a release would otherwise wait a day before it installs.
   "@jfalava/ts-standard",
-  "@jfalava/ui",
+  "@jfalava/ui-astro",
+  "@jfalava/ui-brand",
+  "@jfalava/ui-effect-cli",
   "@types/node",
   "@effect/tsgo",
   # @effect/tsgo's native binaries are optional dependencies; without these,

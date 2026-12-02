@@ -1,8 +1,8 @@
 import { lstat, readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 
-import { confirm, multiSelect, text } from "@jfalava/ui/cli/prompt";
-import { ProgramStatus } from "@jfalava/ui/cli/status";
+import { confirm, multiSelect, text } from "@jfalava/ui-effect-cli/prompt";
+import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
 import { Console, Effect, Option } from "effect";
 import { Command, Flag } from "effect/cli";
 

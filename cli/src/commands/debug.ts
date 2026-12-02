@@ -1,5 +1,5 @@
-import { confirm, secret, text } from "@jfalava/ui/cli/prompt";
-import { ProgramStatus } from "@jfalava/ui/cli/status";
+import { confirm, secret, text } from "@jfalava/ui-effect-cli/prompt";
+import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
 import { Console, Effect, Match, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 

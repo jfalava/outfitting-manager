@@ -1,6 +1,6 @@
 import { Writable } from "node:stream";
 
-import { createProgress } from "@jfalava/ui/cli/progress";
+import { createProgress } from "@jfalava/ui-effect-cli/progress";
 import { expect, test } from "vitest";
 
 import { logCommandOutput } from "@/process";

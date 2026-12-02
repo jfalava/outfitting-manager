@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 
 import { BunServices } from "@effect/platform-bun";
-import { secret } from "@jfalava/ui/cli/prompt";
+import { secret } from "@jfalava/ui-effect-cli/prompt";
 import { Console, DateTime, Effect, Layer, Match, Option, Redacted, Result, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { FetchHttpClient } from "effect/http";

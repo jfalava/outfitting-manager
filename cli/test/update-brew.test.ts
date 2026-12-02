@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { createStatusSession, ProgramStatus } from "@jfalava/ui/cli/status";
+import { createStatusSession, ProgramStatus } from "@jfalava/ui-effect-cli/status";
 import { Effect } from "effect";
 import { afterEach, describe, expect, test, vi } from "vitest";
 

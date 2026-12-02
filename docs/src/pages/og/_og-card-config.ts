@@ -9,29 +9,41 @@
  * inside `src/pages/` to be next to its consumers, but it's not a route.
  */
 
+import tokens from "@jfalava/ui-brand/tokens.json" with { type: "json" };
 import type { OGImageOptions } from "astro-og-canvas";
 
+type Rgb = [number, number, number];
+
+/** `#rrggbb` to the RGB triple astro-og-canvas takes. */
+function rgb(hex: string): Rgb {
+  const [r = 0, g = 0, b = 0] = [1, 3, 5].map((start) =>
+    Number.parseInt(hex.slice(start, start + 2), 16),
+  );
+  return [r, g, b];
+}
+
+// The brand's dark theme. The dark border is translucent, so the edge takes the opaque secondary.
+const dark = tokens.color.dark;
+
 export const ogCardConfig = {
-  bgGradient: [
-    [11, 11, 12],
-    [26, 26, 28],
-  ],
-  border: { color: [39, 39, 42], width: 2, side: "inline-start" },
+  bgGradient: [rgb(dark.background.hex), rgb(dark.card.hex)],
+  border: { color: rgb(dark.secondary.hex), width: 2, side: "inline-start" },
   padding: 96,
-  fonts: ["./node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-700-normal.woff"],
+  // Paths resolve from docs/, where `astro build` runs.
+  fonts: ["./node_modules/@jfalava/ui-brand/ttf/IBMPlexSans-Bold.ttf"],
   font: {
     title: {
-      color: [250, 250, 250],
+      color: rgb(dark.foreground.hex),
       size: 64,
       weight: "Bold",
-      families: ["IBM Plex Sans"],
+      families: [tokens.font.sans.family],
       lineHeight: 1.1,
     },
     description: {
-      color: [161, 161, 170],
+      color: rgb(dark["muted-foreground"].hex),
       size: 32,
       weight: "Bold",
-      families: ["IBM Plex Sans"],
+      families: [tokens.font.sans.family],
       lineHeight: 1.3,
     },
   },

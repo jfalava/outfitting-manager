@@ -1,5 +1,5 @@
-import { withProgress } from "@jfalava/ui/cli/progress";
-import type { Progress } from "@jfalava/ui/cli/progress";
+import { withProgress } from "@jfalava/ui-effect-cli/progress";
+import type { Progress } from "@jfalava/ui-effect-cli/progress";
 import { Console, Effect, Match, Option } from "effect";
 import { Command, Flag } from "effect/cli";
 

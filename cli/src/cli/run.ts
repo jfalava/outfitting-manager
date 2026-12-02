@@ -1,9 +1,9 @@
 import { BunServices } from "@effect/platform-bun";
-import { commandHelpLayer } from "@jfalava/ui/cli/help";
-import { Output, TerminalOutput } from "@jfalava/ui/cli/output";
-import { ProgramStatus, withProgramStatus } from "@jfalava/ui/cli/status";
-import type { StatusOutput } from "@jfalava/ui/cli/status";
-import { Style } from "@jfalava/ui/cli/style";
+import { commandHelpLayer } from "@jfalava/ui-effect-cli/help";
+import { Output, TerminalOutput } from "@jfalava/ui-effect-cli/output";
+import { ProgramStatus, withProgramStatus } from "@jfalava/ui-effect-cli/status";
+import type { StatusOutput } from "@jfalava/ui-effect-cli/status";
+import { Style } from "@jfalava/ui-effect-cli/style";
 import { Cause, Effect, Terminal } from "effect";
 import { CliError, Command } from "effect/cli";
 

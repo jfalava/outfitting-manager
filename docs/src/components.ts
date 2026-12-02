@@ -4,12 +4,12 @@
  * Add new components here as you build (or install) them.
  */
 
-import { Aside } from "./components/ui/aside";
-import { Card } from "./components/ui/card";
-import { CardGrid } from "./components/ui/card-grid";
-import { PackageManagers } from "./components/ui/package-managers";
-import { Step, Steps } from "./components/ui/steps";
-import { Tabs, TabItem } from "./components/ui/tabs";
+import { Aside } from "@jfalava/ui-astro/ui/aside";
+import { Card } from "@jfalava/ui-astro/ui/card";
+import { CardGrid } from "@jfalava/ui-astro/ui/card-grid";
+import { PackageManagers } from "@jfalava/ui-astro/ui/package-managers";
+import { Step, Steps } from "@jfalava/ui-astro/ui/steps";
+import { Tabs, TabItem } from "@jfalava/ui-astro/ui/tabs";
 
 export const components = {
   Aside,

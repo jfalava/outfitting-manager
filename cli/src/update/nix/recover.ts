@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 
-import { ProgramStatus } from "@jfalava/ui/cli/status";
+import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
 import { Console, Effect } from "effect";
 
 import { loadConfig } from "@/config";

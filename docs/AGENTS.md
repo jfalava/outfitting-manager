@@ -8,12 +8,11 @@ Astro-based docs. The `nimbus-docs` package handles content schemas, sidebar/TOC
 astro.config.ts              # imports nimbus + defineNimbusConfig
 src/
 ├── components.ts            # MDX globals registry — every component used in .mdx must be listed
-├── components/              # AgentDirective, Header + ui/<slug>/
+├── components/              # AgentDirective, Header (UI components come from @jfalava/ui-astro)
 ├── content/
 │   └── docs/*.mdx
 ├── content.config.ts        # registers docsCollection()
 ├── layouts/                 # BaseLayout (NimbusHead), DocsLayout (sidebar/TOC/breadcrumbs)
-├── lib/cn.ts                # Tailwind className merger
 ├── pages/
 │   ├── [...slug].astro
 │   ├── [...slug]/index.md.ts   # per-page markdown alternate
@@ -23,8 +22,13 @@ src/
 │   │   ├── _og-card-config.ts   # shared OG theme tokens (underscore = not a route)
 │   │   └── [...slug].ts         # per-page OG cards
 │   └── robots.txt.ts
-└── styles/                  # globals.css, prose.css
 ```
+
+The Nimbus UI components (`@jfalava/ui-astro/ui/<name>`), theme and prose
+styles (`@jfalava/ui-astro/theme.css`) come from `@jfalava/ui-astro`, and the
+fonts and colours from `@jfalava/ui-brand`, both in the
+[jfalava/ui](https://github.com/jfalava/ui) repository. Change the look there,
+not here.
 
 Cloudflare deploys for this site are owned by `iac/` in `jfalava/outfitting-manager` (docs StaticSite, docs Worker, and shared API/docs router). The `jfalava/machines` repository deploys only installer Workers on the platform hostnames. Local preview: `bun run build` then serve `dist/`.
 
@@ -54,13 +58,13 @@ Rules:
 | Goal                         | Action                                                                                                |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------- |
 | New doc page                 | Create `src/content/docs/<slug>.mdx`. Sidebar picks it up.                                            |
-| UI from registry             | `bunx nimbus-docs add <slug>`. Register in `src/components.ts` if used in MDX.                   |
+| UI from registry             | Import from `@jfalava/ui-astro/ui/<slug>`. Register in `src/components.ts` if used in MDX. A component ui-astro lacks is added in jfalava/ui. |
 | Feature recipe               | `bunx nimbus-docs add <feature-slug>`. Pipe the printed brief to your agent.                     |
 | Custom page route            | Add a file under `src/pages/`.                                                                        |
 | Custom OG style              | Edit `src/pages/og/_og-card-config.ts`.                                                               |
 | Check for updates            | `bunx nimbus-docs outdated` — starter files behind their tag + registry components behind.       |
 | Upgrade a starter file       | `bunx nimbus-docs diff <file>` to review, `diff --apply <file>` to pull a clean upstream change. |
-| Upgrade a registry component | `bunx nimbus-docs add <slug> --overwrite`, then review with `git diff`.                          |
+| Upgrade a registry component | Bump `@jfalava/ui-astro`; jfalava/ui re-syncs the Nimbus components. |
 
 List installable items: `bunx nimbus-docs list`.
 
@@ -86,7 +90,7 @@ End with `Summary: N errors, N warnings.`
 
 ## Don't
 
-- Hand-add components under `src/components/ui/` that exists in the nimbus-docs registry — use `nimbus-docs add` so deps resolve.
+- Copy Nimbus registry components into `src/components/ui/` or run `nimbus-docs add` — import them from `@jfalava/ui-astro/ui/<name>`.
 - Attach remark/rehype plugins via `mdx({ remarkPlugins })` — Sätteri silently drops them. Framework-side transformations run as content passes.
 - Remove `<AgentDirective />` unless asked.
 - Edit `src/components.ts` to bypass registration — if a component is used in `.mdx`, register it.
