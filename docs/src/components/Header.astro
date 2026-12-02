@@ -4,10 +4,10 @@
  * full-bleed, bg-background, min-h-11, brand mark `/TITLE by JFA`.
  */
 import { Icon } from "astro-icon/components";
-import { Button } from "./ui/button";
-import { LinkButton } from "./ui/link-button";
-import { ThemeToggle } from "./ui/theme-toggle";
-import { SearchTrigger } from "./ui/search";
+import { Button } from "@jfalava/ui-astro/ui/button";
+import { LinkButton } from "@jfalava/ui-astro/ui/link-button";
+import { ThemeToggle } from "@jfalava/ui-astro/ui/theme-toggle";
+import { SearchTrigger } from "@jfalava/ui-astro/ui/search";
 import { config } from "virtual:nimbus/config";
 import { getSidebarSections } from "@cloudflare/nimbus-docs";
 import { withBase } from "../lib/urls";
@@ -92,7 +92,7 @@ const showSections = sections.length >= 2;
         <LinkButton
           href={config.github}
           variant="minimal"
-          appearance="square"
+          shape="square"
           size="sm"
           aria-label="GitHub"
           target="_blank"
@@ -106,7 +106,7 @@ const showSections = sections.length >= 2;
       {showSidebar && (
         <Button
           variant="ghost"
-          appearance="square"
+          shape="square"
           size="sm"
           icon="ph:list"
           aria-label="Open navigation"

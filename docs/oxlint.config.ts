@@ -29,13 +29,5 @@ export default defineConfig({
   rules: {
     ...base.rules,
   },
-  overrides: [
-    ...(base.overrides ?? []),
-    {
-      // These lifecycle functions coordinate several DOM event sources; keep
-      // a guardrail, but allow the orchestration they necessarily require.
-      files: ["src/components/ui/search/search.client.ts", "src/components/ui/toc/toc.client.ts"],
-      rules: { "max-statements": ["error", 50] },
-    },
-  ],
+  overrides: [...(base.overrides ?? [])],
 });

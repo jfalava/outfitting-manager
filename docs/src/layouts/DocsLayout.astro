@@ -8,13 +8,13 @@
 import { Icon } from "astro-icon/components";
 import BaseLayout from "./BaseLayout.astro";
 import Header from "@/components/Header.astro";
-import { Banner } from "@/components/ui/banner";
-import { Sidebar, SidebarFilter } from "@/components/ui/sidebar";
-import { TOC, MobileTOC } from "@/components/ui/toc";
-import { Breadcrumbs } from "@/components/ui/breadcrumbs";
-import { Pagination } from "@/components/ui/pagination";
-import { PageActions } from "@/components/ui/page-actions";
-import { Badge } from "@/components/ui/badge";
+import { Banner } from "@jfalava/ui-astro/ui/banner";
+import { Sidebar, SidebarFilter } from "@jfalava/ui-astro/ui/sidebar";
+import { TOC, MobileTOC } from "@jfalava/ui-astro/ui/toc";
+import { Breadcrumbs } from "@jfalava/ui-astro/ui/breadcrumbs";
+import { Pagination } from "@jfalava/ui-astro/ui/pagination";
+import { PageActions } from "@jfalava/ui-astro/ui/page-actions";
+import { Badge } from "@jfalava/ui-astro/ui/badge";
 import type { DocsPageProps } from "@cloudflare/nimbus-docs/types";
 import {
   getVersionStatus,
@@ -256,10 +256,13 @@ const hasPagination = Astro.slots.has("pagination");
                   <slot name="page-title" />
                 ) : (
                   <Fragment>
-                    <div class="flex items-center gap-3 flex-wrap mt-6">
+                    <div
+                      data-slot="page-header"
+                      class="flex items-center gap-3 flex-wrap mt-6"
+                    >
                       <h1
                         class="text-foreground mb-0 text-balance"
-                        style={`font-size:var(--nb-h1-size);font-weight:var(--nb-h1-weight);letter-spacing:var(--nb-h1-tracking);line-height:var(--nb-h1-leading);text-transform:var(--nb-h1-transform)`}
+                        style={`font-size:var(--nb-h1-size);font-weight:var(--nb-h1-weight);letter-spacing:var(--nb-h1-tracking);line-height:var(--nb-h1-leading)`}
                       >
                         {title}
                       </h1>

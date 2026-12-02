@@ -1,32 +1,17 @@
 ---
-import "@fontsource/ibm-plex-sans";
-import "@fontsource/ibm-plex-sans/500.css";
-import "@fontsource/ibm-plex-sans/600.css";
-import "@fontsource/ibm-plex-sans/700.css";
-import "@fontsource/zilla-slab";
-import "@fontsource/zilla-slab/500.css";
-import "@fontsource/zilla-slab/600.css";
-import "@fontsource/zilla-slab/700.css";
-import "@fontsource/google-sans-code";
-import "@fontsource/google-sans-code/600.css";
-// Latin IBM Plex Sans faces used above the fold (body 400, links 500,
-// headings and active link 600, header brand 700). Preloading them lets the
-// first paint of every full-page navigation use the webfont instead of
-// swapping from the system font. Vite gives these the same hashed URLs the
-// fontsource CSS references, so nothing downloads twice.
-import plex400 from "@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2?url";
-import plex500 from "@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff2?url";
-import plex600 from "@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2?url";
-import plex700 from "@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-700-normal.woff2?url";
-import "../styles/globals.css";
-import "../styles/prose.css";
+import "@jfalava/ui-astro/theme.css";
+// IBM Plex Sans, used above the fold (body, links, headings, active link and
+// header brand). Preloading its one variable latin file lets the first paint of
+// every full-page navigation use the webfont instead of swapping from the
+// system font.
+import plex from "@jfalava/ui-brand/fonts/ibm-plex-sans-latin-wght-normal-e2291e842c.woff2?url";
 import { config } from "virtual:nimbus/config";
 import {
   getCollectionLlmsUrl,
   getVersionStatus,
 } from "@cloudflare/nimbus-docs";
 import AgentDirective from "@/components/AgentDirective.astro";
-import { SearchDialog } from "@/components/ui/search";
+import { SearchDialog } from "@jfalava/ui-astro/ui/search";
 import NimbusHead from "@cloudflare/nimbus-docs/components/NimbusHead.astro";
 import type { BasePageProps } from "@cloudflare/nimbus-docs/types";
 
@@ -103,18 +88,16 @@ const llmsUrl = Astro.site
           if (e.key === KEY) applyTheme();
         });
 
-        window.nbApplyTheme = applyTheme;
+        window.__nbApplyTheme = applyTheme;
       })();
     </script>
-    {[plex400, plex500, plex600, plex700].map((href) => (
-      <link
-        rel="preload"
-        as="font"
-        type="font/woff2"
-        href={href}
-        crossorigin="anonymous"
-      />
-    ))}
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href={plex}
+      crossorigin="anonymous"
+    />
     <NimbusHead
       title={title}
       description={description}

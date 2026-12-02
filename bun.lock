@@ -76,16 +76,13 @@
       "version": "0.18.0",
       "dependencies": {
         "@cloudflare/nimbus-docs": "0.20.2",
-        "@fontsource/google-sans-code": "5.3.2",
-        "@fontsource/ibm-plex-sans": "5.3.0",
-        "@fontsource/zilla-slab": "5.3.0",
         "@iconify-json/ph": "1.2.2",
+        "@jfalava/ui-astro": "0.3.1",
+        "@jfalava/ui-brand": "0.4.0",
         "astro": "7.4.13",
         "astro-icon": "1.2.0",
         "astro-og-canvas": "0.13.3",
         "canvaskit-wasm": "0.42.0",
-        "clsx": "2.1.1",
-        "tailwind-merge": "3.7.1",
       },
       "devDependencies": {
         "@astrojs/check": "0.9.12",
@@ -411,13 +408,7 @@
 
     "@eslint/plugin-kit": ["@eslint/plugin-kit@0.7.3", "", { "dependencies": { "@eslint/core": "^1.2.1", "levn": "^0.4.1" } }, "sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q=="],
 
-    "@fontsource/google-sans-code": ["@fontsource/google-sans-code@5.3.2", "", {}, "sha512-gj3R21ga6Q9APO3xoZvLgjF/ZMAtEbRCAxbvnW3FscaUALbyVkJh664dxgML1HudjWEXbvzIX+WXaagHKlzM6A=="],
-
-    "@fontsource/ibm-plex-sans": ["@fontsource/ibm-plex-sans@5.3.0", "", {}, "sha512-CbE4CbbEEZJX860XyUiRpsksXIQR8Rp2XDva2VO53NJox9tVNtusrysd2x5YkUEY3ErQ66W1IiiQL8/wihhw5w=="],
-
     "@fontsource/stix-two-math": ["@fontsource/stix-two-math@5.3.0", "", {}, "sha512-negoeozw6VSXjZMozwKRSm/dhCQT62csZcuea9I8KYqPaZq/8KbbBBrA02ZHF7AyuR5mVML/p+q0bwFuSIf2GQ=="],
-
-    "@fontsource/zilla-slab": ["@fontsource/zilla-slab@5.3.0", "", {}, "sha512-xbdDx5OESJDQqp3GIp4pjBgI+qpcg4AxnHLN15ekfJbG+ZYaOXg3uBjDpYlkuPQpey91afxHBNaqZgzluJ2FWA=="],
 
     "@humanfs/core": ["@humanfs/core@0.19.2", "", { "dependencies": { "@humanfs/types": "^0.15.0" } }, "sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA=="],
 
@@ -494,6 +485,10 @@
     "@isaacs/nonrecursive-glob-match": ["@isaacs/nonrecursive-glob-match@1.1.0", "", {}, "sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw=="],
 
     "@jfalava/ts-standard": ["@jfalava/ts-standard@0.3.3", "", { "peerDependencies": { "@oxlint/plugins": "^1.95.0" }, "bin": { "ts-standard": "src/cli.ts" } }, "sha512-79IRYFifmq6kk2G1SPkKKgvi7oCAeiWHS94ytVd8uiwMbohUbc4LmJzzlo2Bp4xxwtXb1NwuR0os71J6krtOAg=="],
+
+    "@jfalava/ui-astro": ["@jfalava/ui-astro@0.3.1", "", { "dependencies": { "@jfalava/ui-brand": "0.4.0", "clsx": "2.1.1", "tailwind-merge": "3.7.1" }, "peerDependencies": { "@cloudflare/nimbus-docs": "^0.20.1", "@iconify-json/ph": "^1.2.2", "astro": "^7.4.8", "tailwindcss": "^4.3.5" } }, "sha512-OHLBddpwigp32IItCpFMCkVetJPnj9zrbxbPGdZdph5SYb+sX/eeUN1z5Xf1RBr1Tm/Ml8v2qXGbWJm5wv1W1Q=="],
+
+    "@jfalava/ui-brand": ["@jfalava/ui-brand@0.4.0", "", {}, "sha512-U1pzF2jFaGKF4agplAumhXGC0WDXZYmJ4FLden0EGfgse58BzO74vIE7MMU7Bd71DjIl8PwzN2npqy1FN5g6oQ=="],
 
     "@jfalava/ui-effect-cli": ["@jfalava/ui-effect-cli@0.2.0", "", { "dependencies": { "cli-progress": "3.12.0", "cli-truncate": "6.2.0", "picocolors": "1.1.1", "string-width": "9.0.0", "table": "6.10.1" }, "peerDependencies": { "effect": "^4.1.4", "listr2": "^11.4.1" }, "optionalPeers": ["listr2"] }, "sha512-svZ1Pt9E2Lzneyma4geDryPh6MIxvnO2Bl3zwwqyYFZBL2h7pxKcLsRkMTuWu5TL7zR1oWuhYykAYHDTgyWeIQ=="],
 

@@ -66,7 +66,7 @@ export default defineConfig({
   vite: {
     // Bun hoists workspace packages into the repository-level store
     // (node_modules/.bun). Allow Vite to serve those package assets, including
-    // @fontsource font files, when running the docs app from this directory.
+    // @jfalava/ui-brand font files, when running the docs app from this directory.
     server: {
       fs: {
         allow: [".."],
@@ -94,7 +94,7 @@ export default defineConfig({
         "nimbus/internal-link": "error",
       },
       // Wrap wide tables so they scroll instead of overflowing the page
-      // (styled by `.nb-table-scroll` in src/styles/prose.css).
+      // (styled by `.nb-table-scroll` in @jfalava/ui-astro's prose styles).
       markdown: {
         hastPlugins: [tableScroll()],
       },
