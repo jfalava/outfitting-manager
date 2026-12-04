@@ -130,6 +130,40 @@ test.each(
   expect(handler).not.toHaveBeenCalled();
 });
 
+test.each<Record<string, string>>([{ TERM: "dumb" }, { OUTFITTING_PROGRAM_STATUS: "0" }])(
+  "with reporting off (%o), a failed command rings the error bell and a usage error does not",
+  async (env) => {
+    const root = Command.make("outfitting-manager").pipe(
+      Command.withSubcommands([
+        Command.make("nix").pipe(
+          Command.withSubcommands([
+            Command.make("switch", { target: Argument.String("target") }, ({ target }) =>
+              Effect.fail(
+                target === "user-error"
+                  ? new CliError.UserError({ cause: "failed" })
+                  : new CliFailure({ message: "failed" }),
+              ),
+            ),
+          ]),
+        ),
+      ]),
+    );
+    /** What reaches the terminal: with reporting off, bells and nothing else. */
+    const written = async (args: ReadonlyArray<string>) => {
+      const captured = output();
+      await Effect.runPromiseExit(run(root, args, captured.status, env));
+      return captured.chunks;
+    };
+
+    // A usage error returns at once with its message; there is no run to call anyone back to.
+    expect(await written(["nix", "switch"])).toEqual([]);
+    expect(await written(["nix", "switch", "target", "--bad-flag"])).toEqual([]);
+    expect(process.exitCode).toBe(1);
+    expect(await written(["nix", "switch", "cli-failure"])).toEqual(["\u0007\u0007"]);
+    expect(await written(["nix", "switch", "user-error"])).toEqual(["\u0007\u0007"]);
+  },
+);
+
 test.each(["failure", "defect"])("%s retains the error and preserves exit code", async (kind) => {
   const captured = output();
   const failed =

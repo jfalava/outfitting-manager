@@ -1374,17 +1374,16 @@ function continueNixSetup(
       Match.orElse(() => "Activate the selected Home Manager profile now?"),
     );
     if (yield* confirm(message)) {
-      yield* withActivity(
-        "Switching the Nix profile",
-        updateNix({
-          action: "switch",
-          config,
-          profile: profiles[0],
-          noRefresh: true,
-          ifConfigured: true,
-          noPush: true,
-        }),
-      );
+      // updateNix draws its own headings and build progress, and activation may prompt for sudo:
+      // an activity around it would draw again after the build, over the prompt.
+      yield* updateNix({
+        action: "switch",
+        config,
+        profile: profiles[0],
+        noRefresh: true,
+        ifConfigured: true,
+        noPush: true,
+      });
       return [];
     }
     return [`${prefix} nix switch --no-refresh --no-push`];

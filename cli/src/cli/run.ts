@@ -4,7 +4,7 @@ import { Output, TerminalOutput } from "@jfalava/ui-effect-cli/output";
 import { ProgramStatus, withProgramStatus } from "@jfalava/ui-effect-cli/status";
 import type { StatusOutput } from "@jfalava/ui-effect-cli/status";
 import { Style } from "@jfalava/ui-effect-cli/style";
-import { Cause, Effect, Terminal } from "effect";
+import { Cause, Effect, Predicate, Terminal } from "effect";
 import { CliError, Command } from "effect/cli";
 
 import { normalizeCommandAlias } from "@/arguments";
@@ -39,6 +39,13 @@ function withStatusCommands<Name extends string, Input, ContextInput, E, R>(
     R
   >;
 }
+
+/**
+ * A command line the parser refused, or a request for help: the framework has printed it and no
+ * command ran. A handler's own `UserError` is a failed run.
+ */
+const isUsageError = (error: unknown) =>
+  CliError.isCliError(error) && !Predicate.isTagged(error, "UserError");
 
 /** Report failures, then publish the outcome after command resources have finished cleanup. */
 export const runCli = <Name extends string, Input, ContextInput, E, R>(
@@ -78,7 +85,11 @@ export const runCli = <Name extends string, Input, ContextInput, E, R>(
             return;
           }
           process.exitCode = 1;
-          session.alert("error");
+          // An alert calls the user back to a run that failed. A usage error returns at once,
+          // so it stays silent, also when reporting is off and the alert would be a bell.
+          if (!errors.every(isUsageError)) {
+            session.alert("error");
+          }
           for (const error of errors) {
             if (!CliError.isCliError(error)) {
               console.error(ui.error(errorMessage(error)));
