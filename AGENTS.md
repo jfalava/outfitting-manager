@@ -6,48 +6,20 @@
 - Workers Builds settings live only in the Cloudflare dashboard, on the `outfitting-manager-router` Worker: one trigger, for `stable`; root directory `/`; build cache on; build variable `OUTFITTING_SYNC_TOKEN` only; watch paths include `*` and exclude `*README.md`, `*AGENTS.md`, `*CLAUDE.md`, `LICENSE*`, `.agents/*`, `.zed/*`, `.vscode/*` and `.github/dependabot.yml`.
 
 <!-- machine-memory:start -->
-
+<!-- machine-memory:version 7 remote -->
 ## Project memory
 
-This project uses `machine-memory` with a shared remote Worker-backed database.
-Every database-backed command requires exactly one backend flag: use `--remote` for this repository.
-Run `machine-memory doctor` during maintenance, not every task. Do not create or rely on a local `machine-memory.db` for this repository.
-Search policy: use `machine-memory query "<term>" --remote` for exact names, paths, commands, and identifiers; use `--semantic --remote` when the same concept may use different wording; use `--hybrid --remote` for broad investigation or when recall matters more than exact matching.
-When unsure, start with `--hybrid`; add `--explain-score` when ranking needs inspection. D1 records are canonical and Vectorize is only a retrieval index.
-After adding or updating a memory, its Vectorize embedding is synchronized automatically. Run `machine-memory reindex --remote` only after provisioning, changing the embedding index or model, or repairing missing vectors.
-Memory size: the composed embedding text must stay below 512 BGE tokens AND within the embedding service's conservative byte+2 estimate (512 bytes). Preflight without writing: `machine-memory size "<text>"` or add/update `--dry-run` (both exit 1 when over budget); failures name the exact byte or token deficit. `--token-report` appends the per-part breakdown to real writes.
+This repository keeps durable project knowledge in `machine-memory`, in a remote database shared by every checkout. Every database command takes `--remote`. `machine-memory help workflow` explains each step below in full.
 
-⚠️ MANDATORY: Complete the memory scan BEFORE any code changes. Skipping it causes rework, regressions, and duplicated decisions.
-
-### Required pre-workflow (DO NOT SKIP)
-
-Before touching code, complete this scan from the repository root. Every database command must include the backend flag shown below:
-
-- Known files: `machine-memory suggest --files "path/a.ts,path/b.ts" --remote --json-min`
-- Known topic: `machine-memory query "topic" --remote --json-min`
-- Broad audit: `machine-memory list --tags "area:..." --remote --json-min`
-
-If results look relevant, fetch full records before editing: `machine-memory get <id> --remote` or `machine-memory get <id,id,...> --remote`.
-
-### One-sweep workflow (use this every task)
-
-1. Scan relevant context fast. Run exactly one focused `suggest`, `query`, or `list` command before code changes; repeat only if the touched paths or scope materially changes.
-2. Verify uncertain context before acting. Use `machine-memory verify <id> "<inferred fact>" --remote` or `machine-memory diff <id> "<proposed updated wording>" --remote` when an inference may conflict with existing memory.
-3. Maintain memory while implementing. Prefer `machine-memory update --match "topic query" "new canonical content" --remote`; if no reliable match exists, use `machine-memory add "..." --upsert-match "topic query" --remote`. Weak matches refuse to silently create: inspect with `--dry-run`, then pass `--force` if a new record is intended.
-4. Write for retrieval. Put commands, API paths, file paths, keys, routes, thresholds, and exact feature keywords in the first sentence.
-5. Use path-driven tags. Prefer `--path` and `tag-map`; use scoped tags such as `area:cli,topic:backend,kind:decision` when no mapping exists.
-6. Capture third-party quirks. Always add a `--type gotcha` memory for surprising library or tool behavior, leading with the library name, behavior, and fix.
-7. Keep status hygiene. Status memories are for transient progress, should include `--expires-after-days`, and should be updated rather than duplicated. Review `doctor` suggestions semantically before applying deprecations or updates.
-8. Separate durable and transient facts. Use `decision`, `reference`, or `gotcha` for reusable knowledge; use `status` only for short-lived snapshots.
-9. At task end, persist every durable decision, constraint, preference, non-obvious gotcha, and verified status future sessions need. Use `machine-memory add ... --remote` or update the canonical record with `machine-memory update ... --remote`. Do not store obvious code facts, routine test results, temporary progress, or duplicates.
-
-### Checklist (verify before proceeding)
-
-- [ ] I ran `machine-memory suggest`, `query`, or `list` with --remote for the files or feature I will touch
-- [ ] I reviewed the returned memory IDs and fetched full records when relevant
-- [ ] I considered whether existing memories constrain the planned approach
-- [ ] I will document significant findings and decisions after completing the task
+- Before changing code, scan once and read the records that bear on the task: `machine-memory suggest --files "a.ts,b.ts" --remote --json-min` for known files, or `machine-memory query "<topic>" --hybrid --remote --json-min` for a topic or a task that touches no files; then `machine-memory get <id,id> --remote`. Results are candidates: judge them by `match_strength`, and "nothing relevant" is a valid outcome.
+- When the user's instruction contradicts a stored record, follow the user and update the record.
+- Write one fact per record, start it with the command, path or identifier it is about, and name its sources in `--refs` (`stale` checks them). Store decisions, constraints, preferences, references and gotchas. Put delivery state in one `status` record with `--expires-after-days`. Leave out pixel values, UI state and deploy outcomes, and put facts about one machine in that machine's guidance file.
+- Check size before writing: `machine-memory size "<text>"`, or `--dry-run` on `add` and `update`.
+- Change a record with `machine-memory update <id> "<whole new content>" --remote`. It replaces the content, so read the record first and keep the details that still hold. Leave the content out to change only tags, type or certainty. Create one with `machine-memory add "<content>" --upsert-match "<topic>" --type <type> --remote`, which updates a strong match instead of adding a duplicate.
+- When a write reports `dropped` or `review_candidates` (also on stderr, in a `machine-memory:` line), restore details dropped by mistake, and update or deprecate the listed records that rely on what you changed.
+- `--certainty verified` requires `--evidence`: `user_requirement`, `observed_implementation`, `verified_mechanism` or `tested_behavior`. Reading the code proves only `observed_implementation`.
+- When delegating, scan once and pass the record ids to child agents. Children return findings with their evidence; the parent writes them.
+- Before the final response, run `machine-memory checkpoint --remote --json-min`, then add, update or deprecate records for what the task established.
 
 Project preference: replace obsolete systems when practical; preserve backwards compatibility only when it is explicitly required.
-Project preference: no tautological tests — do not assert that a source file contains the strings we just wrote into it.
 <!-- machine-memory:end -->
