@@ -1,0 +1,4 @@
+# skipped by Workers Builds and the ci.yml filter; prettier must not read them
+README.md
+AGENTS.md
+CLAUDE.md
