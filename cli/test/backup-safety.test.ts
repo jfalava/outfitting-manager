@@ -832,6 +832,26 @@ test("large shrinkage pauses only that job until the exact candidate is accepted
   expect(accepted.error).toBeUndefined();
 });
 
+test("reviewFileCount false reviews only a large drop in logical bytes", async () => {
+  const f = await fixture(false, false, undefined, { documents: { reviewFileCount: false } });
+  await f.backup(["documents"]);
+  const shrinkTo = (files: number, bytes: number) =>
+    f.setBackup((job) => {
+      const saved = f.snapshot(job, files, bytes);
+      f.inventory.push(saved);
+      return ok(saved);
+    });
+  shrinkTo(4, 1_100);
+  const [repacked] = await f.backup(["documents"]);
+  expect(repacked?.outcome).toBe("accepted-changed");
+  expect(repacked?.current).toMatchObject({ files: 4, bytes: 1_100 });
+  shrinkTo(4, 500);
+  const [review] = await f.backup(["documents"]);
+  expect(review?.outcome).toBe("review-required");
+  expect(review?.error).toContain("Logical bytes fell by more than 50%");
+  expect(review?.current).toEqual(repacked?.current);
+});
+
 // Runs an effect with the clock pinned to `millis`; `run` reads DateTime.now for due slots.
 const atTime =
   (millis: number) =>

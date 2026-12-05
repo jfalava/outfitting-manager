@@ -272,6 +272,7 @@ A snapshot may declare Rustic hooks that run only around its own backup: `hooks 
 The `jobs` map attaches policies to existing TOML snapshots; it does not create jobs. Unknown job references or policy fields are errors. Jobs without policies inherit `[forget]` and have no process guard.
 
 - `retention` overrides `keep-within`, `keep-daily`, `keep-weekly`, and `keep-monthly` individually. Omitted counters inherit the TOML default; `0` disables a counter and `-1` keeps all qualifying period representatives. Each job needs at least one enabled counter. Global `keep-id` pins and recovery anchors remain protected.
+- `reviewFileCount = false` stops a large drop in the job's file count from requiring review; a drop of more than 50% in logical bytes still does. Use it for sources whose file count halves in normal operation, such as git repositories that repack loose objects into packfiles.
 - `skipIfProcessesRunning` lists up to 32 exact Windows process basenames without `.exe`, paths, or wildcards. Matching ignores case. Names use letters, digits, `.`, `_`, or `-`, start with a letter or digit, and are at most 128 characters. Process guards are currently Windows-only; macOS rejects nonempty lists.
 
 For a Windows profile with a `project-data` snapshot, add:
