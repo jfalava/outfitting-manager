@@ -117,6 +117,9 @@ export const Retention = Schema.Struct({
 
 export const JobPolicy = Schema.Struct({
   retention: Schema.optionalKey(RetentionCounters),
+  // false: only a >50% drop in logical bytes needs review, for sources whose file count
+  // legitimately halves, such as git repositories that repack loose objects.
+  reviewFileCount: Schema.optionalKey(Schema.Boolean),
   skipIfProcessesRunning: Schema.optionalKey(
     Schema.Array(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/))).check(
       Schema.isMaxLength(32),

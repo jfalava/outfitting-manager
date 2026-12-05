@@ -33,7 +33,7 @@ Generated LaunchAgents, Windows Task Scheduler jobs, and Linux systemd user time
 
 ## When a snapshot needs review
 
-The CLI rejects a backup that processes zero files. It marks a candidate `review-required` if either its processed file count or logical bytes drop by more than 50% from the last accepted snapshot. The candidate does not become a recovery point until you inspect it and accept that exact snapshot with `backups accept`. While it waits, that job is not backed up.
+The CLI rejects a backup that processes zero files. It marks a candidate `review-required` if either its processed file count or logical bytes drop by more than 50% from the last accepted snapshot; a job with `reviewFileCount = false` is reviewed on logical bytes only. The candidate does not become a recovery point until you inspect it and accept that exact snapshot with `backups accept`. While it waits, that job is not backed up.
 
 The first alert and every reminder include the candidate and last accepted counts, plus the exact `snapshots`, `accept`, and `reject` commands for this configuration and profile. `run-due` sends a reminder once per local day after the profile's daily hour, regardless of `intervalHours`, and records the last confirmed alert as `alertedAt` in the receipt. An alert the service did not confirm is retried at the next wake-up. Manual `backups run` never sends reminders.
 

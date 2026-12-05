@@ -107,6 +107,23 @@ const reminderDue = (state: JobState, now: DateTime.Utc, hour: number) =>
 // Last confirmed run-failure alert. Never a .json file: maintenance treats those as receipts.
 const RUN_ALERT_STAMP = "run-alert.stamp";
 
+/** Why a candidate needs review: its logical bytes, or its file count unless the job opts out, fell by more than half. */
+function shrinkageReview(
+  snapshot: Snapshot,
+  current: Anchor,
+  reviewFileCount: boolean,
+): string | undefined {
+  if (!reviewFileCount) {
+    return snapshot.summary.total_bytes_processed < current.bytes / 2
+      ? "Logical bytes fell by more than 50%. Inspect the candidate before accepting it."
+      : undefined;
+  }
+  return snapshot.summary.total_files_processed < current.files / 2 ||
+    snapshot.summary.total_bytes_processed < current.bytes / 2
+    ? "File count or logical bytes fell by more than 50%. Inspect the candidate before accepting it."
+    : undefined;
+}
+
 function managerCommand(config: SettingsData): string {
   return [
     config.configPath === undefined
@@ -517,17 +534,12 @@ export class Backup extends Context.Service<
             `No files processed for ${receipt.job}; refusing an empty backup.`,
           );
         }
-        if (
-          current !== undefined &&
-          (snapshot.summary.total_files_processed < current.files / 2 ||
-            snapshot.summary.total_bytes_processed < current.bytes / 2)
-        ) {
-          return {
-            ...receipt,
-            outcome: "review-required" as const,
-            error:
-              "File count or logical bytes fell by more than 50%. Inspect the candidate before accepting it.",
-          };
+        const review =
+          current === undefined
+            ? undefined
+            : shrinkageReview(snapshot, current, policy(receipt.job)?.reviewFileCount !== false);
+        if (review !== undefined) {
+          return { ...receipt, outcome: "review-required" as const, error: review };
         }
         if (snapshot.id === undefined) {
           if (
