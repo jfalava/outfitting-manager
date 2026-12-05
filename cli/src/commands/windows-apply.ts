@@ -417,11 +417,23 @@ type ScoopBinInspection =
   | { kind: "unknown"; reason: string }
   | { kind: "targets"; targets: ScoopBinTarget[] };
 
+/** Scoop 0.6.0 writes `scoop-<name>`; apps installed earlier keep the unprefixed file. */
+async function readScoopMetadata(prefix: string, name: string): Promise<string> {
+  try {
+    return await readFile(join(prefix, `scoop-${name}`), "utf8");
+  } catch (error) {
+    if (!isMissingPathError(error)) {
+      throw error;
+    }
+    return readFile(join(prefix, name), "utf8");
+  }
+}
+
 async function readScoopBinTargets(prefix: string): Promise<ScoopBinInspection> {
   try {
     const [manifestText, installText] = await Promise.all([
-      readFile(join(prefix, "manifest.json"), "utf8"),
-      readFile(join(prefix, "install.json"), "utf8"),
+      readScoopMetadata(prefix, "manifest.json"),
+      readScoopMetadata(prefix, "install.json"),
     ]);
     const manifest = decodeScoopInstalledManifest(JSON.parse(manifestText));
     const install = decodeScoopInstallMetadata(JSON.parse(installText));
