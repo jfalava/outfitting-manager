@@ -721,8 +721,9 @@ describe("Windows BYOR apply", () => {
     const repo = await tempRoot("outfitting-windows-scoop-repair-failed-repo-");
     const prefix = join(stateRoot, "scoop-apps", "tirith");
     await mkdir(prefix, { recursive: true });
-    await writeFile(join(prefix, "manifest.json"), '{"bin":"tirith.exe"}');
-    await writeFile(join(prefix, "install.json"), '{"architecture":"64bit"}');
+    // Scoop 0.6.0 metadata names; the test above covers the unprefixed ones.
+    await writeFile(join(prefix, "scoop-manifest.json"), '{"bin":"tirith.exe"}');
+    await writeFile(join(prefix, "scoop-install.json"), '{"architecture":"64bit"}');
     await writeFile(join(repo, "apps.list"), "Acme.Editor\n");
     await writeFile(join(repo, "scoop.txt"), 'package "tirith"\n');
     await writeFile(
