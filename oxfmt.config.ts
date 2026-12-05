@@ -15,10 +15,17 @@ export const fmtBase: OxfmtConfig = {
   sortTailwindcss: true,
 };
 
+// Files the Workers Builds excludes and the ci.yml `changes` filter skip. A push touching only
+// them runs no check, so `check` must never read them. Bare names match at any depth; oxfmt
+// matches a config's patterns only below that config's directory, so every config carries them.
+// (AGENTS.md also holds a block that machine-memory init owns.)
+export const skippedDocs = ["README.md", "AGENTS.md", "CLAUDE.md"];
+
 // Workspace packages also sort package.json scripts.
 export const workspaceFmt: OxfmtConfig = {
   ...fmtBase,
   sortPackageJson: { sortScripts: true },
+  ignorePatterns: skippedDocs,
 };
 
 // Repo root only formats top-level files; each workspace formats itself with
@@ -34,7 +41,11 @@ export default defineConfig({
     "router/**",
     "node_modules/**",
     "result/**",
-    // machine-memory init owns the managed block in this file.
-    "AGENTS.md",
+    ...skippedDocs,
+    // Root paths skipped by the Workers Builds excludes and the ci.yml filter.
+    ".agents/**",
+    ".zed/**",
+    ".vscode/**",
+    ".github/dependabot.yml",
   ],
 });
