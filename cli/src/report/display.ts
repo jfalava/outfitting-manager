@@ -130,7 +130,7 @@ const nixLines: SectionLines<NixSection> = (section, view) => {
     return [nixComparisonLine(view.nix)];
   }
   const pushed = section.newest_lock_pushed ? " · pushed the newest lock" : "";
-  return [ui.muted(`  Nix: ${section.flake} flake${pushed}; \`fleet\` compares its lock`)];
+  return [ui.muted(`  Nix: ${section.flake} flake${pushed}; \`fleet show\` compares its lock`)];
 };
 
 const configLines: SectionLines<ConfigSection> = (section) => {

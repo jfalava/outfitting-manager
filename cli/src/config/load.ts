@@ -47,6 +47,10 @@ const FontsFileSchema = Schema.Struct({
   bucket: Schema.NonEmptyString.check(Schema.isPattern(/\S/)),
 });
 
+const FleetFileSchema = Schema.Struct({
+  targets: Schema.optionalKey(Schema.Record(Schema.String, Schema.NonEmptyString)),
+});
+
 const BackupsFileSchema = Schema.Struct({
   profile: Schema.NonEmptyString,
   profiles: Schema.Record(Schema.String, BackupProfileSchema),
@@ -74,6 +78,7 @@ const ConfigFileSchema = Schema.Struct({
   nixos: Schema.optionalKey(MacosFileSchema),
   windows: Schema.optionalKey(WindowsFileSchema),
   fonts: Schema.optionalKey(FontsFileSchema),
+  fleet: Schema.optionalKey(FleetFileSchema),
   backups: Schema.optionalKey(BackupsFileSchema),
   profiles: Schema.optionalKey(Schema.Record(Schema.String, Schema.MutableJson)),
 });
@@ -281,6 +286,9 @@ function configFileFromDecoded(decoded: DecodedConfig, configPath: string): Mana
   }
   if (decoded.fonts !== undefined) {
     file.fonts = { bucket: decoded.fonts.bucket.trim() };
+  }
+  if (decoded.fleet !== undefined) {
+    file.fleet = { targets: { ...decoded.fleet.targets } };
   }
   const declarations = normalizeDeclarations(decoded);
   if (declarations !== undefined) {

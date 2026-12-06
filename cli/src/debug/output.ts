@@ -21,6 +21,7 @@ import { printRepopulateResult } from "@/fonts/repopulate";
 import type { HostPlatform } from "@/platform";
 import { logCommandOutput } from "@/process";
 import { formatFleet, formatMachineView } from "@/report/display";
+import { refreshingMessage } from "@/report/refresh";
 import { parseByorContract } from "@/source/contract";
 import {
   printLockfileHistory,
@@ -619,8 +620,25 @@ function statusPreviews(platform: HostPlatform, machine: string): OutputPreview[
         ),
       ),
     ),
+    sample("fleet refresh", () =>
+      lines(
+        ui.heading(refreshingMessage("preview-server", "preview-server")),
+        formatFleet(
+          {
+            machines: [
+              {
+                machine: "preview-server",
+                sections: { machine: section(serverData), backups: section(backups("failed")) },
+                comparison_errors: {},
+              },
+            ],
+          },
+          reported,
+        ),
+      ),
+    ),
     sample(
-      "fleet",
+      "fleet show",
       (empty) =>
         lines(
           formatFleet(

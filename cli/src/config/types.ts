@@ -22,6 +22,11 @@ export interface FontsConfig {
   bucket: string;
 }
 
+export interface FleetConfig {
+  /** SSH target for `fleet refresh`, by machine ID, such as `jfalava@jfa-mac-mini`. */
+  targets: Record<string, string>;
+}
+
 export type BackupsConfig = {
   profile: string;
   profiles: ByorBackupsDeclaration["profiles"];
@@ -53,6 +58,7 @@ export interface ManagerConfigFile {
   nixos?: NixosConfig;
   windows?: WindowsConfig;
   fonts?: FontsConfig;
+  fleet?: FleetConfig;
   backups?: BackupsConfig;
   declarations?: ByorContract;
 }
@@ -74,6 +80,7 @@ export interface ManagerConfig {
   nixos?: NixosConfig;
   windows?: WindowsConfig;
   fonts?: FontsConfig;
+  fleet?: FleetConfig;
   backups?: BackupsConfig;
   /** Validated profile declarations, absent until configured. */
   declarations?: ByorContract;
