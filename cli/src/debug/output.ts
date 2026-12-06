@@ -28,6 +28,7 @@ import {
   printLockfilePush,
   printNoLocalLockfiles,
 } from "@/sync/display";
+import { renameOutput } from "@/sync/rename";
 import { ui } from "@/ui";
 
 export interface OutputPreview {
@@ -371,6 +372,13 @@ export function outputPreviews(platform: HostPlatform): OutputPreview[] {
           ? printLockfileKinds(machine, [])
           : printLockfilePull(machine, kind, `${state}/${kind}.lock`, 1274),
       { empty: true },
+    ),
+    sample("sync rename", () =>
+      lines(
+        renameOutput.copied(machine, "preview-box", kind),
+        renameOutput.configured(`${state}/config.toml`, "preview-box"),
+        renameOutput.renamed(machine, "preview-box"),
+      ),
     ),
     sample(
       "fonts configure-endpoint",

@@ -5,6 +5,7 @@ import { historyCommand } from "@/commands/sync/history";
 import { listCommand } from "@/commands/sync/list";
 import { pullCommand } from "@/commands/sync/pull";
 import { pushCommand } from "@/commands/sync/push";
+import { renameCommand } from "@/commands/sync/rename";
 
 export const syncSubcommands = [
   configureCommand,
@@ -12,6 +13,7 @@ export const syncSubcommands = [
   pullCommand,
   listCommand,
   historyCommand,
+  renameCommand,
 ] as const;
 
 /** Remote inventory/lock transport, identical on every platform. */

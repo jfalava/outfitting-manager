@@ -12,6 +12,7 @@ import { composeBackupProfile } from "@/backups/composition";
 import { applyWindows } from "@/commands/windows-apply";
 import { normalizeGitRepository, validateGitRef } from "@/config/git";
 import { loadConfig } from "@/config/load";
+import { MACHINE_ID_PATTERN, suggestMachineIds } from "@/config/machine-id";
 import { commandPrefix, configFilePath, stateRoot } from "@/config/paths";
 import type { OutfittingRepo } from "@/config/repo";
 import type { BackupsConfig, FontsConfig, ManagerConfig } from "@/config/types";
@@ -866,15 +867,26 @@ async function validateLocalProfile(answers: WizardAnswers): Promise<void> {
   await validateByorSource(root, answers.platform, answers.profiles.join(","), answers.contract);
 }
 
+function normalizeMachineId(value: string): string {
+  if (!MACHINE_ID_PATTERN.test(value)) {
+    throw new Error("Use letters, digits, '.', '_', '-' or ':', starting with a letter or digit.");
+  }
+  return value;
+}
+
 function configLocationPrompt() {
   return Effect.gen(function* () {
     const root = stateRoot();
     const defaultPath = envValue("OUTFITTING_CONFIG") ?? configFilePath(root);
     const configPath = yield* targetPathPrompt(defaultPath);
     const existing = yield* tryPromise(() => readExistingConfig(root, configPath));
+    // A chosen ID, unlike the automatic user:arch-os, does not collide between two machines
+    // with the same user, OS and CPU.
+    const suggested = existing?.document.machine_id ?? (yield* tryPromise(suggestMachineIds))[0];
     const machineId = yield* optionalTextPrompt(
-      "Machine ID override (blank for automatic detection)",
-      existing?.document.machine_id,
+      "Machine ID (blank for the automatic user:arch-os)",
+      suggested,
+      normalizeMachineId,
     );
     return { configPath, existing, machineId };
   });

@@ -18,12 +18,19 @@ export const pushCommand = Command.make(
       Flag.optional,
       Flag.withDescription("Only promote when the current hash matches this SHA-256."),
     ),
+    takeOver: Flag.Boolean("take-over").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        "Reclaim this machine ID from the machine that holds it, such as after a reinstall.",
+      ),
+    ),
   },
-  ({ kind, path, ifMatch }) =>
+  ({ kind, path, ifMatch, takeOver }) =>
     pushLockfile({
       kind: Option.getOrUndefined(kind),
       path: Option.getOrUndefined(path),
       ifMatch: Option.getOrUndefined(ifMatch),
+      takeOver,
     }),
 ).pipe(
   Command.withDescription(

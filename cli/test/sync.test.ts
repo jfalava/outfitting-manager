@@ -19,9 +19,44 @@ import {
   pushLockfile,
   resolveKindSelection,
 } from "@/sync";
+import { machineFingerprint } from "@/sync/fingerprint";
 import { requestEffect, WorkerResponseError } from "@/sync/request";
 
 const execFileAsync = promisify(execFile);
+
+describe("machine fingerprint", () => {
+  test("is created once, and concurrent first uses agree on it", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "outfitting-fingerprint-test-"));
+    const path = join(directory, "outfitting", "fingerprint");
+    try {
+      const first = await Promise.all(Array.from({ length: 8 }, () => machineFingerprint(path)));
+      expect(new Set(first).size).toBe(1);
+      expect(first[0]).toMatch(/^[0-9a-f]{32}$/);
+      expect(await machineFingerprint(path)).toBe(first[0]);
+
+      await writeFile(path, "not a fingerprint\n");
+      await expect(machineFingerprint(path)).rejects.toThrow("--take-over");
+    } finally {
+      await rm(directory, { force: true, recursive: true });
+    }
+  });
+
+  test("reads send no fingerprint", async () => {
+    const fetchMock = vi.fn(async (_input: string | URL, init?: RequestInit) => {
+      expect(new Headers(init?.headers).has("Outfitting-Fingerprint")).toBe(false);
+      return new Response("[]", { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await Effect.runPromise(
+        requestEffect(["lockfiles", "machine"], {}, { workerUrl: "https://w.example", token: "t" }),
+      );
+      expect(fetchMock).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
 
 describe("sync command helpers", () => {
   test("infers common lockfile names", () => {
@@ -84,6 +119,7 @@ describe("sync command helpers", () => {
     const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
       expect(String(input)).toBe("https://lockfiles.example/api/lockfiles/test-machine/nix");
       expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer snapshot-token");
+      expect(new Headers(init?.headers).get("Outfitting-Fingerprint")).toMatch(/^[0-9a-f]{32}$/);
       return new Response(
         JSON.stringify({
           hash: "a".repeat(64),

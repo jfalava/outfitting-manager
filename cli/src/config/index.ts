@@ -1,4 +1,9 @@
-export { autoMachineId, hostSystemTriple } from "@/config/machine-id";
+export {
+  autoMachineId,
+  hostSystemTriple,
+  MACHINE_ID_PATTERN,
+  suggestMachineIds,
+} from "@/config/machine-id";
 export { ensureStateRoot, loadConfig } from "@/config/load";
 export { normalizeGitRepository, validateGitRef } from "@/config/git";
 export { configuredProfile } from "@/config/profile";

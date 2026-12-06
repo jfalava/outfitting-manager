@@ -11,6 +11,8 @@ export interface PushLockfileOptions {
   /** Required unless kind is `all` (or omitted). */
   path?: string;
   ifMatch?: string;
+  /** Reclaim the machine ID from the fingerprint that holds it, such as after a reinstall. */
+  takeOver?: boolean;
   credentials?: LockfileCredentials;
 }
 
@@ -37,5 +39,6 @@ export interface ListLockfileOptions {
 export interface CliRequestInit {
   body?: ArrayBuffer | Uint8Array;
   headers?: Record<string, string>;
-  method?: "PUT";
+  /** Omitted for GET. Writes carry this machine's fingerprint. */
+  method?: "PUT" | "DELETE";
 }
