@@ -1,21 +1,27 @@
 ---
 title: fleet
-description: Show every machine's last reported status.
+description: Show every machine's last reported status, or ask one to report again.
 sidebar:
   order: 136
 ---
 
-**Syntax:** `outfitting-manager fleet [--json]`
+**Syntax:** `outfitting-manager fleet <show|refresh>`
 
-Show the last status each machine sent with [`report`](/docs/cli/report/), and how long ago each part was measured. Machines that are offline or asleep keep showing their last report with its age. Available on macOS and Linux, including NixOS.
+Available on macOS and Linux, including NixOS.
 
-Two comparisons are made when `fleet` reads, so they stay current for a machine that has not reported since:
+## `show`
+
+**Syntax:** `outfitting-manager fleet show [--json]`
+
+Show the last status each machine sent with [`report`](/docs/cli/report/), and how long ago each part was measured. Machines that are offline or asleep keep showing their last report with its age.
+
+Two comparisons are made when `fleet show` reads, so they stay current for a machine that has not reported since:
 
 - **Nix:** each Nix machine's stored lock against the newest lock a `report --push` built, input by input. When a machine's lock lacks inputs the newest lock has, it builds from a different flake and is shown as such.
 - **Fonts:** each Mac's installed private fonts against the published [private-fonts inventory](/docs/cli/fonts/).
 
 ```sh
-outfitting-manager fleet
+outfitting-manager fleet show
 ```
 
 | Option   | Description                                                                                         |
@@ -23,3 +29,28 @@ outfitting-manager fleet
 | `--json` | Print every machine's sections and the comparisons above, for scripts and apps that read the fleet. |
 
 A section that a newer CLI sent and this one cannot read is listed under "Newer than this CLI" instead of being hidden. The JSON shape is described by the JSON Schema files in the repository's `contract/schema/` directory.
+
+## `refresh`
+
+**Syntax:** `outfitting-manager fleet refresh <machine> [--target <user@host>] [--no-refresh] [--json]`
+
+Ask one machine to measure itself and report now, then show its new status. On another machine this runs `outfitting-manager report --push` there over SSH; on this machine it reports directly.
+
+```sh
+outfitting-manager fleet refresh oci-box
+```
+
+| Option                 | Description                                                                                                         |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `--target <user@host>` | SSH target for this run. Defaults to the machine's entry in `[fleet.targets]`, then the Tailscale name it reported. |
+| `--no-refresh`         | Have the machine read only local state, as `report --no-refresh`.                                                   |
+| `--json`               | Print the machine's new status as JSON.                                                                             |
+
+SSH runs in batch mode, so it never asks for a password or to accept a host key: the machine must already accept this one's key, and its host key must be in `known_hosts`. The remote command runs under `/bin/sh` with `~/.local/bin`, Homebrew, the Nix profiles and `~/.bun/bin` on `PATH`, and uses the binary the machine last reported, or `outfitting-manager` from that `PATH`. It fails when the machine did not send a new report, such as when the target is a different machine.
+
+To use another SSH user or address for a machine every time, set it in `config.toml`:
+
+```toml
+[fleet.targets]
+jfa-mac-mini = "jfalava@jfa-mac-mini"
+```

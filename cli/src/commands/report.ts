@@ -1,12 +1,14 @@
-import { Console, DateTime, Effect } from "effect";
-import { Command, Flag } from "effect/cli";
+import { Console, DateTime, Effect, Option } from "effect";
+import { Argument, Command, Flag } from "effect/cli";
 
 import { loadConfig } from "@/config";
 import { tryPromise } from "@/effect";
-import { CliFailure } from "@/errors";
+import { CliFailure, errorMessage } from "@/errors";
+import { runCommand } from "@/process";
 import { formatFleet, formatMachineView } from "@/report/display";
 import { readFleet } from "@/report/fleet";
 import { pushStatus } from "@/report/push";
+import { planRefresh, refreshingMessage, refuseRefresh } from "@/report/refresh";
 import { measureSections, SECTIONS, warnFailures } from "@/report/report";
 import { ui } from "@/ui";
 
@@ -35,7 +37,7 @@ export const reportCommand = Command.make(
   {
     push: Flag.Boolean("push").pipe(
       Flag.withDefault(false),
-      Flag.withDescription("Send the status to the sync Worker, where `fleet` reads it."),
+      Flag.withDescription("Send the status to the sync Worker, where `fleet show` reads it."),
     ),
     json: Flag.Boolean("json").pipe(
       Flag.withDefault(false),
@@ -82,17 +84,110 @@ export const reportCommand = Command.make(
   ),
 );
 
-export const fleetCommand = Command.make(
-  "fleet",
+const fleetJsonFlag = Flag.Boolean("json").pipe(
+  Flag.withDefault(false),
+  Flag.withDescription(
+    "Print every machine's status and what fleet compared, as JSON; apps read this.",
+  ),
+);
+
+/** When `machine` last reported its machine section, or 0 if never. */
+const lastReported = (
+  fleet: {
+    machines: ReadonlyArray<{ machine: string; sections: Record<string, { measured_at: number }> }>;
+  },
+  machine: string,
+) => fleet.machines.find((entry) => entry.machine === machine)?.sections.machine?.measured_at ?? 0;
+
+/** Ask `machine` to report over SSH, or report here when it is this machine. */
+const askToReport = (
+  machine: string,
+  target: string | undefined,
+  refresh: boolean,
+  asJson: boolean,
+) =>
+  Effect.gen(function* () {
+    const config = yield* tryPromise(() => loadConfig());
+    const fleet = yield* readFleet;
+    if (machine === config.machineId) {
+      const { sections, failures } = yield* measureSections(SECTIONS, { refresh, publish: true });
+      yield* warnFailures(failures);
+      yield* pushMeasured(sections, false);
+      return fleet;
+    }
+    const refused = refuseRefresh(machine, fleet.machines);
+    if (refused !== undefined) {
+      return yield* new CliFailure({ message: refused });
+    }
+    const entry = fleet.machines.find((candidate) => candidate.machine === machine)!;
+    const plan = yield* Effect.try({
+      try: () => planRefresh(entry, config, { target, refresh }),
+      catch: (error) => new CliFailure({ message: errorMessage(error) }),
+    });
+    const heading = ui.heading(refreshingMessage(machine, plan.target));
+    // Keep stdout pure JSON when it is being parsed.
+    yield* asJson ? Console.error(heading) : Console.log(heading);
+    // The remote report's own view repeats what this command prints after it, so keep its
+    // stdout for diagnosing a failure and stream its stderr (progress, warnings, ssh errors).
+    const ssh = yield* tryPromise(() =>
+      runCommand("ssh", plan.args, {
+        inherit: false,
+        onStderrLine: (line) => process.stderr.write(`${line}\n`),
+      }),
+    );
+    if (ssh.code !== 0) {
+      if (ssh.stdout.trim() !== "") {
+        yield* Console.error(ssh.stdout.trimEnd());
+      }
+      return yield* new CliFailure({
+        message: `ssh ${plan.target} failed (exit ${ssh.code}). Check that this machine can reach it with ssh -o BatchMode=yes ${plan.target}, or set its target with --target or [fleet.targets] in config.toml.`,
+      });
+    }
+    return fleet;
+  });
+
+const refreshCommand = Command.make(
+  "refresh",
   {
-    json: Flag.Boolean("json").pipe(
-      Flag.withDefault(false),
+    machine: Argument.String("machine").pipe(
+      Argument.withDescription("Machine ID, as fleet lists it."),
+    ),
+    target: Flag.String("target").pipe(
+      Flag.optional,
       Flag.withDescription(
-        "Print every machine's status and what fleet compared, as JSON; apps read this.",
+        "SSH target such as user@host. Defaults to [fleet.targets] in config.toml, then the machine's Tailscale name.",
       ),
     ),
+    noRefresh: Flag.Boolean("no-refresh").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Have the machine read only local state, as report --no-refresh."),
+    ),
+    json: fleetJsonFlag,
   },
-  Effect.fn("cli.fleet")(function* ({ json: asJson }) {
+  Effect.fn("cli.fleet.refresh")(function* ({ machine, target, noRefresh, json: asJson }) {
+    const before = yield* askToReport(machine, Option.getOrUndefined(target), !noRefresh, asJson);
+    const after = yield* readFleet;
+    if (lastReported(after, machine) <= lastReported(before, machine)) {
+      return yield* new CliFailure({
+        message: `${machine} did not send a new report. Check that the SSH target is that machine and that its sync Worker is configured.`,
+      });
+    }
+    const machines = after.machines.filter((entry) => entry.machine === machine);
+    if (asJson) {
+      return yield* Console.log(json({ machines }));
+    }
+    yield* Console.log(formatFleet({ machines }, DateTime.toEpochMillis(yield* DateTime.now)));
+  }),
+).pipe(
+  Command.withDescription(
+    "Ask a machine to measure itself and report, over SSH in batch mode, then show its new status.",
+  ),
+);
+
+const showCommand = Command.make(
+  "show",
+  { json: fleetJsonFlag },
+  Effect.fn("cli.fleet.show")(function* ({ json: asJson }) {
     const fleet = yield* readFleet;
     if (asJson) {
       return yield* Console.log(json(fleet));
@@ -103,4 +198,11 @@ export const fleetCommand = Command.make(
   Command.withDescription(
     "Show every machine's last reported status from the sync Worker, with how long ago each part was measured, comparing Nix locks and private fonts with the newest ones.",
   ),
+);
+
+export const fleetCommand = Command.make("fleet").pipe(
+  Command.withDescription(
+    "Show what every machine last reported, or ask one to report again over SSH.",
+  ),
+  Command.withSubcommands([showCommand, refreshCommand]),
 );

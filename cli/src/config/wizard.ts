@@ -15,7 +15,7 @@ import { loadConfig } from "@/config/load";
 import { MACHINE_ID_PATTERN, suggestMachineIds } from "@/config/machine-id";
 import { commandPrefix, configFilePath, stateRoot } from "@/config/paths";
 import type { OutfittingRepo } from "@/config/repo";
-import type { BackupsConfig, FontsConfig, ManagerConfig } from "@/config/types";
+import type { BackupsConfig, FleetConfig, FontsConfig, ManagerConfig } from "@/config/types";
 import { publishValidatedConfig } from "@/config/write";
 import { toError, tryPromise } from "@/effect";
 import { CliFailure, isNotFound, errorMessage } from "@/errors";
@@ -64,6 +64,7 @@ interface WizardConfigDocument {
   schema: 2;
   backups?: BackupsConfig;
   fonts?: FontsConfig;
+  fleet?: FleetConfig;
   machine_id?: string;
   source: WizardSource;
   linux?: { profile: string };
@@ -76,6 +77,7 @@ interface WizardConfigDocument {
 interface ExistingWizardConfigDocument {
   backups?: BackupsConfig;
   fonts?: FontsConfig;
+  fleet?: FleetConfig;
   machine_id?: string;
   source?: WizardSource;
   linux?: { profile?: string };
@@ -684,6 +686,9 @@ function preserveExistingConfig(
   }
   if (existing.fonts !== undefined) {
     document.fonts = { ...existing.fonts };
+  }
+  if (existing.fleet !== undefined) {
+    document.fleet = { ...existing.fleet };
   }
   if (existing.linux?.profile !== undefined) {
     document.linux = { profile: existing.linux.profile };

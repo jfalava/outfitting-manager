@@ -374,6 +374,7 @@ describe("config wizard document", () => {
       machine_id: "jfalava:aarch64-linux",
       source: { path: "../outfitting" },
       fonts: { bucket: "team-font-library" },
+      fleet: { targets: { "jfa-mac-mini": "jfalava@jfa-mac-mini" } },
       linux: { profile: "base" },
       macos: { profile: "base" },
       windows: {
@@ -414,6 +415,7 @@ describe("config wizard document", () => {
       machine_id: existing.machine_id,
       source: existing.source,
       fonts: existing.fonts,
+      fleet: existing.fleet,
       linux: existing.linux,
       macos: existing.macos,
       windows: existing.windows,

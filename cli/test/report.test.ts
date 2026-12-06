@@ -14,6 +14,7 @@ import { compareFonts } from "@/report/fleet";
 import { compareNixLocks } from "@/report/nix";
 import { parseBrewOutdated, parseBunOutdated } from "@/report/packages";
 import { mergeSections, pushStatus } from "@/report/push";
+import { planRefresh, refuseRefresh } from "@/report/refresh";
 import { reportAfterRun } from "@/report/report";
 
 let root: string;
@@ -371,5 +372,69 @@ describe("config section", () => {
       applied_dirty: false,
     });
     expect(fresh?.commits.map((commit) => commit.subject)).toEqual(["third", "second"]);
+  });
+});
+
+describe("fleet refresh", () => {
+  const entry = (machine: Record<string, unknown>) => ({
+    machine: "jfa-mac-mini",
+    sections: {
+      machine: {
+        measured_at: 1,
+        received_at: 1,
+        schema: 1,
+        cli_version: "0.21.1",
+        data: {
+          platform: "macos",
+          arch: "arm64",
+          profile: "mac",
+          machine_id_configured: true,
+          source_mode: "remote",
+          checkout: "clean",
+          binary: "/Users/me/.local/bin/outfitting-manager",
+          tailscale_name: "jfa-mac-mini",
+          ...machine,
+        },
+      },
+    },
+    comparison_errors: {},
+  });
+  const remote = (args: ReadonlyArray<string>) => args.at(-1)!;
+
+  test("targets --target, then [fleet.targets], then the reported Tailscale name", () => {
+    const config = { fleet: { targets: { "jfa-mac-mini": "me@mac" } } };
+    expect(planRefresh(entry({}), {}, { refresh: true }).target).toBe("jfa-mac-mini");
+    expect(planRefresh(entry({}), config, { refresh: true }).target).toBe("me@mac");
+    expect(planRefresh(entry({}), config, { target: "other", refresh: true }).target).toBe("other");
+    expect(() => planRefresh(entry({ tailscale_name: undefined }), {}, { refresh: true })).toThrow(
+      /--target/,
+    );
+  });
+
+  test("refuses targets ssh would read as an option", () => {
+    for (const target of ["-oProxyCommand=touch /tmp/x", "host -oX", "a@-b"]) {
+      expect(() => planRefresh(entry({}), {}, { target, refresh: true })).toThrow(/Refusing/);
+    }
+  });
+
+  test("runs the reported binary under /bin/sh, or outfitting-manager from PATH", () => {
+    const plan = planRefresh(entry({}), {}, { refresh: false });
+    expect(plan.args.slice(-3, -1)).toEqual(["--", "jfa-mac-mini"]);
+    expect(remote(plan.args)).toMatch(
+      /^\/bin\/sh -c 'PATH=".*\$HOME\/\.local\/bin.*:\$PATH"; export PATH; exec \/Users\/me\/\.local\/bin\/outfitting-manager report --push --no-refresh'$/,
+    );
+    // A report from a dev checkout names bun; a quote would break out of the shell string.
+    for (const binary of ["/home/me/.bun/bin/bun", "/opt/it's/outfitting-manager"]) {
+      const command = remote(planRefresh(entry({ binary }), {}, { refresh: true }).args);
+      expect(command).toMatch(/exec outfitting-manager report --push'$/);
+    }
+  });
+
+  test("refuses the fleet pseudo-machine and machines that never reported", () => {
+    expect(refuseRefresh("outfitting", [])).toMatch(/not a machine/);
+    expect(refuseRefresh("nope", [entry({})])).toBe(
+      "nope has never reported; known machines: jfa-mac-mini.",
+    );
+    expect(refuseRefresh("jfa-mac-mini", [entry({})])).toBeUndefined();
   });
 });
