@@ -1,0 +1,39 @@
+{
+  "dialect": "draft-07",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "packages": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "installed": {
+              "type": "string"
+            },
+            "latest": {
+              "type": "string"
+            },
+            "pinned": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "installed",
+            "latest"
+          ],
+          "additionalProperties": true
+        }
+      }
+    },
+    "required": [
+      "packages"
+    ],
+    "additionalProperties": true
+  },
+  "definitions": {}
+}

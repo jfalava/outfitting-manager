@@ -1,0 +1,70 @@
+{
+  "dialect": "draft-07",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "formulae": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "installed": {
+              "type": "string"
+            },
+            "latest": {
+              "type": "string"
+            },
+            "pinned": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "installed",
+            "latest"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "casks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "installed": {
+              "type": "string"
+            },
+            "latest": {
+              "type": "string"
+            },
+            "pinned": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "installed",
+            "latest"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "fetched": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "formulae",
+      "casks",
+      "fetched"
+    ],
+    "additionalProperties": true
+  },
+  "definitions": {}
+}

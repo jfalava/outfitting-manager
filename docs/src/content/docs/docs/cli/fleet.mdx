@@ -1,0 +1,25 @@
+---
+title: fleet
+description: Show every machine's last reported status.
+sidebar:
+  order: 136
+---
+
+**Syntax:** `outfitting-manager fleet [--json]`
+
+Show the last status each machine sent with [`report`](/docs/cli/report/), and how long ago each part was measured. Machines that are offline or asleep keep showing their last report with its age. Available on macOS and Linux, including NixOS.
+
+Two comparisons are made when `fleet` reads, so they stay current for a machine that has not reported since:
+
+- **Nix:** each Nix machine's stored lock against the newest lock a `report --push` built, input by input. When a machine's lock lacks inputs the newest lock has, it builds from a different flake and is shown as such.
+- **Fonts:** each Mac's installed private fonts against the published [private-fonts inventory](/docs/cli/fonts/).
+
+```sh
+outfitting-manager fleet
+```
+
+| Option   | Description                                                                                         |
+| -------- | --------------------------------------------------------------------------------------------------- |
+| `--json` | Print every machine's sections and the comparisons above, for scripts and apps that read the fleet. |
+
+A section that a newer CLI sent and this one cannot read is listed under "Newer than this CLI" instead of being hidden. The JSON shape is described by the JSON Schema files in the repository's `contract/schema/` directory.

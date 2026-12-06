@@ -7,6 +7,7 @@ import {
   linuxPackageManagerFlag,
   linuxProfileFlag,
 } from "@/commands/linux-flags";
+import { reportAfterRun } from "@/report/report";
 import { applyLinux } from "@/update/linux";
 
 const pruneFlag = Flag.Boolean("prune").pipe(
@@ -60,7 +61,7 @@ export const makeLinuxApplyCommand = () =>
         ifConfigured: flags.ifConfigured,
         strict: flags.strict,
         confirm: process.stdin.isTTY ? confirm("Apply this plan?").pipe(Effect.orDie) : undefined,
-      }),
+      }).pipe(reportAfterRun()),
   ).pipe(
     Command.withDescription(
       "Reconcile declared Linux packages; select apt or pacman with --package-manager.",

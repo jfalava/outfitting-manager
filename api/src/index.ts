@@ -6,6 +6,7 @@ import { Hono } from "hono";
 import { jsonEncoded } from "@/http";
 import { registerLockfileRoutes } from "@/routes";
 import type { AppEnv } from "@/routes";
+import { registerStatusRoutes } from "@/status";
 
 const app = new Hono<AppEnv>();
 
@@ -33,6 +34,7 @@ app.use("*", async (c, next) => {
 });
 
 registerLockfileRoutes(app);
+registerStatusRoutes(app);
 
 app.notFound((c) => jsonEncoded(c, ErrorBody, { error: "Not found" }, 404));
 

@@ -1,4 +1,4 @@
-import { decodeResponse, isJsonValue, PushResponse } from "@outfitting/contract";
+import { decodeResponse, isJsonValue, PushResponse, TAKE_OVER_HEADER } from "@outfitting/contract";
 import { Console, Effect } from "effect";
 
 import { tryPromise, toError } from "@/effect";
@@ -21,12 +21,14 @@ const pushOne = ({
   kind,
   path,
   ifMatch: requestedIfMatch,
+  takeOver,
   credentials,
 }: {
   machine: string;
   kind: string;
   path: string;
   ifMatch?: string;
+  takeOver?: boolean;
   credentials?: LockfileCredentials;
 }) =>
   Effect.gen(function* () {
@@ -55,6 +57,9 @@ const pushOne = ({
     };
     if (ifMatch) {
       headers["If-Match"] = `"${ifMatch}"`;
+    }
+    if (takeOver === true) {
+      headers[TAKE_OVER_HEADER] = "true";
     }
 
     const body = yield* tryPromise(() => file.arrayBuffer());
@@ -88,6 +93,7 @@ export const pushLockfile = ({
   kind,
   path,
   ifMatch: requestedIfMatch,
+  takeOver,
   credentials,
 }: PushLockfileOptions) =>
   Effect.gen(function* () {
@@ -105,6 +111,7 @@ export const pushLockfile = ({
         kind: selection.kind,
         path,
         ifMatch: requestedIfMatch,
+        takeOver,
         credentials,
       });
       return undefined;
@@ -135,7 +142,7 @@ export const pushLockfile = ({
         yield* Console.log(ui.muted(`Skipped Git-tracked ${selectedKind} at ${localPath}.`));
         continue;
       }
-      yield* pushOne({ machine, kind: selectedKind, path: localPath, credentials });
+      yield* pushOne({ machine, kind: selectedKind, path: localPath, takeOver, credentials });
       pushed += 1;
     }
 

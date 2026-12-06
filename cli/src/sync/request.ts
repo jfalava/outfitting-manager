@@ -1,9 +1,10 @@
-import { decodeResponse, ErrorBody, isJsonValue } from "@outfitting/contract";
+import { decodeResponse, ErrorBody, FINGERPRINT_HEADER, isJsonValue } from "@outfitting/contract";
 import type { Terminal } from "effect";
 import { Effect, Schema } from "effect";
 import { FetchHttpClient, HttpBody, HttpClient } from "effect/http";
 
-import { toError } from "@/effect";
+import { toError, tryPromise } from "@/effect";
+import { machineFingerprint } from "@/sync/fingerprint";
 import { normalizeWorkerUrl, resolveLockfileCredentials } from "@/sync/keychain";
 import type { CliRequestInit, LockfileCredentials } from "@/sync/types";
 
@@ -15,6 +16,10 @@ export class WorkerResponseError extends Schema.TaggedError<
   detail: Schema.String,
   message: Schema.String,
 }) {}
+
+const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
+
+const SEND = { GET: HttpClient.get, PUT: HttpClient.put, DELETE: HttpClient.del } as const;
 
 function endpoint(workerUrl: string, parts: ReadonlyArray<string>): string {
   return `${workerUrl}/${parts.map(encodeURIComponent).join("/")}`;
@@ -54,8 +59,15 @@ export const requestEffect = Effect.fn("lockfiles.request")(function* (
 > {
   const resolved = credentials ?? (yield* resolveLockfileCredentials);
   const url = endpoint(normalizeWorkerUrl(resolved.workerUrl), parts);
+  // Every write names the machine sending it, so the Worker can refuse a second machine that
+  // uses the same ID by mistake.
+  const fingerprint: Record<string, string> =
+    init.method === undefined
+      ? {}
+      : { [FINGERPRINT_HEADER]: yield* tryPromise(machineFingerprint) };
   const headers = {
     ...init.headers,
+    ...fingerprint,
     Authorization: `Bearer ${resolved.token}`,
   } satisfies Record<string, string>;
 
@@ -66,7 +78,7 @@ export const requestEffect = Effect.fn("lockfiles.request")(function* (
           init.body instanceof Uint8Array ? init.body : new Uint8Array(init.body),
           init.headers?.["Content-Type"],
         );
-  const httpRequest = (init.method === "PUT" ? HttpClient.put : HttpClient.get)(url, {
+  const httpRequest = SEND[init.method ?? "GET"](url, {
     headers,
     body,
   });
@@ -74,12 +86,20 @@ export const requestEffect = Effect.fn("lockfiles.request")(function* (
     const httpResponse = yield* httpRequest;
     const responseBytes = yield* httpResponse.arrayBuffer;
     return yield* Effect.try({
+      // The Response constructor refuses any body, even an empty one, for these statuses.
       try: () =>
-        new Response(responseBytes, { status: httpResponse.status, headers: httpResponse.headers }),
+        new Response(NULL_BODY_STATUSES.has(httpResponse.status) ? null : responseBytes, {
+          status: httpResponse.status,
+          headers: httpResponse.headers,
+        }),
       catch: toError,
     });
+  }).pipe(
+    Effect.timeout(init.timeoutMs ?? 15_000),
+    Effect.mapError(toError),
     // oxlint-disable-next-line effecttsgo/strict-effect-provide -- also run outside the CLI root (update/nix/lock.ts); FetchHttpClient is stateless.
-  }).pipe(Effect.timeout(15_000), Effect.mapError(toError), Effect.provide(FetchHttpClient.layer));
+    Effect.provide(FetchHttpClient.layer),
+  );
   if (response.ok) {
     return response;
   }

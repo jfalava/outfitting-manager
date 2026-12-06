@@ -4,6 +4,7 @@ import { Command, Flag } from "effect/cli";
 
 import { configuredProfile, loadConfig } from "@/config";
 import { tryPromise } from "@/effect";
+import { reportAfterRun } from "@/report/report";
 import { runSetup } from "@/setup/run";
 import { ui } from "@/ui";
 import { applyBrew, declaredBrewfile } from "@/update/brew";
@@ -76,7 +77,7 @@ export const macosApplyCommand = Command.make(
           ? confirm("Remove these Homebrew packages?").pipe(Effect.orDie)
           : undefined,
       });
-    }),
+    }).pipe(reportAfterRun(["machine", "brew"])),
 ).pipe(
   Command.withDescription(
     "Reconcile packages declared in the selected macOS Brewfile; use `nix switch` for Nix.",

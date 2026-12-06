@@ -4,7 +4,9 @@ import { Flag } from "effect/cli";
 export const initFlags = {
   machineId: Flag.String("machine-id").pipe(
     Flag.optional,
-    Flag.withDescription("Override machine id (default: auto user:arch-os)."),
+    Flag.withDescription(
+      "Override machine id (default: config.toml machine_id, else auto user:arch-os).",
+    ),
   ),
   repo: Flag.String("repo").pipe(
     Flag.optional,

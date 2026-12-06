@@ -98,3 +98,18 @@ export const resolveLockfileCredentials = Effect.gen(function* () {
   const token = yield* apiToken;
   return { workerUrl, token } satisfies LockfileCredentials;
 });
+
+/**
+ * The saved Worker URL and token without prompting, or undefined when either is not configured.
+ * Automatic status reports use it: they must never stop a command to ask for anything.
+ */
+export async function configuredCredentials(): Promise<LockfileCredentials | undefined> {
+  const stored = async (name: string) =>
+    inAmpOrb() ? undefined : ((await storedSecret(SECRET_SERVICE, name)) ?? undefined);
+  const workerUrl = envValue("OUTFITTING_SYNC_URL") ?? (await stored(URL_SECRET_NAME));
+  const token = envValue("OUTFITTING_SYNC_TOKEN") ?? (await stored(TOKEN_SECRET_NAME));
+  if (!workerUrl || !token) {
+    return undefined;
+  }
+  return { workerUrl: normalizeWorkerUrl(workerUrl), token };
+}

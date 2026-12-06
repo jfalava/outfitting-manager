@@ -1,13 +1,22 @@
 import { resolve } from "node:path";
 
-import { BunServices } from "@effect/platform-bun";
 import { secret } from "@jfalava/ui-effect-cli/prompt";
-import { Console, DateTime, Effect, Layer, Match, Option, Redacted, Result, Schema } from "effect";
+import {
+  Console,
+  DateTime,
+  Effect,
+  identity,
+  Match,
+  Option,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { FetchHttpClient } from "effect/http";
 
 import { Backup } from "@/backups/backup";
 import { launchAgent } from "@/backups/launchd";
+import { backupLive } from "@/backups/live";
 import {
   BackupError,
   Job,
@@ -16,11 +25,12 @@ import {
   SnapshotId,
   secretNames,
 } from "@/backups/model";
-import { Processes } from "@/backups/process";
+import type { Processes } from "@/backups/process";
 import { Secrets } from "@/backups/secrets";
 import { Settings } from "@/backups/settings";
 import { systemdUnits } from "@/backups/systemd";
 import { scheduledTask } from "@/backups/windows";
+import { reportAfterRun } from "@/report/report";
 
 const root = Command.make("backups").pipe(
   Command.withDescription(
@@ -41,24 +51,8 @@ const configured = Effect.fn("configured")(function* <A, E>(
     return yield* new BackupError({ message: "This wrapper supports macOS, Windows, and Linux." });
   }
   const options = yield* root;
-  const settings = Settings.layer(Option.getOrUndefined(options.profile)).pipe(
-    Layer.provide(BunServices.layer),
-  );
-  const keychain = Layer.unwrap(
-    Effect.gen(function* () {
-      const config = yield* Settings;
-      return Secrets.layer(config.account, config.credentials, process.platform);
-    }),
-  ).pipe(Layer.provide(settings));
-  const dependencies = Layer.mergeAll(
-    settings,
-    keychain,
-    Processes.layer,
-    FetchHttpClient.layer,
-  ).pipe(Layer.provide(BunServices.layer));
-  const live = Backup.layer.pipe(Layer.provideMerge(dependencies));
   // oxlint-disable-next-line effecttsgo/strict-effect-provide -- entry point: the layer depends on this command's --profile flag.
-  return yield* program.pipe(Effect.provide(live));
+  return yield* program.pipe(Effect.provide(backupLive(Option.getOrUndefined(options.profile))));
 });
 
 export const printBackupJson = <S extends Schema.Constraint>(schema: S, value: S["Type"]) =>
@@ -96,7 +90,7 @@ const run = Command.make(
           ),
         );
       }),
-    );
+    ).pipe(reportAfterRun(["machine", "backups"]));
   }),
 ).pipe(Command.withDescription("Run selected backups now; no retention or prune"));
 
@@ -108,15 +102,22 @@ const due = Command.make(
       Effect.gen(function* () {
         const service = yield* Backup;
         const ran = yield* Effect.result(service.run((yield* Settings).jobs, true));
-        // A job failure must not skip the weekly check; a held or stale lock blocks it too.
-        if (Result.isFailure(ran) && ran.failure.reason !== undefined) {
-          return yield* ran.failure;
-        }
-        yield* service.check(false, true);
-        if (Result.isFailure(ran)) {
-          return yield* ran.failure;
-        }
-        yield* report(ran.success);
+        // Report only when a backup ran: this wakes hourly, and most wakes find nothing due.
+        // A held or stale lock (a failure with a reason) means none ran.
+        const backupsRan = Result.isSuccess(ran)
+          ? ran.success.length > 0
+          : ran.failure.reason === undefined;
+        yield* Effect.gen(function* () {
+          // A job failure must not skip the weekly check; a held or stale lock blocks it too.
+          if (Result.isFailure(ran) && ran.failure.reason !== undefined) {
+            return yield* ran.failure;
+          }
+          yield* service.check(false, true);
+          if (Result.isFailure(ran)) {
+            return yield* ran.failure;
+          }
+          yield* report(ran.success);
+        }).pipe(backupsRan ? reportAfterRun(["machine", "backups"]) : identity);
       }),
     );
   }),

@@ -10,6 +10,7 @@ import { homebrewCommand } from "@/commands/homebrew";
 import { makeNixCommand } from "@/commands/nix";
 import { provisionCommand } from "@/commands/provision";
 import { recoverCommand } from "@/commands/recover";
+import { fleetCommand, reportCommand } from "@/commands/report";
 import { makeSelfUpdateCommand } from "@/commands/self-update";
 import { macosInitCommand } from "@/commands/setup/macos";
 import { sourceCommand } from "@/commands/source";
@@ -40,6 +41,8 @@ export const makeMacosRootCommand = (currentVersion: string) =>
       homebrewCommand,
       recoverCommand,
       syncCommand,
+      reportCommand,
+      fleetCommand,
       makeStatusCommand("macos"),
       fontsCommand,
       provisionCommand,

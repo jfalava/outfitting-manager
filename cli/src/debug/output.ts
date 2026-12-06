@@ -20,6 +20,7 @@ import type { PlannedFace } from "@/fonts/plan";
 import { printRepopulateResult } from "@/fonts/repopulate";
 import type { HostPlatform } from "@/platform";
 import { logCommandOutput } from "@/process";
+import { formatFleet, formatMachineView } from "@/report/display";
 import { parseByorContract } from "@/source/contract";
 import {
   printLockfileHistory,
@@ -28,6 +29,7 @@ import {
   printLockfilePush,
   printNoLocalLockfiles,
 } from "@/sync/display";
+import { renameOutput } from "@/sync/rename";
 import { ui } from "@/ui";
 
 export interface OutputPreview {
@@ -372,6 +374,13 @@ export function outputPreviews(platform: HostPlatform): OutputPreview[] {
           : printLockfilePull(machine, kind, `${state}/${kind}.lock`, 1274),
       { empty: true },
     ),
+    sample("sync rename", () =>
+      lines(
+        renameOutput.copied(machine, "preview-box", kind),
+        renameOutput.configured(`${state}/config.toml`, "preview-box"),
+        renameOutput.renamed(machine, "preview-box"),
+      ),
+    ),
     sample(
       "fonts configure-endpoint",
       () =>
@@ -526,6 +535,9 @@ function platformPreviews(platform: HostPlatform): OutputPreview[] {
       ),
     );
   }
+  if (platform !== "windows") {
+    previews.push(...statusPreviews(platform, machine));
+  }
   if (platform === "windows") {
     for (const backend of ["winget", "scoop"]) {
       for (const action of ["install", "uninstall"]) {
@@ -544,6 +556,102 @@ function platformPreviews(platform: HostPlatform): OutputPreview[] {
     }
   }
   return previews;
+}
+
+/** `report` and `fleet`: this machine and another, an hour after both reported. */
+function statusPreviews(platform: HostPlatform, machine: string): OutputPreview[] {
+  const reported = Date.parse(TIME);
+  const now = reported + 3_600_000;
+  const machineData = (name: string) => ({
+    platform,
+    arch: architectures[platform],
+    profile: "workstation",
+    machine_id_configured: true,
+    source_mode: "local",
+    checkout: "clean",
+    branch: "main...origin/main",
+    tailscale_name: name,
+    binary: "/usr/local/bin/outfitting-manager",
+  });
+  const serverData = {
+    ...machineData("preview-server"),
+    platform: "nixos",
+    nixos_system: "managed",
+    last_switch_at: reported - 86_400_000,
+  };
+  const backups = (outcome: string) => ({
+    profiles: [
+      {
+        profile: "workstation",
+        jobs: [
+          {
+            job: "documents",
+            outcome,
+            started_at: reported,
+            ...(outcome === "failed"
+              ? { error: "rustic exited with status 1" }
+              : { accepted_at: reported }),
+          },
+        ],
+      },
+    ],
+  });
+  const section = (data: Schema.Json) => ({
+    measured_at: reported,
+    received_at: reported,
+    schema: 1,
+    cli_version: "0.21.0",
+    data,
+  });
+  return [
+    sample("report", () =>
+      lines(
+        ...formatMachineView(
+          {
+            machine,
+            sections: {
+              machine: section(machineData("preview")),
+              backups: section(backups("accepted-changed")),
+            },
+            cliVersion: "0.21.0",
+          },
+          reported,
+        ),
+      ),
+    ),
+    sample(
+      "fleet",
+      (empty) =>
+        lines(
+          formatFleet(
+            {
+              machines: empty
+                ? []
+                : [
+                    {
+                      machine: "preview-server",
+                      sections: {
+                        machine: section(serverData),
+                        backups: section(backups("failed")),
+                      },
+                      comparison_errors: {},
+                    },
+                    {
+                      machine,
+                      sections: {
+                        machine: section(machineData("preview")),
+                        backups: section(backups("accepted-changed")),
+                      },
+                      comparison_errors: {},
+                    },
+                  ],
+            },
+            now,
+          ),
+        ),
+      { empty: true },
+    ),
+  ];
 }
 
 function backupPreviews(platform: HostPlatform): OutputPreview[] {

@@ -12,7 +12,9 @@ import {
   hostSystemTriple,
   loadConfig,
   stateRoot,
+  suggestMachineIds,
 } from "@/config";
+import { hostMachineId, tailscaleMachineName } from "@/config/machine-id";
 
 const temps: string[] = [];
 
@@ -47,6 +49,46 @@ describe("machine id", () => {
 
   test("auto machine id is user:triple", () => {
     expect(autoMachineId("darwin", "arm64", "jfalava")).toBe("jfalava:aarch64-darwin");
+  });
+
+  test("suggests the Tailscale machine name, not the -rex peer or the tailnet suffix", () => {
+    const status = JSON.stringify({
+      Self: { DNSName: "JFA-Mac-Mini.tail1234.ts.net." },
+      Peer: { a: { DNSName: "jfa-mac-mini-rex.tail1234.ts.net." } },
+    });
+    expect(tailscaleMachineName(status)).toBe("jfa-mac-mini");
+    expect(tailscaleMachineName(JSON.stringify({ Self: { DNSName: "" } }))).toBeUndefined();
+    expect(tailscaleMachineName("not json")).toBeUndefined();
+  });
+
+  test("the host alternative is username-hostname-arch with unsafe characters replaced", () => {
+    expect(hostMachineId("Mac mini (2)\n", "jfalava", "arm64")).toBe("jfalava-mac-mini-2-aarch64");
+    expect(hostMachineId("  ", "jfalava", "arm64")).toBeUndefined();
+  });
+
+  test("suggestions put Tailscale first and survive a missing tailscale binary", async () => {
+    vi.stubEnv("USER", "jfalava");
+    const run = vi.fn(async (command: string) => {
+      if (command === "tailscale") {
+        return {
+          code: 0,
+          stdout: JSON.stringify({ Self: { DNSName: "oci-box.ts.net." } }),
+          stderr: "",
+        };
+      }
+      return { code: 0, stdout: "Mac-mini\n", stderr: "" };
+    });
+    const arch = process.arch === "x64" ? "x86_64" : "aarch64";
+    expect(await suggestMachineIds(run, "darwin")).toEqual(["oci-box", `jfalava-mac-mini-${arch}`]);
+
+    const missing = vi.fn(async (command: string) => {
+      if (command === "tailscale") {
+        throw new Error("spawn tailscale ENOENT");
+      }
+      return { code: 0, stdout: "Mac-mini\n", stderr: "" };
+    });
+    expect(await suggestMachineIds(missing, "darwin")).toEqual([`jfalava-mac-mini-${arch}`]);
+    expect(await suggestMachineIds(missing, "win32")).toEqual([]);
   });
 });
 

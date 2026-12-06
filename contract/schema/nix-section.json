@@ -1,0 +1,24 @@
+{
+  "dialect": "draft-07",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "flake": {
+        "type": "string"
+      },
+      "lock_kind": {
+        "type": "string"
+      },
+      "newest_lock_pushed": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "flake",
+      "lock_kind",
+      "newest_lock_pushed"
+    ],
+    "additionalProperties": true
+  },
+  "definitions": {}
+}

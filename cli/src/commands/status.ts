@@ -19,6 +19,7 @@ import {
 } from "@/source/contract";
 import type { ByorContract } from "@/source/contract";
 import { describeNixosDrift, nixosDrift } from "@/update/nix/nixos-record";
+import type { NixosDrift } from "@/update/nix/nixos-record";
 
 async function sourcePathStatus(source: string): Promise<string | undefined> {
   try {
@@ -42,24 +43,29 @@ async function sourcePathStatus(source: string): Promise<string | undefined> {
   }
 }
 
-async function sourceStatus(
+/** A source checkout's state, as the `Source checkout:` and `Git:` lines show it. */
+export interface CheckoutStatus {
+  state: string;
+  branch?: string;
+}
+
+async function checkoutStatus(
   source: string | undefined,
   run: typeof runCommand,
   remote = false,
-): Promise<string[]> {
+): Promise<CheckoutStatus> {
   if (source === undefined) {
-    return ["Source checkout: not configured"];
+    return { state: "not configured" };
   }
-  const lines = [`Source: ${source}`];
   const pathStatus = await sourcePathStatus(source);
   if (remote && pathStatus === "local source (no Git metadata)") {
-    return [...lines, "Source checkout: cached snapshot (no Git metadata)"];
+    return { state: "cached snapshot (no Git metadata)" };
   }
   if (pathStatus !== undefined) {
-    return [...lines, `Source checkout: ${pathStatus}`];
+    return { state: pathStatus };
   }
   if (remote) {
-    return [...lines, "Source checkout: cached snapshot (unexpected Git metadata)"];
+    return { state: "cached snapshot (unexpected Git metadata)" };
   }
   const result = await run(
     "git",
@@ -67,14 +73,13 @@ async function sourceStatus(
     { inherit: false },
   );
   if (result.code !== 0) {
-    return [...lines, "Source checkout: Git status unavailable"];
+    return { state: "Git status unavailable" };
   }
   const [branch, ...changes] = result.stdout.trimEnd().split("\n");
-  return [
-    ...lines,
-    `Source checkout: ${changes.length > 0 ? "dirty" : "clean"}`,
-    `Git: ${branch?.replace(/^## /, "") ?? "unknown"}`,
-  ];
+  return {
+    state: changes.length > 0 ? "dirty" : "clean",
+    branch: branch?.replace(/^## /, "") ?? "unknown",
+  };
 }
 
 function selectedProfile(
@@ -145,13 +150,14 @@ export function formatStatusConfiguration(
   return lines;
 }
 
-async function cacheFreshnessLines(
+/** The `Cache validation:` value for a remote source, or undefined for a local one. */
+async function cacheFreshness(
   config: ManagerConfig,
   platform: HostPlatform,
   override: string | undefined,
-): Promise<string[]> {
+): Promise<string | undefined> {
   if (override !== undefined || config.source?.kind !== "remote") {
-    return [];
+    return undefined;
   }
   try {
     await syncByorSparseSource({
@@ -160,27 +166,60 @@ async function cacheFreshnessLines(
       profile: configuredProfile(config, platform),
       offline: true,
     });
-    return ["Cache validation: current"];
+    return "current";
   } catch (error) {
     const reason = errorMessage(error);
-    return [`Cache validation: stale or missing (${reason})`];
+    return `stale or missing (${reason})`;
   }
 }
 
-async function nixosSystemLines(drift: typeof nixosDrift): Promise<string[]> {
+export type NixosSystemStatus =
+  | { state: "managed" | "unrecorded" }
+  | { state: "changed"; drift: NixosDrift }
+  | { state: "unknown"; reason: string };
+
+async function nixosSystem(drift: typeof nixosDrift): Promise<NixosSystemStatus> {
   try {
     const found = await drift();
     if (found === undefined) {
-      return ["NixOS system: no outfitting-manager activation recorded yet"];
+      return { state: "unrecorded" };
     }
-    return found.changed ? [describeNixosDrift(found)] : ["NixOS system: managed"];
+    return found.changed ? { state: "changed", drift: found } : { state: "managed" };
   } catch (error) {
-    return [`NixOS system: unknown (${errorMessage(error)})`];
+    return { state: "unknown", reason: errorMessage(error) };
   }
 }
 
+function nixosSystemLine(status: NixosSystemStatus): string {
+  switch (status.state) {
+    case "managed":
+      return "NixOS system: managed";
+    case "unrecorded":
+      return "NixOS system: no outfitting-manager activation recorded yet";
+    case "changed":
+      return describeNixosDrift(status.drift);
+    case "unknown":
+      return `NixOS system: unknown (${status.reason})`;
+  }
+}
+
+/** What `status` reports, before formatting. `report` builds the machine section from it. */
+export interface StatusFacts {
+  platform: HostPlatform;
+  config: ManagerConfig;
+  architecture: string;
+  profile: string;
+  inferredMachineId: string;
+  /** Remote sources only. */
+  cache: string | undefined;
+  source: string | undefined;
+  checkout: CheckoutStatus;
+  /** NixOS only. */
+  nixos: NixosSystemStatus | undefined;
+}
+
 /** Inspect paths and Git without initializing state, fetching, or reading credentials. */
-export async function readStatus(
+export async function readStatusFacts(
   platform: HostPlatform,
   options: {
     config?: ManagerConfig;
@@ -188,23 +227,44 @@ export async function readStatus(
     envRepo?: string;
     drift?: typeof nixosDrift;
   } = {},
-): Promise<string> {
+): Promise<StatusFacts> {
   const config = options.config ?? (await loadConfig());
   const override = options.envRepo ?? envValue("OUTFITTING_REPO");
-  return [
-    ...formatStatusConfiguration(platform, config, {
-      architecture: process.arch,
-      profile: readSelectedProfile(platform, config),
-      inferredMachineId: autoMachineId(),
-    }),
-    ...(await cacheFreshnessLines(config, platform, override)),
-    ...(await sourceStatus(
-      statusSource(config, override),
+  const source = statusSource(config, override);
+  return {
+    platform,
+    config,
+    architecture: process.arch,
+    profile: readSelectedProfile(platform, config),
+    inferredMachineId: autoMachineId(),
+    cache: await cacheFreshness(config, platform, override),
+    source,
+    checkout: await checkoutStatus(
+      source,
       options.run ?? runCommand,
       override === undefined && config.source?.kind === "remote",
-    )),
-    ...(platform === "nixos" ? await nixosSystemLines(options.drift ?? nixosDrift) : []),
+    ),
+    nixos: platform === "nixos" ? await nixosSystem(options.drift ?? nixosDrift) : undefined,
+  };
+}
+
+export function formatStatus(facts: StatusFacts): string {
+  const { checkout } = facts;
+  return [
+    ...formatStatusConfiguration(facts.platform, facts.config, facts),
+    ...(facts.cache === undefined ? [] : [`Cache validation: ${facts.cache}`]),
+    ...(facts.source === undefined ? [] : [`Source: ${facts.source}`]),
+    `Source checkout: ${checkout.state}`,
+    ...(checkout.branch === undefined ? [] : [`Git: ${checkout.branch}`]),
+    ...(facts.nixos === undefined ? [] : [nixosSystemLine(facts.nixos)]),
   ].join("\n");
+}
+
+export async function readStatus(
+  platform: HostPlatform,
+  options: Parameters<typeof readStatusFacts>[1] = {},
+): Promise<string> {
+  return formatStatus(await readStatusFacts(platform, options));
 }
 
 export const makeStatusCommand = (platform: HostPlatform) =>

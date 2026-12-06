@@ -1,0 +1,374 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { Effect, Exit, Fiber } from "effect";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+import { loadConfig } from "@/config";
+import { CliFailure } from "@/errors";
+import { runCommand, which } from "@/process";
+import { measureConfig, recordAppliedConfig } from "@/report/config";
+import { formatAge, formatMachineView } from "@/report/display";
+import { compareFonts } from "@/report/fleet";
+import { compareNixLocks } from "@/report/nix";
+import { parseBrewOutdated, parseBunOutdated } from "@/report/packages";
+import { mergeSections, pushStatus } from "@/report/push";
+import { reportAfterRun } from "@/report/report";
+
+let root: string;
+let saved: string;
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "outfitting-report-"));
+  saved = join(root, "outfitting", "status.json");
+  vi.stubEnv("XDG_STATE_HOME", root);
+  vi.stubEnv("OUTFITTING_STATE_ROOT", join(root, "config"));
+  vi.stubEnv("OUTFITTING_CONFIG", "");
+  vi.stubEnv("OUTFITTING_MACHINE_ID", "test-box");
+  // No keychain in tests: nothing is stored there.
+  vi.stubGlobal("Bun", { secrets: { get: async () => null } });
+});
+
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  await rm(root, { recursive: true, force: true });
+});
+
+const configureSync = () => {
+  vi.stubEnv("OUTFITTING_SYNC_URL", "https://worker.example");
+  vi.stubEnv("OUTFITTING_SYNC_TOKEN", "token");
+};
+
+/** A Worker that answers status pushes with `status`, recording each pushed body. */
+function worker(status = 200) {
+  const bodies: Array<{ sections: Record<string, { measured_at: number }> }> = [];
+  const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
+    expect(String(input)).toBe("https://worker.example/status/test-box");
+    const body = init?.body;
+    bodies.push(
+      JSON.parse(new TextDecoder().decode(body instanceof Uint8Array ? body : undefined)),
+    );
+    return status === 200
+      ? new Response(JSON.stringify({ accepted: ["machine"], ignored: [] }), {
+          headers: { "Content-Type": "application/json" },
+        })
+      : new Response(JSON.stringify({ error: "unavailable" }), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return { bodies, fetchMock };
+}
+
+const section = (measuredAt: number, data: string) => ({ measured_at: measuredAt, data });
+
+describe("pushStatus", () => {
+  test("keeps the newest measurement of each section, from either side", () => {
+    expect(
+      mergeSections(
+        { machine: section(5, "saved"), backups: section(1, "saved") },
+        { machine: section(4, "fresh"), backups: section(2, "fresh"), nix: section(1, "fresh") },
+      ),
+    ).toEqual({
+      machine: section(5, "saved"),
+      backups: section(2, "fresh"),
+      nix: section(1, "fresh"),
+    });
+  });
+
+  test("without a configured Worker it saves the sections and sends nothing", async () => {
+    const { fetchMock } = worker();
+    const result = await Effect.runPromise(pushStatus({ machine: section(1, "a") }));
+    expect(result.status).toBe("unconfigured");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(JSON.parse(await readFile(saved, "utf8")).sections).toEqual({
+      machine: section(1, "a"),
+    });
+  });
+
+  test("a section a failed push left behind goes out with the next push", async () => {
+    configureSync();
+    worker(503);
+    await expect(Effect.runPromise(pushStatus({ backups: section(1, "b") }))).rejects.toThrow(
+      "unavailable",
+    );
+
+    const { bodies } = worker();
+    await Effect.runPromise(pushStatus({ machine: section(2, "m") }));
+    expect(Object.keys(bodies[0]?.sections ?? {}).toSorted()).toEqual(["backups", "machine"]);
+  });
+
+  test("a saved file from an incompatible CLI is replaced, not fatal", async () => {
+    configureSync();
+    const { bodies } = worker();
+    await Effect.runPromise(pushStatus({ machine: section(1, "m") }, { savedPath: saved }));
+    await writeFile(saved, "{ not json");
+    await Effect.runPromise(pushStatus({ machine: section(2, "m") }, { savedPath: saved }));
+    expect(bodies[1]?.sections).toEqual({ machine: section(2, "m") });
+  });
+});
+
+describe("reportAfterRun", () => {
+  test("a failed report only warns, and the command's own result stands", async () => {
+    configureSync();
+    worker(503);
+    const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await Effect.runPromise(Effect.succeed("done").pipe(reportAfterRun()))).toBe("done");
+      expect(warn.mock.calls.flat().join("\n")).toContain("Could not report this machine's status");
+
+      const failed = await Effect.runPromiseExit(
+        Effect.fail(new CliFailure({ message: "switch failed" })).pipe(reportAfterRun()),
+      );
+      expect(Exit.isFailure(failed) && String(failed.cause)).toContain("switch failed");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("a command that fails still reports, and an interrupted one does not", async () => {
+    configureSync();
+    const { fetchMock } = worker();
+    await Effect.runPromiseExit(
+      Effect.fail(new CliFailure({ message: "update failed" })).pipe(reportAfterRun()),
+    );
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    const fiber = Effect.runFork(Effect.never.pipe(reportAfterRun()));
+    await Effect.runPromise(Fiber.interrupt(fiber));
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  test("says nothing on a machine without sync configured", async () => {
+    const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await Effect.runPromise(Effect.void.pipe(reportAfterRun()));
+      expect(warn).not.toHaveBeenCalled();
+      expect(log).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      log.mockRestore();
+    }
+  });
+});
+
+describe("formatMachineView", () => {
+  test("names sections this CLI cannot read instead of hiding them", () => {
+    const text = formatMachineView(
+      {
+        machine: "oci-box",
+        sections: {
+          machine: section(0, "not a machine section"),
+          nix: { measured_at: 0, data: { behind: 3 } },
+        },
+      },
+      0,
+    ).join("\n");
+    expect(text).toContain("oci-box");
+    expect(text).toContain("Newer than this CLI: machine, nix");
+  });
+
+  test.each([
+    [59_999, "just now"],
+    [60_000, "1m ago"],
+    [3_599_999, "59m ago"],
+    [3_600_000, "1h ago"],
+    [48 * 3_600_000 - 1, "47h ago"],
+    [48 * 3_600_000, "2d ago"],
+  ])("formatAge(%i) is %s", (milliseconds, expected) => {
+    expect(formatAge(milliseconds)).toBe(expected);
+  });
+});
+
+describe("stage 4 parsers and comparisons", () => {
+  // Captured from `bun outdated -g` 1.4.5 on oci-box.
+  const bunTable = [
+    "bun outdated v1.4.5 (a7733435c)",
+    "|---------------------------------------------------------|",
+    "| Package       | Current       | Update     | Latest     |",
+    "|---------------|---------------|------------|------------|",
+    "| agent-browser | 0.41.2        | 0.41.2     | 0.45.0     |",
+    "|---------------|---------------|------------|------------|",
+    "| cf            | 1.0.0-beta.28 | 1.0.0-rc.7 | 1.0.0-rc.7 |",
+    "|---------------------------------------------------------|",
+  ].join("\n");
+
+  test("reads the Latest column of bun outdated, not Update", () => {
+    expect(parseBunOutdated(bunTable)).toEqual([
+      { name: "agent-browser", installed: "0.41.2", latest: "0.45.0" },
+      { name: "cf", installed: "1.0.0-beta.28", latest: "1.0.0-rc.7" },
+    ]);
+  });
+
+  test("finds columns by header, so a new column does not shift them", () => {
+    const table = [
+      "| Package | Workspace | Current | Update | Latest |",
+      "|---------|-----------|---------|--------|--------|",
+      "| tsx     | root      | 4.0.0   | 4.0.1  | 5.0.0  |",
+    ].join("\n");
+    expect(parseBunOutdated(table)).toEqual([{ name: "tsx", installed: "4.0.0", latest: "5.0.0" }]);
+  });
+
+  test("nothing outdated prints no table", () => {
+    expect(parseBunOutdated("bun outdated v1.4.5 (a7733435c)\n")).toEqual([]);
+  });
+
+  test("reads brew outdated --json=v2 formulae and casks", () => {
+    const output = JSON.stringify({
+      formulae: [
+        {
+          name: "gh",
+          installed_versions: ["2.60.0", "2.61.0"],
+          current_version: "2.63.0",
+          pinned: true,
+          pinned_version: "2.61.0",
+        },
+      ],
+      casks: [
+        { name: "ghostty", installed_versions: ["1.1"], current_version: "1.2", pinned: false },
+      ],
+    });
+    expect(parseBrewOutdated(output)).toEqual({
+      formulae: [{ name: "gh", installed: "2.60.0, 2.61.0", latest: "2.63.0", pinned: true }],
+      casks: [{ name: "ghostty", installed: "1.1", latest: "1.2", pinned: false }],
+    });
+  });
+
+  const lock = (pins: Record<string, string>, follows: Record<string, string[]> = {}) =>
+    JSON.stringify({
+      root: "root",
+      version: 7,
+      nodes: {
+        root: {
+          inputs: {
+            ...Object.fromEntries(Object.keys(pins).map((name) => [name, name])),
+            ...follows,
+          },
+        },
+        ...Object.fromEntries(
+          Object.entries(pins).map(([name, rev], index) => [
+            name,
+            { locked: { rev, lastModified: 1_000_000 + index * 86_400 } },
+          ]),
+        ),
+      },
+    });
+
+  test("compares root inputs only, and reports inputs the machine's flake lacks or adds", () => {
+    const newest = lock({ nixpkgs: "new", home: "same", darwin: "d" }, { follows: ["nixpkgs"] });
+    const machine = lock({ nixpkgs: "old", home: "same", tangled: "t" }, { follows: ["nixpkgs"] });
+    const comparison = compareNixLocks(machine, newest);
+    expect(comparison.inputs).toBe(3);
+    expect(comparison.behind.map((input) => [input.input, input.locked, input.newest])).toEqual([
+      ["nixpkgs", "old", "new"],
+    ]);
+    expect(comparison.missing).toEqual(["darwin"]);
+    expect(comparison.extra).toEqual(["tangled"]);
+  });
+
+  test("installed fonts are matched to inventory paths without their fonts/ prefix", () => {
+    const inventory = {
+      format: "outfitting-private-fonts-inventory-v1",
+      archive: { key: "releases/fonts.tar.gz", sha256: "a".repeat(64), size: 1 },
+      faces: ["bold", "regular"].map((style) => ({
+        family: "Inter",
+        style,
+        postscriptName: `Inter-${style}`,
+        path: `fonts/inter/inter-${style}.otf`,
+      })),
+    } as const;
+    expect(
+      compareFonts(["inter/inter-bold.otf", "fonts/inter/inter-regular.otf"], inventory),
+    ).toEqual({ faces: 2, missing: ["fonts/inter/inter-regular.otf"] });
+  });
+
+  test("fleet shows how far behind each Nix input is", () => {
+    const text = formatMachineView(
+      {
+        machine: "jfa-mac-mini",
+        sections: {
+          nix: {
+            measured_at: 0,
+            data: { flake: "macos", lock_kind: "nix", newest_lock_pushed: false },
+          },
+        },
+        nix: {
+          inputs: 5,
+          behind: [
+            {
+              input: "nixpkgs",
+              locked: "old",
+              newest: "new",
+              locked_modified: 0,
+              newest_modified: 3 * 86_400,
+            },
+          ],
+          missing: [],
+          extra: [],
+        },
+      },
+      0,
+    ).join("\n");
+    expect(text).toContain("Nix: 1 of 5 inputs behind the newest lock (nixpkgs 3d)");
+  });
+});
+
+describe("config section", () => {
+  let git: (cwd: string, ...args: string[]) => Promise<string>;
+
+  beforeEach(async () => {
+    const gitConfig = join(root, "gitconfig");
+    await writeFile(gitConfig, "");
+    for (const [name, value] of Object.entries({
+      GIT_CONFIG_GLOBAL: gitConfig,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_AUTHOR_NAME: "Test",
+      GIT_AUTHOR_EMAIL: "test@example.com",
+      GIT_COMMITTER_NAME: "Test",
+      GIT_COMMITTER_EMAIL: "test@example.com",
+    })) {
+      vi.stubEnv(name, value);
+    }
+    git = async (cwd, ...args) => {
+      const result = await runCommand("git", ["-C", cwd, ...args], { inherit: false });
+      expect(result.code, result.stderr).toBe(0);
+      return result.stdout;
+    };
+  });
+
+  test("counts upstream commits the last switch did not apply, after fetching", async () => {
+    const upstream = join(root, "upstream.git");
+    const checkout = join(root, "checkout");
+    const other = join(root, "other");
+    await git(root, "init", "--bare", "-b", "main", upstream);
+    await git(root, "clone", upstream, checkout);
+    await git(checkout, "commit", "--allow-empty", "-m", "applied");
+    await git(checkout, "push", "origin", "main");
+    vi.stubEnv("OUTFITTING_REPO", checkout);
+    const config = await loadConfig({ stateRoot: join(root, "config") });
+    const appliedPath = join(root, "applied.json");
+    await recordAppliedConfig(config, { path: appliedPath, now: 1000 });
+
+    await git(root, "clone", upstream, other);
+    await git(other, "commit", "--allow-empty", "-m", "second");
+    await git(other, "commit", "--allow-empty", "-m", "third");
+    await git(other, "push", "origin", "main");
+
+    const context = { platform: "linux", config, run: runCommand, which, publish: false } as const;
+    const stale = await measureConfig({ ...context, refresh: false }, appliedPath);
+    expect(stale).toMatchObject({ behind: 0, fetched: false, upstream: "origin/main" });
+
+    const fresh = await measureConfig({ ...context, refresh: true }, appliedPath);
+    expect(fresh).toMatchObject({
+      behind: 2,
+      fetched: true,
+      applied_at: 1000,
+      applied_dirty: false,
+    });
+    expect(fresh?.commits.map((commit) => commit.subject)).toEqual(["third", "second"]);
+  });
+});

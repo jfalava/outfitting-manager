@@ -1,0 +1,164 @@
+import {
+  ErrorBody,
+  isJsonValue,
+  SECTION_NAME_PATTERN,
+  StatusPush,
+  StatusPushResponse,
+  StatusResponse,
+} from "@outfitting/contract";
+import type { JsonValue, MachineStatus } from "@outfitting/contract";
+import { Schema } from "effect";
+import type { Context, Hono } from "hono";
+
+import { jsonEncoded } from "@/http";
+import { deleteMachine, refuseWrite } from "@/machines";
+import type { AppEnv } from "@/routes";
+
+/** A section measured further ahead than this is refused, so a fast clock cannot pin it. */
+const MAX_CLOCK_SKEW_MS = 10 * 60 * 1000;
+
+/** Stays well under D1's 2 MB row limit. */
+const MAX_SECTION_BYTES = 512 * 1024;
+
+interface SectionRow {
+  machine: string;
+  section: string;
+  measured_at: number;
+  received_at: number;
+  schema: number;
+  cli_version: string;
+  data: string;
+}
+
+/** Replace a stored section only with a newer measurement. */
+const UPSERT_SECTION_SQL = `INSERT INTO status_sections
+  (machine, section, measured_at, received_at, schema, cli_version, data)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (machine, section) DO UPDATE SET
+  measured_at = excluded.measured_at,
+  received_at = excluded.received_at,
+  schema = excluded.schema,
+  cli_version = excluded.cli_version,
+  data = excluded.data
+WHERE excluded.measured_at > status_sections.measured_at`;
+
+function pushProblem(push: StatusPush, receivedAt: number): string | undefined {
+  for (const [name, section] of Object.entries(push.sections)) {
+    if (!SECTION_NAME_PATTERN.test(name)) {
+      return `Invalid section name ${JSON.stringify(name)}.`;
+    }
+    if (section.measured_at > receivedAt + MAX_CLOCK_SKEW_MS) {
+      return `Section ${name} was measured in the future; check this machine's clock.`;
+    }
+    if (JSON.stringify(section.data).length > MAX_SECTION_BYTES) {
+      return `Section ${name} is larger than ${MAX_SECTION_BYTES} bytes.`;
+    }
+  }
+  return undefined;
+}
+
+/** The decoded push, or the reason it is refused. */
+async function readPush(c: Context<AppEnv>, receivedAt: number): Promise<StatusPush | string> {
+  let push: StatusPush;
+  try {
+    push = Schema.decodeUnknownSync(StatusPush)(await c.req.json());
+  } catch {
+    return "Invalid status snapshot.";
+  }
+  return pushProblem(push, receivedAt) ?? push;
+}
+
+/** Store each pushed section that is newer than the stored one; return which were. */
+async function storeSections(
+  env: Env,
+  machine: string,
+  push: StatusPush,
+  receivedAt: number,
+): Promise<StatusPushResponse> {
+  const sections = Object.entries(push.sections);
+  if (sections.length === 0) {
+    return { accepted: [], ignored: [] };
+  }
+  const results = await env.DB.batch(
+    sections.map(([name, section]) =>
+      env.DB.prepare(UPSERT_SECTION_SQL).bind(
+        machine,
+        name,
+        section.measured_at,
+        receivedAt,
+        push.schema,
+        push.cli_version,
+        JSON.stringify(section.data),
+      ),
+    ),
+  );
+  const names = sections.map(([name]) => name);
+  return {
+    accepted: names.filter((_, index) => results[index]?.meta.changes === 1),
+    ignored: names.filter((_, index) => results[index]?.meta.changes !== 1),
+  };
+}
+
+function storedData(data: string): JsonValue {
+  const value: unknown = JSON.parse(data);
+  if (!isJsonValue(value)) {
+    throw new Error("Stored status section is not JSON.");
+  }
+  return value;
+}
+
+function groupByMachine(rows: readonly SectionRow[]): MachineStatus[] {
+  const machines = new Map<string, MachineStatus>();
+  for (const { machine, section, data, ...stored } of rows) {
+    const entry = machines.get(machine) ?? { machine, sections: {} };
+    machines.set(machine, {
+      machine,
+      sections: { ...entry.sections, [section]: { ...stored, data: storedData(data) } },
+    });
+  }
+  return [...machines.values()];
+}
+
+export function registerStatusRoutes(app: Hono<AppEnv>): void {
+  app.put("/status/:machine", async (c) => {
+    const machine = c.req.param("machine");
+    const receivedAt = Date.now();
+    const push = await readPush(c, receivedAt);
+    if (typeof push === "string") {
+      return jsonEncoded(c, ErrorBody, { error: push }, 400);
+    }
+    // Claim the ID only for a push that will be stored.
+    const refusal = await refuseWrite(c, machine, true);
+    if (refusal) {
+      return refusal;
+    }
+    return jsonEncoded(
+      c,
+      StatusPushResponse,
+      await storeSections(c.env, machine, push, receivedAt),
+    );
+  });
+
+  app.get("/status", async (c) => {
+    const { results } = await c.env.DB.prepare(
+      `SELECT machine, section, measured_at, received_at, schema, cli_version, data
+         FROM status_sections
+        ORDER BY machine ASC, section ASC`,
+    ).all<SectionRow>();
+    return jsonEncoded(c, StatusResponse, { machines: groupByMachine(results) });
+  });
+
+  /**
+   * Forget a machine ID entirely: the last step of `sync rename`. An ID no fingerprint holds yet,
+   * such as one only an older CLI pushed, is claimed by this request first.
+   */
+  app.delete("/machines/:machine", async (c) => {
+    const machine = c.req.param("machine");
+    const refusal = await refuseWrite(c, machine, true);
+    if (refusal) {
+      return refusal;
+    }
+    await deleteMachine(c.env, machine);
+    return c.body(null, 204);
+  });
+}
