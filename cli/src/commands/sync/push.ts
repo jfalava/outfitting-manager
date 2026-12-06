@@ -32,7 +32,7 @@ export const pushCommand = Command.make(
       path: Option.getOrUndefined(path),
       ifMatch: Option.getOrUndefined(ifMatch),
       takeOver,
-    }).pipe(reportAfterRun()),
+    }).pipe(reportAfterRun(["machine", "nix"])),
 ).pipe(
   Command.withDescription(
     "Upload and promote lockfile snapshot(s) for this machine. Omit kind (or pass all) to push every known local lock path that exists.",

@@ -634,6 +634,7 @@ function statusPreviews(platform: HostPlatform, machine: string): OutputPreview[
                         machine: section(serverData),
                         backups: section(backups("failed")),
                       },
+                      comparison_errors: {},
                     },
                     {
                       machine,
@@ -641,6 +642,7 @@ function statusPreviews(platform: HostPlatform, machine: string): OutputPreview[
                         machine: section(machineData("preview")),
                         backups: section(backups("accepted-changed")),
                       },
+                      comparison_errors: {},
                     },
                   ],
             },

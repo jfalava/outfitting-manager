@@ -135,8 +135,136 @@ export const BackupsSection = Schema.Struct({
 });
 export type BackupsSection = Schema.Schema.Type<typeof BackupsSection>;
 
+/**
+ * `nix`: the machine builds from a Nix flake, so `fleet` compares the lock it stores in the Worker
+ * under `lock_kind` with the newest lock under the `outfitting` machine.
+ */
+export const NixSection = Schema.Struct({
+  /** `nixos`, `macos` (nix-darwin) or `home-manager`. */
+  flake: Schema.String,
+  lock_kind: Schema.String,
+  /** Whether this measurement also built the newest lock and pushed it for the whole fleet. */
+  newest_lock_pushed: Schema.Boolean,
+});
+export type NixSection = Schema.Schema.Type<typeof NixSection>;
+
+/** One commit the machine has not applied yet. */
+export const ConfigCommit = Schema.Struct({
+  sha: Schema.String,
+  subject: Schema.String,
+  committed_at: EpochMillis,
+});
+export type ConfigCommit = Schema.Schema.Type<typeof ConfigCommit>;
+
+/** `config`: commits in the local source checkout's upstream that the last switch did not apply. */
+export const ConfigSection = Schema.Struct({
+  /** Upstream branch the checkout tracks, such as `origin/main`. */
+  upstream: Schema.optionalKey(Schema.String),
+  /** Revision the last successful switch or apply used, when one was recorded. */
+  applied_revision: Schema.optionalKey(Schema.String),
+  applied_at: Schema.optionalKey(EpochMillis),
+  /** Whether the checkout had uncommitted changes when it was applied. */
+  applied_dirty: Schema.optionalKey(Schema.Boolean),
+  /** Commits from the applied revision to the upstream branch, when both are known. */
+  behind: Schema.optionalKey(Schema.Int),
+  /** The newest of those commits, at most 20. */
+  commits: Schema.Array(ConfigCommit),
+  /** Whether this measurement fetched the upstream branch first. */
+  fetched: Schema.Boolean,
+  /**
+   * What went wrong, such as a failed fetch (the count then uses the last fetched upstream) or an
+   * applied revision Git no longer has.
+   */
+  error: Schema.optionalKey(Schema.String),
+});
+export type ConfigSection = Schema.Schema.Type<typeof ConfigSection>;
+
+/** One outdated package: what is installed and what is available. */
+export const OutdatedPackage = Schema.Struct({
+  name: Schema.String,
+  installed: Schema.String,
+  latest: Schema.String,
+  /** Homebrew only: whether the package is pinned. */
+  pinned: Schema.optionalKey(Schema.Boolean),
+});
+export type OutdatedPackage = Schema.Schema.Type<typeof OutdatedPackage>;
+
+/** `brew`: what `brew outdated` reports. */
+export const BrewSection = Schema.Struct({
+  formulae: Schema.Array(OutdatedPackage),
+  casks: Schema.Array(OutdatedPackage),
+  /** Whether `brew update` refreshed Homebrew's metadata first. */
+  fetched: Schema.Boolean,
+});
+export type BrewSection = Schema.Schema.Type<typeof BrewSection>;
+
+/** `bun`: globally installed Bun packages with a newer release. */
+export const BunSection = Schema.Struct({
+  packages: Schema.Array(OutdatedPackage),
+});
+export type BunSection = Schema.Schema.Type<typeof BunSection>;
+
+/** `fonts`: private font files installed on this machine, which `fleet` compares with the inventory. */
+export const FontsSection = Schema.Struct({
+  /** Where the private fonts are installed, such as `/Library/Fonts`. */
+  directory: Schema.String,
+  /** Font files in that directory's subdirectories, relative to it, such as `inter/inter-bold.otf`. */
+  files: Schema.Array(Schema.String),
+});
+export type FontsSection = Schema.Schema.Type<typeof FontsSection>;
+
 /** Body of `GET /status`: every machine that has pushed a section, sorted by machine ID. */
 export const StatusResponse = Schema.Struct({
   machines: Schema.Array(MachineStatus),
 });
 export type StatusResponse = Schema.Schema.Type<typeof StatusResponse>;
+
+/** A root flake input whose locked revision differs from the newest lock's. */
+export const NixInputBehind = Schema.Struct({
+  input: Schema.String,
+  /** Locked revision, or the NAR hash for inputs without one. */
+  locked: Schema.String,
+  newest: Schema.String,
+  /** Seconds since the epoch, as `lastModified` in flake.lock. */
+  locked_modified: Schema.optionalKey(Schema.Int),
+  newest_modified: Schema.optionalKey(Schema.Int),
+});
+export type NixInputBehind = Schema.Schema.Type<typeof NixInputBehind>;
+
+/** A machine's stored Nix lock compared with the newest one. */
+export const NixComparison = Schema.Struct({
+  /** Root inputs in the newest lock. */
+  inputs: Schema.Int,
+  behind: Schema.Array(NixInputBehind),
+  /** Root inputs the newest lock has and the machine's lock lacks, a sign of a different flake. */
+  missing: Schema.Array(Schema.String),
+  /** Root inputs only the machine's lock has. */
+  extra: Schema.Array(Schema.String),
+});
+export type NixComparison = Schema.Schema.Type<typeof NixComparison>;
+
+/** A machine's installed private fonts compared with the published inventory. */
+export const FontsComparison = Schema.Struct({
+  /** Faces in the inventory. */
+  faces: Schema.Int,
+  /** Inventory paths not installed, such as `fonts/inter/inter-bold.otf`. */
+  missing: Schema.Array(Schema.String),
+});
+export type FontsComparison = Schema.Schema.Type<typeof FontsComparison>;
+
+/** One machine in `fleet --json`: what it pushed, plus what `fleet` compared at read time. */
+export const FleetMachine = Schema.Struct({
+  machine: Schema.String,
+  sections: Schema.Record(Schema.String, StatusSection),
+  nix: Schema.optionalKey(NixComparison),
+  fonts: Schema.optionalKey(FontsComparison),
+  /** Why a comparison could not be made, such as a missing lock, by comparison name. */
+  comparison_errors: Schema.Record(Schema.String, Schema.String),
+});
+export type FleetMachine = Schema.Schema.Type<typeof FleetMachine>;
+
+/** Output of `outfitting-manager fleet --json`, which apps read. */
+export const FleetResponse = Schema.Struct({
+  machines: Schema.Array(FleetMachine),
+});
+export type FleetResponse = Schema.Schema.Type<typeof FleetResponse>;

@@ -77,7 +77,7 @@ export const macosApplyCommand = Command.make(
           ? confirm("Remove these Homebrew packages?").pipe(Effect.orDie)
           : undefined,
       });
-    }).pipe(reportAfterRun()),
+    }).pipe(reportAfterRun(["machine", "brew"])),
 ).pipe(
   Command.withDescription(
     "Reconcile packages declared in the selected macOS Brewfile; use `nix switch` for Nix.",

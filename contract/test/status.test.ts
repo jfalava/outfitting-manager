@@ -1,7 +1,18 @@
 import { JsonSchema, Schema } from "effect";
 import { describe, expect, test } from "vitest";
 
-import { BackupsSection, decodeResponse, MachineSection, StatusResponse } from "../src/index";
+import {
+  BackupsSection,
+  BrewSection,
+  BunSection,
+  ConfigSection,
+  decodeResponse,
+  FleetResponse,
+  FontsSection,
+  MachineSection,
+  NixSection,
+  StatusResponse,
+} from "../src/index";
 
 describe("status schemas", () => {
   // Apps outside this repo read GET /status through this file. A change here must stay additive;
@@ -10,6 +21,12 @@ describe("status schemas", () => {
     ["status-response", StatusResponse],
     ["machine-section", MachineSection],
     ["backups-section", BackupsSection],
+    ["nix-section", NixSection],
+    ["config-section", ConfigSection],
+    ["brew-section", BrewSection],
+    ["bun-section", BunSection],
+    ["fonts-section", FontsSection],
+    ["fleet-response", FleetResponse],
   ] as const)("the %s JSON Schema apps read matches the committed copy", async (name, schema) => {
     const document = JsonSchema.toDocumentDraft07(Schema.toJsonSchemaDocument(schema));
     await expect(`${JSON.stringify(document, null, 2)}\n`).toMatchFileSnapshot(

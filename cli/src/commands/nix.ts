@@ -1,10 +1,12 @@
-import { Effect, Option } from "effect";
+import { Effect, Match, Option } from "effect";
 import { Command, Flag } from "effect/cli";
 
 import { CliFailure } from "@/errors";
 import { NIX_ACTIONS } from "@/platform";
 import type { HostPlatform, NixAction } from "@/platform";
+import { forgetAppliedAfterSuccess, recordAppliedAfterSuccess } from "@/report/config";
 import { reportAfterRun } from "@/report/report";
+import type { SectionName } from "@/report/report";
 import { markNixosSafe, rollbackNixos } from "@/update/nix/rollback";
 import { updateNix } from "@/update/nix/run";
 
@@ -46,6 +48,9 @@ const runNix = (action: NixAction, values: NixFlagValues) =>
     profile: Option.getOrUndefined(values.profile),
     ifConfigured: values.ifConfigured,
   });
+
+/** What a Nix run can change: the system, its lock, and which source revision it was built from. */
+const NIX_SECTIONS: ReadonlyArray<SectionName> = ["machine", "nix", "config"];
 
 const actionDescriptions = {
   build: {
@@ -102,7 +107,7 @@ const rollbackCommand = Command.make("rollback", rollbackFlags, (values) =>
           : Option.isSome(values.generation)
             ? { kind: "generation", number: values.generation.value }
             : { kind: "previous" },
-      ).pipe(reportAfterRun()),
+      ).pipe(forgetAppliedAfterSuccess, reportAfterRun(NIX_SECTIONS)),
 ).pipe(
   Command.withDescription(
     "Switch back to an already-built system: the one before the running one, --generation N, or --safe. Never builds.",
@@ -123,14 +128,18 @@ export function makeNixCommand(platform: Extract<HostPlatform, "macos" | "linux"
     (action): action is Exclude<NixAction, "update"> => action !== "update",
   ).map((action) =>
     Command.make(action, actionFlags, (values) =>
-      // build and dry-run change nothing on this machine; switch and test activate.
-      action === "switch" || action === "test"
-        ? runNix(action, values).pipe(reportAfterRun())
-        : runNix(action, values),
+      // build and dry-run change nothing on this machine; test publishes the lock, switch activates.
+      Match.value(action).pipe(
+        Match.when("switch", () =>
+          runNix(action, values).pipe(recordAppliedAfterSuccess, reportAfterRun(NIX_SECTIONS)),
+        ),
+        Match.when("test", () => runNix(action, values).pipe(reportAfterRun(NIX_SECTIONS))),
+        Match.orElse(() => runNix(action, values)),
+      ),
     ).pipe(Command.withDescription(actionDescriptions[action][platform])),
   );
   const updateCommand = Command.make("update", updateFlags, (values) =>
-    runNix("update", values).pipe(reportAfterRun()),
+    runNix("update", values).pipe(recordAppliedAfterSuccess, reportAfterRun(NIX_SECTIONS)),
   ).pipe(Command.withDescription(actionDescriptions.update[platform]));
 
   return Command.make("nix").pipe(

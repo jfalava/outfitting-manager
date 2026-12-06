@@ -54,21 +54,40 @@ async function runWindowsCli(args: string[]): Promise<{ code: number; text: stri
 
 describe("Windows CLI entrypoint", () => {
   test("registers distinct init, apply, native update, and self-update commands", async () => {
-    const root = await runWindowsCli(["--help"]);
-    const config = await runWindowsCli(["config", "--help"]);
-    const wizard = await runWindowsCli(["config", "wizard", "--help"]);
-    const configManifest = await runWindowsCli(["config", "manifest", "--help"]);
-    const configMigrate = await runWindowsCli(["config", "migrate"]);
-    const source = await runWindowsCli(["source", "--help"]);
-    const init = await runWindowsCli(["init", "--help"]);
-    const apply = await runWindowsCli(["apply", "--help"]);
-    const update = await runWindowsCli(["update", "--help"]);
-    const foreign = await runWindowsCli(["update", "brew"]);
-    const setup = await runWindowsCli(["setup", "--help"]);
-    const wingetInstall = await runWindowsCli(["winget", "install", "--help"]);
-    const wingetUninstall = await runWindowsCli(["winget", "uninstall", "--help"]);
-    const scoopInstall = await runWindowsCli(["scoop", "install", "--help"]);
-    const scoopUninstall = await runWindowsCli(["scoop", "uninstall", "--help"]);
+    // Independent processes: run them together so the test does not take 15 CLI start-ups.
+    const [
+      root,
+      config,
+      wizard,
+      configManifest,
+      configMigrate,
+      source,
+      init,
+      apply,
+      update,
+      foreign,
+      setup,
+      wingetInstall,
+      wingetUninstall,
+      scoopInstall,
+      scoopUninstall,
+    ] = await Promise.all([
+      runWindowsCli(["--help"]),
+      runWindowsCli(["config", "--help"]),
+      runWindowsCli(["config", "wizard", "--help"]),
+      runWindowsCli(["config", "manifest", "--help"]),
+      runWindowsCli(["config", "migrate"]),
+      runWindowsCli(["source", "--help"]),
+      runWindowsCli(["init", "--help"]),
+      runWindowsCli(["apply", "--help"]),
+      runWindowsCli(["update", "--help"]),
+      runWindowsCli(["update", "brew"]),
+      runWindowsCli(["setup", "--help"]),
+      runWindowsCli(["winget", "install", "--help"]),
+      runWindowsCli(["winget", "uninstall", "--help"]),
+      runWindowsCli(["scoop", "install", "--help"]),
+      runWindowsCli(["scoop", "uninstall", "--help"]),
+    ]);
 
     expect(root.code).toBe(0);
     expect(root.text).toMatch(/\bconfig\b/);

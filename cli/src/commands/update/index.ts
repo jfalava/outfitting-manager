@@ -13,5 +13,5 @@ export const makeMacosUpdateCommand = () =>
         Flag.withDescription("Skip pushing the observed Homebrew inventory."),
       ),
     },
-    ({ noPush }) => updateBrew({ noPush }).pipe(reportAfterRun()),
+    ({ noPush }) => updateBrew({ noPush }).pipe(reportAfterRun(["machine", "brew"])),
   ).pipe(Command.withDescription("Upgrade installed Homebrew packages."));

@@ -1,5 +1,20 @@
-import { BackupsSection, MachineSection } from "@outfitting/contract";
-import type { BackupProfileStatus, StatusResponse } from "@outfitting/contract";
+import {
+  BackupsSection,
+  BrewSection,
+  BunSection,
+  ConfigSection,
+  FontsSection,
+  MachineSection,
+  NixSection,
+} from "@outfitting/contract";
+import type {
+  BackupProfileStatus,
+  FleetResponse,
+  FontsComparison,
+  NixComparison,
+  NixInputBehind,
+  OutdatedPackage,
+} from "@outfitting/contract";
 import { Option, Schema } from "effect";
 
 import { ui } from "@/ui";
@@ -10,6 +25,10 @@ export interface MachineView {
   sections: Readonly<Record<string, { measured_at: number; data: Schema.Json }>>;
   /** The CLI that measured the machine section, when known. */
   cliVersion?: string;
+  /** What `fleet` compared when it read, and why a comparison failed. */
+  nix?: NixComparison | undefined;
+  fonts?: FontsComparison | undefined;
+  comparisonErrors?: Readonly<Record<string, string>>;
 }
 
 /** `just now`, `12m ago`, `5h ago`, `3d ago`. */
@@ -25,10 +44,18 @@ export function formatAge(milliseconds: number): string {
   return hours < 48 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
 }
 
-const decodeMachine = Schema.decodeUnknownOption(MachineSection);
-const decodeBackups = Schema.decodeUnknownOption(BackupsSection);
+/** At most `limit` names, then how many more. */
+function someNames(names: ReadonlyArray<string>, limit = 4): string {
+  const shown = names.slice(0, limit).join(", ");
+  return names.length > limit ? `${shown} and ${names.length - limit} more` : shown;
+}
 
-function machineLines(section: MachineSection, now: number): string[] {
+const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+/** One section's lines, given its decoded data, the machine view, and the time now. */
+type SectionLines<A> = (data: A, view: MachineView, now: number) => string[];
+
+function machineLines(section: MachineSection, _view: MachineView, now: number): string[] {
   const checkout = [`Checkout: ${section.checkout}`, section.branch].filter(Boolean).join(" · ");
   const lines = [ui.muted(`  ${checkout}`)];
   if (section.nixos_system !== undefined) {
@@ -68,8 +95,122 @@ function backupProfileLine(profile: BackupProfileStatus, now: number): string {
   return ui.warning(`Backups ${profile.profile}: ${details}${last}`);
 }
 
-function headingLine(view: MachineView, machine: MachineSection | undefined, now: number): string {
+const backupsLines: SectionLines<BackupsSection> = (section, _view, now) =>
+  section.profiles.map((profile) => backupProfileLine(profile, now));
+
+/** `nixpkgs 3d`: how much older the locked revision is than the newest one. */
+function inputLag(input: NixInputBehind): string {
+  if (input.locked_modified === undefined || input.newest_modified === undefined) {
+    return input.input;
+  }
+  const days = Math.floor((input.newest_modified - input.locked_modified) / 86_400);
+  return days > 0 ? `${input.input} ${days}d` : input.input;
+}
+
+function nixComparisonLine(comparison: NixComparison): string {
+  if (comparison.missing.length > 0) {
+    return ui.warning(
+      `Nix: different flake; its lock lacks ${someNames(comparison.missing)} from the newest lock`,
+    );
+  }
+  if (comparison.behind.length === 0) {
+    return ui.muted(`  Nix: all ${comparison.inputs} inputs match the newest lock`);
+  }
+  return ui.warning(
+    `Nix: ${comparison.behind.length} of ${comparison.inputs} inputs behind the newest lock (${someNames(comparison.behind.map(inputLag))})`,
+  );
+}
+
+const nixLines: SectionLines<NixSection> = (section, view) => {
+  const error = view.comparisonErrors?.nix;
+  if (error !== undefined) {
+    return [ui.warning(`Nix: ${error}`)];
+  }
+  if (view.nix !== undefined) {
+    return [nixComparisonLine(view.nix)];
+  }
+  const pushed = section.newest_lock_pushed ? " · pushed the newest lock" : "";
+  return [ui.muted(`  Nix: ${section.flake} flake${pushed}; \`fleet\` compares its lock`)];
+};
+
+const configLines: SectionLines<ConfigSection> = (section) => {
+  const upstream = section.upstream ?? "its upstream";
+  const dirty = section.applied_dirty === true ? " (applied with uncommitted changes)" : "";
+  const lines =
+    section.applied_revision === undefined
+      ? [ui.muted("  Config: no switch recorded yet")]
+      : section.behind === undefined
+        ? []
+        : section.behind === 0
+          ? [ui.muted(`  Config: up to date with ${upstream}${dirty}`)]
+          : [
+              ui.warning(
+                `Config: ${plural(section.behind, "commit")} behind ${upstream}${dirty}: ${someNames(
+                  section.commits.map((commit) => commit.subject),
+                  3,
+                )}`,
+              ),
+            ];
+  return section.error === undefined ? lines : [...lines, ui.warning(`Config: ${section.error}`)];
+};
+
+function outdatedLine(label: string, packages: ReadonlyArray<OutdatedPackage>): string {
+  if (packages.length === 0) {
+    return ui.muted(`  ${label}: up to date`);
+  }
+  const names = packages.map((pkg) => `${pkg.name} ${pkg.installed} → ${pkg.latest}`);
+  return ui.warning(`${label}: ${packages.length} outdated (${someNames(names, 3)})`);
+}
+
+const brewLines: SectionLines<BrewSection> = (section) => [
+  outdatedLine("Homebrew", [...section.formulae, ...section.casks]),
+];
+
+const bunLines: SectionLines<BunSection> = (section) => [
+  outdatedLine("Bun globals", section.packages),
+];
+
+const fontsLines: SectionLines<FontsSection> = (section, view) => {
+  const error = view.comparisonErrors?.fonts;
+  if (error !== undefined) {
+    return [ui.warning(`Fonts: ${error}`)];
+  }
+  const comparison = view.fonts;
+  if (comparison === undefined) {
+    return [ui.muted(`  Fonts: ${plural(section.files.length, "private font file")} installed`)];
+  }
+  if (comparison.missing.length === 0) {
+    return [ui.muted(`  Fonts: all ${comparison.faces} private faces installed`)];
+  }
+  return [
+    ui.warning(
+      `Fonts: ${comparison.missing.length} of ${comparison.faces} private faces missing (${someNames(comparison.missing)})`,
+    ),
+  ];
+};
+
+/** Decode a section's data, then format it. */
+const shown =
+  <A, I>(schema: Schema.Codec<A, I>, lines: SectionLines<A>) =>
+  (data: Schema.Json, view: MachineView, now: number) =>
+    Option.map(Schema.decodeUnknownOption(schema)(data), (decoded) => lines(decoded, view, now));
+
+/** Sections in the order they are shown; the machine section comes first, in the heading. */
+const SECTION_LINES = [
+  ["machine", shown(MachineSection, machineLines)],
+  ["backups", shown(BackupsSection, backupsLines)],
+  ["nix", shown(NixSection, nixLines)],
+  ["config", shown(ConfigSection, configLines)],
+  ["brew", shown(BrewSection, brewLines)],
+  ["bun", shown(BunSection, bunLines)],
+  ["fonts", shown(FontsSection, fontsLines)],
+] as const;
+
+function headingLine(view: MachineView, now: number): string {
   const seen = view.sections.machine?.measured_at;
+  const machine = Option.getOrUndefined(
+    Schema.decodeUnknownOption(MachineSection)(view.sections.machine?.data),
+  );
   const about = [
     machine === undefined ? undefined : `${machine.platform} ${machine.arch}`,
     view.cliVersion === undefined ? undefined : `CLI ${view.cliVersion}`,
@@ -80,22 +221,40 @@ function headingLine(view: MachineView, machine: MachineSection | undefined, now
     : `${ui.heading(view.machine)}${ui.muted(` (${about.join(" · ")})`)}`;
 }
 
+/** Sections measured within this of the machine section share its age in the heading. */
+const SAME_MEASUREMENT_MS = 60_000;
+
+/** Mark a section's first line with its age when it was measured apart from the machine section. */
+function withAge(lines: string[], measuredAt: number, view: MachineView, now: number): string[] {
+  const [first, ...rest] = lines;
+  const machineAt = view.sections.machine?.measured_at;
+  if (
+    first === undefined ||
+    (machineAt !== undefined && Math.abs(measuredAt - machineAt) < SAME_MEASUREMENT_MS)
+  ) {
+    return lines;
+  }
+  return [`${first}${ui.muted(` · ${formatAge(now - measuredAt)}`)}`, ...rest];
+}
+
 /** The lines for one machine: a heading, then one or more lines per section it knows. */
 export function formatMachineView(view: MachineView, now: number): string[] {
-  const { machine: machineSection, backups: backupsSection, ...others } = view.sections;
-  const machine = Option.getOrUndefined(decodeMachine(machineSection?.data));
-  const backups = Option.getOrUndefined(decodeBackups(backupsSection?.data));
-  const lines = [
-    headingLine(view, machine, now),
-    ...(machine === undefined ? [] : machineLines(machine, now)),
-    ...(backups?.profiles.map((profile) => backupProfileLine(profile, now)) ?? []),
-  ];
+  const known = new Set<string>(SECTION_LINES.map(([name]) => name));
+  const lines = [headingLine(view, now)];
+  const unreadable = Object.keys(view.sections).filter((name) => !known.has(name));
+  for (const [name, format] of SECTION_LINES) {
+    const section = view.sections[name];
+    if (section === undefined) {
+      continue;
+    }
+    const formatted = format(section.data, view, now);
+    if (Option.isNone(formatted)) {
+      unreadable.push(name);
+      continue;
+    }
+    lines.push(...withAge(formatted.value, section.measured_at, view, now));
+  }
   // A section this CLI cannot decode came from a newer one; show that instead of hiding it.
-  const unreadable = [
-    ...(machineSection !== undefined && machine === undefined ? ["machine"] : []),
-    ...(backupsSection !== undefined && backups === undefined ? ["backups"] : []),
-    ...Object.keys(others),
-  ];
   if (unreadable.length > 0) {
     lines.push(ui.muted(`  Newer than this CLI: ${unreadable.toSorted().join(", ")}`));
   }
@@ -103,17 +262,25 @@ export function formatMachineView(view: MachineView, now: number): string[] {
 }
 
 /** What `fleet` prints: one block per machine, or how to get the first report. */
-export function formatFleet(fleet: StatusResponse, now: number): string {
+export function formatFleet(fleet: FleetResponse, now: number): string {
   if (fleet.machines.length === 0) {
     return ui.muted(
       "No machine has reported its status yet. Run 'outfitting-manager report --push' on each machine.",
     );
   }
   return fleet.machines
-    .map(({ machine, sections }) =>
-      formatMachineView({ machine, sections, cliVersion: sections.machine?.cli_version }, now).join(
-        "\n",
-      ),
+    .map((machine) =>
+      formatMachineView(
+        {
+          machine: machine.machine,
+          sections: machine.sections,
+          cliVersion: machine.sections.machine?.cli_version,
+          nix: machine.nix,
+          fonts: machine.fonts,
+          comparisonErrors: machine.comparison_errors,
+        },
+        now,
+      ).join("\n"),
     )
     .join("\n\n");
 }

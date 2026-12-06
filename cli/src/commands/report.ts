@@ -1,4 +1,3 @@
-import { decodeResponse, isJsonValue, StatusResponse } from "@outfitting/contract";
 import { Console, DateTime, Effect } from "effect";
 import { Command, Flag } from "effect/cli";
 
@@ -6,9 +5,9 @@ import { loadConfig } from "@/config";
 import { tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
 import { formatFleet, formatMachineView } from "@/report/display";
+import { readFleet } from "@/report/fleet";
 import { pushStatus } from "@/report/push";
-import { measureSections, SECTIONS } from "@/report/report";
-import { requestEffect } from "@/sync/request";
+import { measureSections, SECTIONS, warnFailures } from "@/report/report";
 import { ui } from "@/ui";
 
 import packageJson from "../../package.json" with { type: "json" };
@@ -42,6 +41,12 @@ export const reportCommand = Command.make(
       Flag.withDefault(false),
       Flag.withDescription("Print the measured sections as JSON."),
     ),
+    noRefresh: Flag.Boolean("no-refresh").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        "Read only what is on this machine: skip brew update, git fetch and building the newest Nix lock.",
+      ),
+    ),
     takeOver: Flag.Boolean("take-over").pipe(
       Flag.withDefault(false),
       Flag.withDescription(
@@ -49,12 +54,16 @@ export const reportCommand = Command.make(
       ),
     ),
   },
-  Effect.fn("cli.report")(function* ({ push, json: asJson, takeOver }) {
+  Effect.fn("cli.report")(function* ({ push, json: asJson, noRefresh, takeOver }) {
     if (takeOver && !push) {
       return yield* new CliFailure({ message: "--take-over only applies with --push." });
     }
     const { machineId: machine } = yield* tryPromise(() => loadConfig());
-    const sections = yield* measureSections(SECTIONS);
+    const { sections, failures } = yield* measureSections(SECTIONS, {
+      refresh: !noRefresh,
+      publish: push,
+    });
+    yield* warnFailures(failures);
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     yield* Console.log(
       asJson
@@ -69,27 +78,18 @@ export const reportCommand = Command.make(
   }),
 ).pipe(
   Command.withDescription(
-    "Measure this machine's status: source checkout, NixOS system and backups. --push sends it to the sync Worker.",
+    "Measure this machine's status: source checkout, NixOS system, backups, Nix inputs, config commits not applied, outdated Homebrew and Bun packages, and private fonts. --push sends it to the sync Worker.",
   ),
 );
-
-/** `GET /status`, decoded. */
-const readFleet = Effect.gen(function* () {
-  const response = yield* requestEffect(["status"]);
-  const raw: unknown = yield* tryPromise(() => response.json());
-  const decoded = isJsonValue(raw) ? decodeResponse(StatusResponse, raw, "status") : undefined;
-  if (decoded === undefined) {
-    return yield* new CliFailure({ message: "Worker returned an invalid status response." });
-  }
-  return decoded;
-});
 
 export const fleetCommand = Command.make(
   "fleet",
   {
     json: Flag.Boolean("json").pipe(
       Flag.withDefault(false),
-      Flag.withDescription("Print every machine's status as the Worker returns it, as JSON."),
+      Flag.withDescription(
+        "Print every machine's status and what fleet compared, as JSON; apps read this.",
+      ),
     ),
   },
   Effect.fn("cli.fleet")(function* ({ json: asJson }) {
@@ -101,6 +101,6 @@ export const fleetCommand = Command.make(
   }),
 ).pipe(
   Command.withDescription(
-    "Show every machine's last reported status from the sync Worker, with how long ago each part was measured.",
+    "Show every machine's last reported status from the sync Worker, with how long ago each part was measured, comparing Nix locks and private fonts with the newest ones.",
   ),
 );
