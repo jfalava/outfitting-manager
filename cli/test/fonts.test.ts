@@ -1,4 +1,4 @@
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -11,6 +11,7 @@ import { inventoriesEqual, inventoryFromFaces, pullInventory, quotedHash } from 
 import { normalizeR2Endpoint, parseR2Location, r2StoredBucket } from "@/fonts/keychain";
 import { archivePathFor, keepNamePath, readFontNames, slugifyName } from "@/fonts/names";
 import { collectIncomingFonts, planPublish, planRemove } from "@/fonts/plan";
+import { measureFonts } from "@/report/fonts";
 
 function writeUint16(view: DataView, offset: number, value: number): void {
   view.setUint16(offset, value, false);
@@ -358,5 +359,39 @@ describe("pullInventory", () => {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe("report fonts section", () => {
+  test("names installed fonts at any depth, skipping hidden folders and counting unreadable files", async () => {
+    const shared = await mkdtemp(join(tmpdir(), "outfitting-fonts-shared-"));
+    const user = await mkdtemp(join(tmpdir(), "outfitting-fonts-user-"));
+    // An older installer put fonts flat in /Library/Fonts; the current one adds a family folder.
+    await writeFile(
+      join(shared, "acrosmyth.otf"),
+      makeOpenType("Acrosmyth", "Regular", "Acrosmyth"),
+    );
+    await mkdir(join(shared, "inter"));
+    await writeFile(
+      join(shared, "inter", "inter-bold.otf"),
+      makeOpenType("Inter", "Bold", "Inter-Bold"),
+    );
+    await mkdir(join(shared, ".quarantine"));
+    await writeFile(
+      join(shared, ".quarantine", "helvetica.otf"),
+      makeOpenType("Helvetica", "Regular", "Helvetica"),
+    );
+    await writeFile(join(user, "broken.ttf"), new Uint8Array(8));
+    await writeFile(join(user, "notes.txt"), "not a font");
+    const context = { platform: "macos", refresh: false, publish: false } as Parameters<
+      typeof measureFonts
+    >[0];
+
+    expect(await measureFonts(context, [shared, user, join(user, "missing")])).toEqual({
+      directories: [shared, user, join(user, "missing")],
+      postscript_names: ["Acrosmyth", "Inter-Bold"],
+      unreadable: 1,
+    });
+    expect(await measureFonts({ ...context, platform: "linux" }, [shared])).toBeUndefined();
   });
 });

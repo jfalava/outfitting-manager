@@ -204,12 +204,16 @@ export const BunSection = Schema.Struct({
 });
 export type BunSection = Schema.Schema.Type<typeof BunSection>;
 
-/** `fonts`: private font files installed on this machine, which `fleet` compares with the inventory. */
+/**
+ * `fonts`: the fonts installed on this machine, by PostScript name, which `fleet` compares with the
+ * private-fonts inventory. Names, not file paths, because installers have used different layouts.
+ */
 export const FontsSection = Schema.Struct({
-  /** Where the private fonts are installed, such as `/Library/Fonts`. */
-  directory: Schema.String,
-  /** Font files in that directory's subdirectories, relative to it, such as `inter/inter-bold.otf`. */
-  files: Schema.Array(Schema.String),
+  /** Directories searched, such as `/Library/Fonts`. */
+  directories: Schema.Array(Schema.String),
+  postscript_names: Schema.Array(Schema.String),
+  /** Font files whose names could not be read. */
+  unreadable: Schema.Int,
 });
 export type FontsSection = Schema.Schema.Type<typeof FontsSection>;
 
@@ -247,7 +251,7 @@ export type NixComparison = Schema.Schema.Type<typeof NixComparison>;
 export const FontsComparison = Schema.Struct({
   /** Faces in the inventory. */
   faces: Schema.Int,
-  /** Inventory paths not installed, such as `fonts/inter/inter-bold.otf`. */
+  /** PostScript names of inventory faces not installed, such as `Inter-Bold`. */
   missing: Schema.Array(Schema.String),
 });
 export type FontsComparison = Schema.Schema.Type<typeof FontsComparison>;

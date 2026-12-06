@@ -1,55 +1,91 @@
-import { readdir } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 import type { FontsSection } from "@outfitting/contract";
 
 import { isNotFound } from "@/errors";
 import { FONT_EXTENSIONS } from "@/fonts/constants";
+import { readFontNames } from "@/fonts/names";
 import type { MeasureContext } from "@/report/context";
 
-/**
- * Where the macOS post-install script installs private fonts: each archive path
- * `fonts/<family>/<file>` becomes `/Library/Fonts/<family>/<file>`.
- */
-export const MACOS_PRIVATE_FONTS_DIRECTORY = "/Library/Fonts";
+/** Where macOS looks for fonts for all users and for this user. */
+export function macosFontDirectories(home = homedir()): string[] {
+  return ["/Library/Fonts", join(home, "Library", "Fonts")];
+}
+
+/** Fonts read at once, well under macOS's default limit of 256 open files. */
+const READ_BATCH = 32;
 
 const isFontFile = (name: string) =>
   FONT_EXTENSIONS.some((extension) => name.toLowerCase().endsWith(extension));
 
-/** Font files below `directory`'s subdirectories, as `/`-separated paths relative to it. */
-async function subdirectoryFonts(directory: string, prefix = ""): Promise<string[]> {
-  const entries = await readdir(join(directory, prefix), { withFileTypes: true });
+/**
+ * Font files below `directory`, at any depth. Hidden entries are skipped: macOS keeps fonts it
+ * refused in `.quarantine`, which it does not load.
+ */
+async function fontFiles(directory: string): Promise<string[]> {
+  let entries;
+  try {
+    entries = await readdir(directory, { withFileTypes: true });
+  } catch (error) {
+    if (isNotFound(error)) {
+      return [];
+    }
+    throw error;
+  }
   const nested = await Promise.all(
-    entries.map(async (entry) => {
-      const path = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
-      if (entry.isDirectory()) {
-        return subdirectoryFonts(directory, path);
-      }
-      // Top-level files are not from the private archive, which always has a family directory.
-      return prefix !== "" && entry.isFile() && isFontFile(entry.name) ? [path] : [];
-    }),
+    entries
+      .filter((entry) => !entry.name.startsWith("."))
+      .map(async (entry) => {
+        const path = join(directory, entry.name);
+        if (entry.isDirectory()) {
+          return fontFiles(path);
+        }
+        return entry.isFile() && isFontFile(entry.name) ? [path] : [];
+      }),
   );
   return nested.flat();
 }
 
+/** A font file's PostScript name, or undefined when its name table cannot be read. */
+async function postscriptName(path: string): Promise<string | undefined> {
+  try {
+    return readFontNames(new Uint8Array(await readFile(path)), path).postscriptName;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Read names `READ_BATCH` files at a time. */
+async function postscriptNames(paths: ReadonlyArray<string>): Promise<Array<string | undefined>> {
+  const batches = Array.from({ length: Math.ceil(paths.length / READ_BATCH) }, (_, index) =>
+    paths.slice(index * READ_BATCH, (index + 1) * READ_BATCH),
+  );
+  return batches.reduce<Promise<Array<string | undefined>>>(
+    async (done, batch) => [...(await done), ...(await Promise.all(batch.map(postscriptName)))],
+    Promise.resolve([]),
+  );
+}
+
 /**
- * The `fonts` section on macOS: the private font files installed for all users. `fleet` compares
- * them with the published inventory, so a machine that has not reported since a publish still
- * shows what it lacks.
+ * The `fonts` section on macOS: the PostScript names of the fonts installed for all users and for
+ * this user. `fleet` compares them with the published inventory's, which holds whatever file
+ * names and folders an installer used.
  */
 export async function measureFonts(
   context: MeasureContext,
-  directory = MACOS_PRIVATE_FONTS_DIRECTORY,
+  directories = macosFontDirectories(),
 ): Promise<FontsSection | undefined> {
   if (context.platform !== "macos") {
     return undefined;
   }
-  try {
-    return { directory, files: (await subdirectoryFonts(directory)).toSorted() };
-  } catch (error) {
-    if (isNotFound(error)) {
-      return { directory, files: [] };
-    }
-    throw error;
-  }
+  const files = (await Promise.all(directories.map(fontFiles))).flat();
+  const names = await postscriptNames(files);
+  const readable = names.filter((name) => name !== undefined);
+  return {
+    directories,
+    postscript_names: [...new Set(readable)].toSorted(),
+    unreadable: names.length - readable.length,
+  };
 }

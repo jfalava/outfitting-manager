@@ -270,7 +270,7 @@ describe("stage 4 parsers and comparisons", () => {
     expect(comparison.extra).toEqual(["tangled"]);
   });
 
-  test("installed fonts are matched to inventory paths without their fonts/ prefix", () => {
+  test("installed fonts are matched to the inventory by PostScript name, not path", () => {
     const inventory = {
       format: "outfitting-private-fonts-inventory-v1",
       archive: { key: "releases/fonts.tar.gz", sha256: "a".repeat(64), size: 1 },
@@ -281,9 +281,10 @@ describe("stage 4 parsers and comparisons", () => {
         path: `fonts/inter/inter-${style}.otf`,
       })),
     } as const;
-    expect(
-      compareFonts(["inter/inter-bold.otf", "fonts/inter/inter-regular.otf"], inventory),
-    ).toEqual({ faces: 2, missing: ["fonts/inter/inter-regular.otf"] });
+    expect(compareFonts(["Inter-bold", "inter/inter-regular.otf"], inventory)).toEqual({
+      faces: 2,
+      missing: ["Inter-regular"],
+    });
   });
 
   test("fleet shows how far behind each Nix input is", () => {
