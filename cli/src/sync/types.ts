@@ -41,4 +41,6 @@ export interface CliRequestInit {
   headers?: Record<string, string>;
   /** Omitted for GET. Writes carry this machine's fingerprint. */
   method?: "PUT" | "DELETE";
+  /** Covers the headers and the whole body; defaults to 15 seconds. */
+  timeoutMs?: number;
 }

@@ -1,0 +1,33 @@
+---
+title: report
+description: Measure this machine's status and send it to the Outfitting API.
+sidebar:
+  order: 135
+---
+
+**Syntax:** `outfitting-manager report [--push] [--json] [--take-over]`
+
+Measure this machine's status and print it. With `--push`, also send it to the [Outfitting API](/docs/api/), where [`fleet`](/docs/cli/fleet/) reads it on any machine. Available on macOS and Linux, including NixOS.
+
+```sh
+outfitting-manager report --push
+```
+
+A report has these sections, each with the time it was measured:
+
+| Section   | What it holds                                                                                                                                                                                                              |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `machine` | What [`status`](/docs/cli/status/) shows: platform, profile, source checkout and Git branch, and on NixOS whether the running system is the managed one and when it was last switched. Also this machine's Tailscale name. |
+| `backups` | For each backup profile declared for this platform, each job's last local result. Reading it uses no credentials and does not contact the backup repository.                                                               |
+
+| Option        | Description                                                                                       |
+| ------------- | ------------------------------------------------------------------------------------------------- |
+| `--push`      | Send the report to the API. Fails when the API URL and token are not configured.                  |
+| `--json`      | Print the measured sections as JSON. With `--push`, the push result goes to stderr.               |
+| `--take-over` | With `--push`, reclaim this machine ID from the machine that holds it, such as after a reinstall. |
+
+## Automatic reports
+
+Commands that change this machine also send a report when they finish, whether they succeed or fail: `apply`, `update`, `nix switch`, `nix test`, `nix update`, `nix rollback`, `sync push`, `backups run`, and `backups run-due` when a backup actually ran. These reports never prompt and never change how the command ends. When the API is not configured they say nothing; when it cannot be reached within 5 seconds they print a warning.
+
+Every report is also saved in `~/.local/state/outfitting/status.json` (or under `$XDG_STATE_HOME`). A report that could not be sent goes out with the next one.

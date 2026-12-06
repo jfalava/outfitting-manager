@@ -34,6 +34,9 @@
     "/docs/cli/diff",
     "/docs/cli/diff/index.md",
     "/docs/cli/diff/index.mdx",
+    "/docs/cli/fleet",
+    "/docs/cli/fleet/index.md",
+    "/docs/cli/fleet/index.mdx",
     "/docs/cli/fonts",
     "/docs/cli/fonts/index.md",
     "/docs/cli/fonts/index.mdx",
@@ -54,6 +57,9 @@
     "/docs/cli/recover",
     "/docs/cli/recover/index.md",
     "/docs/cli/recover/index.mdx",
+    "/docs/cli/report",
+    "/docs/cli/report/index.md",
+    "/docs/cli/report/index.mdx",
     "/docs/cli/scoop",
     "/docs/cli/scoop/index.md",
     "/docs/cli/scoop/index.mdx",
@@ -130,12 +136,14 @@
     "/og/docs/cli/backups.png",
     "/og/docs/cli/config.png",
     "/og/docs/cli/diff.png",
+    "/og/docs/cli/fleet.png",
     "/og/docs/cli/fonts.png",
     "/og/docs/cli/homebrew.png",
     "/og/docs/cli/init.png",
     "/og/docs/cli/nix.png",
     "/og/docs/cli/provision.png",
     "/og/docs/cli/recover.png",
+    "/og/docs/cli/report.png",
     "/og/docs/cli/scoop.png",
     "/og/docs/cli/self-update.png",
     "/og/docs/cli/source.png",
@@ -165,5 +173,5 @@
     "docs": ""
   },
   "opaqueNamespaces": [],
-  "builtAt": "2026-12-02T16:54:07.776Z"
+  "builtAt": "2026-12-06T18:27:01.721Z"
 }

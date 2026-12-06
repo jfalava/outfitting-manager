@@ -9,6 +9,7 @@ import { fontsCommand } from "@/commands/fonts";
 import { makeNixCommand } from "@/commands/nix";
 import { provisionCommand } from "@/commands/provision";
 import { recoverCommand } from "@/commands/recover";
+import { fleetCommand, reportCommand } from "@/commands/report";
 import { makeSelfUpdateCommand } from "@/commands/self-update";
 import { linuxInitCommand } from "@/commands/setup/linux";
 import { sourceCommand } from "@/commands/source";
@@ -35,6 +36,8 @@ export const makeLinuxRootCommand = (currentVersion: string) =>
       makeLinuxApplyCommand(),
       recoverCommand,
       syncCommand,
+      reportCommand,
+      fleetCommand,
       makeStatusCommand("linux"),
       fontsCommand,
       provisionCommand,

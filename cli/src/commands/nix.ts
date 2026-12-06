@@ -4,6 +4,7 @@ import { Command, Flag } from "effect/cli";
 import { CliFailure } from "@/errors";
 import { NIX_ACTIONS } from "@/platform";
 import type { HostPlatform, NixAction } from "@/platform";
+import { reportAfterRun } from "@/report/report";
 import { markNixosSafe, rollbackNixos } from "@/update/nix/rollback";
 import { updateNix } from "@/update/nix/run";
 
@@ -101,7 +102,7 @@ const rollbackCommand = Command.make("rollback", rollbackFlags, (values) =>
           : Option.isSome(values.generation)
             ? { kind: "generation", number: values.generation.value }
             : { kind: "previous" },
-      ),
+      ).pipe(reportAfterRun()),
 ).pipe(
   Command.withDescription(
     "Switch back to an already-built system: the one before the running one, --generation N, or --safe. Never builds.",
@@ -121,12 +122,15 @@ export function makeNixCommand(platform: Extract<HostPlatform, "macos" | "linux"
   const actions = NIX_ACTIONS.filter(
     (action): action is Exclude<NixAction, "update"> => action !== "update",
   ).map((action) =>
-    Command.make(action, actionFlags, (values) => runNix(action, values)).pipe(
-      Command.withDescription(actionDescriptions[action][platform]),
-    ),
+    Command.make(action, actionFlags, (values) =>
+      // build and dry-run change nothing on this machine; switch and test activate.
+      action === "switch" || action === "test"
+        ? runNix(action, values).pipe(reportAfterRun())
+        : runNix(action, values),
+    ).pipe(Command.withDescription(actionDescriptions[action][platform])),
   );
   const updateCommand = Command.make("update", updateFlags, (values) =>
-    runNix("update", values),
+    runNix("update", values).pipe(reportAfterRun()),
   ).pipe(Command.withDescription(actionDescriptions.update[platform]));
 
   return Command.make("nix").pipe(

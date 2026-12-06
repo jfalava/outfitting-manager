@@ -115,6 +115,14 @@ async function tailscaleStatus(run: typeof runCommand): Promise<string | undefin
   }
 }
 
+/** This machine's Tailscale name, or undefined when Tailscale is missing or not running. */
+export async function readTailscaleName(
+  run: typeof runCommand = runCommand,
+): Promise<string | undefined> {
+  const status = await tailscaleStatus(run);
+  return status === undefined ? undefined : tailscaleMachineName(status);
+}
+
 /**
  * The OS's own name for the machine, which unlike `os.hostname()` does not follow the network:
  * macOS's LocalHostName, Linux's /etc/hostname.
@@ -145,12 +153,12 @@ export async function suggestMachineIds(
   run: typeof runCommand = runCommand,
   platform: NodeJS.Platform = process.platform,
 ): Promise<string[]> {
-  const [status, hostname] = await Promise.all([
-    tailscaleStatus(run),
+  const [tailscaleName, hostname] = await Promise.all([
+    readTailscaleName(run),
     fixedHostname(run, platform),
   ]);
   const suggestions = [
-    status === undefined ? undefined : tailscaleMachineName(status),
+    tailscaleName,
     hostname === undefined ? undefined : hostMachineId(hostname, defaultUsername()),
   ];
   return [...new Set(suggestions.filter((id) => id !== undefined))];

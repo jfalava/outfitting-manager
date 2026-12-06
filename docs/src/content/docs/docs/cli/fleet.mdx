@@ -1,0 +1,20 @@
+---
+title: fleet
+description: Show every machine's last reported status.
+sidebar:
+  order: 136
+---
+
+**Syntax:** `outfitting-manager fleet [--json]`
+
+Show the last status each machine sent with [`report`](/docs/cli/report/), and how long ago each part was measured. Machines that are offline or asleep keep showing their last report with its age. Available on macOS and Linux, including NixOS.
+
+```sh
+outfitting-manager fleet
+```
+
+| Option   | Description                                                                                       |
+| -------- | ------------------------------------------------------------------------------------------------- |
+| `--json` | Print every machine's sections as the API returns them, for scripts and apps that read the fleet. |
+
+A section that a newer CLI sent and this one cannot read is listed under "Newer than this CLI" instead of being hidden. The JSON shape is described by the JSON Schema files in the repository's `contract/schema/` directory.

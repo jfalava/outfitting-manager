@@ -1,15 +1,19 @@
 import { JsonSchema, Schema } from "effect";
 import { describe, expect, test } from "vitest";
 
-import { decodeResponse, StatusResponse } from "../src/index";
+import { BackupsSection, decodeResponse, MachineSection, StatusResponse } from "../src/index";
 
 describe("status schemas", () => {
   // Apps outside this repo read GET /status through this file. A change here must stay additive;
   // update it with `bunx vitest run -u` in contract.
-  test("the JSON Schema apps read matches the committed copy", async () => {
-    const document = JsonSchema.toDocumentDraft07(Schema.toJsonSchemaDocument(StatusResponse));
+  test.each([
+    ["status-response", StatusResponse],
+    ["machine-section", MachineSection],
+    ["backups-section", BackupsSection],
+  ] as const)("the %s JSON Schema apps read matches the committed copy", async (name, schema) => {
+    const document = JsonSchema.toDocumentDraft07(Schema.toJsonSchemaDocument(schema));
     await expect(`${JSON.stringify(document, null, 2)}\n`).toMatchFileSnapshot(
-      "../schema/status-response.json",
+      `../schema/${name}.json`,
     );
   });
 

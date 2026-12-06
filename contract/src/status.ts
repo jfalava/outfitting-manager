@@ -76,6 +76,65 @@ export const MachineStatus = Schema.Struct({
 });
 export type MachineStatus = Schema.Schema.Type<typeof MachineStatus>;
 
+/*
+ * Section payloads. Readers decode each section on its own, so one they cannot read shows as
+ * newer than the reader instead of hiding the machine. States are open strings, never closed
+ * literal sets, so a newer writer can add one without breaking an older reader.
+ */
+
+/** `machine`: what `outfitting-manager status` reports, plus how to reach the machine. */
+export const MachineSection = Schema.Struct({
+  /** `macos`, `linux`, `nixos` or `windows`. */
+  platform: Schema.String,
+  arch: Schema.String,
+  /** Selected profile, `not selected`, or `invalid (<reason>)`. */
+  profile: Schema.String,
+  /** Whether the machine ID was chosen (config or environment) rather than derived. */
+  machine_id_configured: Schema.Boolean,
+  /** `local`, `remote` or `none`. */
+  source_mode: Schema.String,
+  /** Source checkout state, such as `clean`, `dirty` or `missing`. */
+  checkout: Schema.String,
+  /** The checkout's `git status --branch` line, such as `main...origin/main [behind 2]`. */
+  branch: Schema.optionalKey(Schema.String),
+  /** NixOS only: `managed`, `changed`, `unrecorded` or `unknown`. */
+  nixos_system: Schema.optionalKey(Schema.String),
+  /** NixOS only: when outfitting-manager last activated a system, in epoch milliseconds. */
+  last_switch_at: Schema.optionalKey(EpochMillis),
+  /** This machine's Tailscale name, for reaching it over SSH. */
+  tailscale_name: Schema.optionalKey(Schema.String),
+  /** Absolute path of the running outfitting-manager binary. */
+  binary: Schema.String,
+});
+export type MachineSection = Schema.Schema.Type<typeof MachineSection>;
+
+/** One backup job's latest local receipt. */
+export const BackupJobStatus = Schema.Struct({
+  job: Schema.String,
+  /** Such as `accepted-changed`, `accepted-unchanged`, `failed`, `review-required`, `running`. */
+  outcome: Schema.String,
+  started_at: EpochMillis,
+  finished_at: Schema.optionalKey(EpochMillis),
+  accepted_at: Schema.optionalKey(EpochMillis),
+  error: Schema.optionalKey(Schema.String),
+});
+export type BackupJobStatus = Schema.Schema.Type<typeof BackupJobStatus>;
+
+export const BackupProfileStatus = Schema.Struct({
+  profile: Schema.String,
+  /** Jobs with a receipt; a job that never ran has none. */
+  jobs: Schema.Array(BackupJobStatus),
+  /** Why the profile's receipts could not be read. */
+  error: Schema.optionalKey(Schema.String),
+});
+export type BackupProfileStatus = Schema.Schema.Type<typeof BackupProfileStatus>;
+
+/** `backups`: every backup profile declared for this machine's platform. */
+export const BackupsSection = Schema.Struct({
+  profiles: Schema.Array(BackupProfileStatus),
+});
+export type BackupsSection = Schema.Schema.Type<typeof BackupsSection>;
+
 /** Body of `GET /status`: every machine that has pushed a section, sorted by machine ID. */
 export const StatusResponse = Schema.Struct({
   machines: Schema.Array(MachineStatus),

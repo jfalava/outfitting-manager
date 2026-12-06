@@ -6,6 +6,7 @@ import { makeDebugCommand } from "@/commands/debug";
 import { makeNixCommand } from "@/commands/nix";
 import { provisionCommand } from "@/commands/provision";
 import { recoverCommand } from "@/commands/recover";
+import { fleetCommand, reportCommand } from "@/commands/report";
 import { makeSelfUpdateCommand } from "@/commands/self-update";
 import { nixosInitCommand } from "@/commands/setup/nixos";
 import { sourceCommand } from "@/commands/source";
@@ -31,6 +32,8 @@ export const makeNixosRootCommand = (currentVersion: string) =>
       makeNixCommand("nixos"),
       recoverCommand,
       syncCommand,
+      reportCommand,
+      fleetCommand,
       makeStatusCommand("nixos"),
       provisionCommand,
       makeSelfUpdateCommand(currentVersion),

@@ -1,0 +1,179 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { Effect, Exit, Fiber } from "effect";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+import { CliFailure } from "@/errors";
+import { formatAge, formatMachineView } from "@/report/display";
+import { mergeSections, pushStatus } from "@/report/push";
+import { reportAfterRun } from "@/report/report";
+
+let root: string;
+let saved: string;
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "outfitting-report-"));
+  saved = join(root, "outfitting", "status.json");
+  vi.stubEnv("XDG_STATE_HOME", root);
+  vi.stubEnv("OUTFITTING_STATE_ROOT", join(root, "config"));
+  vi.stubEnv("OUTFITTING_CONFIG", "");
+  vi.stubEnv("OUTFITTING_MACHINE_ID", "test-box");
+  // No keychain in tests: nothing is stored there.
+  vi.stubGlobal("Bun", { secrets: { get: async () => null } });
+});
+
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  await rm(root, { recursive: true, force: true });
+});
+
+const configureSync = () => {
+  vi.stubEnv("OUTFITTING_SYNC_URL", "https://worker.example");
+  vi.stubEnv("OUTFITTING_SYNC_TOKEN", "token");
+};
+
+/** A Worker that answers status pushes with `status`, recording each pushed body. */
+function worker(status = 200) {
+  const bodies: Array<{ sections: Record<string, { measured_at: number }> }> = [];
+  const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
+    expect(String(input)).toBe("https://worker.example/status/test-box");
+    const body = init?.body;
+    bodies.push(
+      JSON.parse(new TextDecoder().decode(body instanceof Uint8Array ? body : undefined)),
+    );
+    return status === 200
+      ? new Response(JSON.stringify({ accepted: ["machine"], ignored: [] }), {
+          headers: { "Content-Type": "application/json" },
+        })
+      : new Response(JSON.stringify({ error: "unavailable" }), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return { bodies, fetchMock };
+}
+
+const section = (measuredAt: number, data: string) => ({ measured_at: measuredAt, data });
+
+describe("pushStatus", () => {
+  test("keeps the newest measurement of each section, from either side", () => {
+    expect(
+      mergeSections(
+        { machine: section(5, "saved"), backups: section(1, "saved") },
+        { machine: section(4, "fresh"), backups: section(2, "fresh"), nix: section(1, "fresh") },
+      ),
+    ).toEqual({
+      machine: section(5, "saved"),
+      backups: section(2, "fresh"),
+      nix: section(1, "fresh"),
+    });
+  });
+
+  test("without a configured Worker it saves the sections and sends nothing", async () => {
+    const { fetchMock } = worker();
+    const result = await Effect.runPromise(pushStatus({ machine: section(1, "a") }));
+    expect(result.status).toBe("unconfigured");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(JSON.parse(await readFile(saved, "utf8")).sections).toEqual({
+      machine: section(1, "a"),
+    });
+  });
+
+  test("a section a failed push left behind goes out with the next push", async () => {
+    configureSync();
+    worker(503);
+    await expect(Effect.runPromise(pushStatus({ backups: section(1, "b") }))).rejects.toThrow(
+      "unavailable",
+    );
+
+    const { bodies } = worker();
+    await Effect.runPromise(pushStatus({ machine: section(2, "m") }));
+    expect(Object.keys(bodies[0]?.sections ?? {}).toSorted()).toEqual(["backups", "machine"]);
+  });
+
+  test("a saved file from an incompatible CLI is replaced, not fatal", async () => {
+    configureSync();
+    const { bodies } = worker();
+    await Effect.runPromise(pushStatus({ machine: section(1, "m") }, { savedPath: saved }));
+    await writeFile(saved, "{ not json");
+    await Effect.runPromise(pushStatus({ machine: section(2, "m") }, { savedPath: saved }));
+    expect(bodies[1]?.sections).toEqual({ machine: section(2, "m") });
+  });
+});
+
+describe("reportAfterRun", () => {
+  test("a failed report only warns, and the command's own result stands", async () => {
+    configureSync();
+    worker(503);
+    const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await Effect.runPromise(Effect.succeed("done").pipe(reportAfterRun()))).toBe("done");
+      expect(warn.mock.calls.flat().join("\n")).toContain("Could not report this machine's status");
+
+      const failed = await Effect.runPromiseExit(
+        Effect.fail(new CliFailure({ message: "switch failed" })).pipe(reportAfterRun()),
+      );
+      expect(Exit.isFailure(failed) && String(failed.cause)).toContain("switch failed");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("a command that fails still reports, and an interrupted one does not", async () => {
+    configureSync();
+    const { fetchMock } = worker();
+    await Effect.runPromiseExit(
+      Effect.fail(new CliFailure({ message: "update failed" })).pipe(reportAfterRun()),
+    );
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    const fiber = Effect.runFork(Effect.never.pipe(reportAfterRun()));
+    await Effect.runPromise(Fiber.interrupt(fiber));
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  test("says nothing on a machine without sync configured", async () => {
+    const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await Effect.runPromise(Effect.void.pipe(reportAfterRun()));
+      expect(warn).not.toHaveBeenCalled();
+      expect(log).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      log.mockRestore();
+    }
+  });
+});
+
+describe("formatMachineView", () => {
+  test("names sections this CLI cannot read instead of hiding them", () => {
+    const text = formatMachineView(
+      {
+        machine: "oci-box",
+        sections: {
+          machine: section(0, "not a machine section"),
+          nix: { measured_at: 0, data: { behind: 3 } },
+        },
+      },
+      0,
+    ).join("\n");
+    expect(text).toContain("oci-box");
+    expect(text).toContain("Newer than this CLI: machine, nix");
+  });
+
+  test.each([
+    [59_999, "just now"],
+    [60_000, "1m ago"],
+    [3_599_999, "59m ago"],
+    [3_600_000, "1h ago"],
+    [48 * 3_600_000 - 1, "47h ago"],
+    [48 * 3_600_000, "2d ago"],
+  ])("formatAge(%i) is %s", (milliseconds, expected) => {
+    expect(formatAge(milliseconds)).toBe(expected);
+  });
+});
