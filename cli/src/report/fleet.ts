@@ -91,15 +91,15 @@ const compareNix = (machine: MachineStatus, newest: string | undefined) =>
     return compareOrError(lock, newest);
   });
 
-/** Installed private fonts against the inventory: archive paths `fonts/<family>/<file>`. */
+/** Installed fonts against the inventory, by PostScript name. */
 export function compareFonts(
   installed: ReadonlyArray<string>,
   inventory: PrivateFontsInventory,
 ): FontsComparison {
-  const files = new Set(installed);
+  const names = new Set(installed);
   const missing = inventory.faces
-    .map((face) => face.path)
-    .filter((path) => !files.has(path.replace(/^fonts\//, "")));
+    .map((face) => face.postscriptName)
+    .filter((name) => !names.has(name));
   return { faces: inventory.faces.length, missing: missing.toSorted() };
 }
 
@@ -113,7 +113,7 @@ function fontsResult(
   }
   return inventory === undefined
     ? { error: "no private-fonts inventory is published" }
-    : { comparison: compareFonts(section.files, inventory) };
+    : { comparison: compareFonts(section.postscript_names, inventory) };
 }
 
 const compareMachine = (

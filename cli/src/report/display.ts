@@ -177,7 +177,7 @@ const fontsLines: SectionLines<FontsSection> = (section, view) => {
   }
   const comparison = view.fonts;
   if (comparison === undefined) {
-    return [ui.muted(`  Fonts: ${plural(section.files.length, "private font file")} installed`)];
+    return [ui.muted(`  Fonts: ${plural(section.postscript_names.length, "font")} installed`)];
   }
   if (comparison.missing.length === 0) {
     return [ui.muted(`  Fonts: all ${comparison.faces} private faces installed`)];

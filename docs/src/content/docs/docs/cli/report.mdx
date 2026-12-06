@@ -23,7 +23,7 @@ A report has these sections, each with the time it was measured:
 | `config`  | Commits on the local source checkout's upstream branch that the last `nix switch` or `nix update` did not apply. Left out for a remote source.                                                                             |
 | `brew`    | Outdated Homebrew formulae and casks, from `brew outdated`. Left out without Homebrew.                                                                                                                                     |
 | `bun`     | Globally installed Bun packages with a newer release, from `bun outdated -g`. Left out without Bun.                                                                                                                        |
-| `fonts`   | macOS only: the private font files installed in `/Library/Fonts`, which `fleet` compares with the published inventory.                                                                                                     |
+| `fonts`   | macOS only: the PostScript names of the fonts in `/Library/Fonts` and `~/Library/Fonts`, which `fleet` compares with the published inventory, whatever file names an installer used.                                       |
 
 | Option         | Description                                                                                                   |
 | -------------- | ------------------------------------------------------------------------------------------------------------- |

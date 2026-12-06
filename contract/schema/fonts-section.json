@@ -3,19 +3,28 @@
   "schema": {
     "type": "object",
     "properties": {
-      "directory": {
-        "type": "string"
-      },
-      "files": {
+      "directories": {
         "type": "array",
         "items": {
           "type": "string"
         }
+      },
+      "postscript_names": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "unreadable": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
       }
     },
     "required": [
-      "directory",
-      "files"
+      "directories",
+      "postscript_names",
+      "unreadable"
     ],
     "additionalProperties": true
   },
