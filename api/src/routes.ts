@@ -5,7 +5,7 @@ import {
   PushResponse,
   StalePushBody,
 } from "@outfitting/contract";
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 
 import { jsonEncoded } from "@/http";
 import {
@@ -16,6 +16,7 @@ import {
   SHA256_PATTERN,
   storeAndPromote,
 } from "@/lockfiles";
+import { refuseWrite } from "@/machines";
 
 export interface AppEnv {
   Bindings: Env;
@@ -31,22 +32,38 @@ interface KindRow {
   kind: string;
 }
 
+/**
+ * The hash a push's If-Match header names, or the response refusing the push: a malformed header,
+ * or a machine ID another fingerprint holds.
+ */
+async function admitPush(
+  c: Context<AppEnv>,
+  machine: string,
+): Promise<{ parentHash: string | undefined } | Response> {
+  let parentHash: string | undefined;
+  try {
+    parentHash = parseIfMatch(c.req.header("If-Match"));
+  } catch (error) {
+    return jsonEncoded(
+      c,
+      ErrorBody,
+      {
+        error: error instanceof Error ? error.message : "Invalid If-Match header.",
+      },
+      400,
+    );
+  }
+  return (await refuseWrite(c, machine, false)) ?? { parentHash };
+}
+
 export function registerLockfileRoutes(app: Hono<AppEnv>): void {
   app.put("/lockfiles/:machine/:kind", async (c) => {
     const { kind, machine } = c.req.param();
-    let parentHash: string | undefined;
-    try {
-      parentHash = parseIfMatch(c.req.header("If-Match"));
-    } catch (error) {
-      return jsonEncoded(
-        c,
-        ErrorBody,
-        {
-          error: error instanceof Error ? error.message : "Invalid If-Match header.",
-        },
-        400,
-      );
+    const admitted = await admitPush(c, machine);
+    if (admitted instanceof Response) {
+      return admitted;
     }
+    const { parentHash } = admitted;
 
     const content = await c.req.arrayBuffer();
     const hash = await sha256(content);

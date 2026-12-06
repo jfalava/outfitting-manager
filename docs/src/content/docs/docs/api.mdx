@@ -12,11 +12,16 @@ The Outfitting API stores lockfile snapshots by machine ID and type (called a `k
 - **List saved kinds — `GET /api/lockfiles/{machine}`.** See which lockfile kinds are saved for a machine. Used by [`sync list`](/docs/cli/sync/) and by commands that operate on all saved kinds.
 - **View version history — `GET /api/lockfiles/{machine}/{kind}/history`.** List saved versions of one lockfile. Used by [`sync history`](/docs/cli/sync/).
 - **Remove an old version — `DELETE /api/lockfiles/{machine}/{kind}/{hash}`.** Remove a non-current version from the version history. The CLI does not currently expose this operation.
+- **Report a machine's status — `PUT /api/status/{machine}`.** Store sections of a machine's status snapshot, such as its backups or pending updates. A section is replaced only by one measured more recently, and sections the push leaves out are kept.
+- **Read the fleet's status — `GET /api/status`.** Every machine's newest status sections, each with when it was measured and received.
+- **Forget a machine — `DELETE /api/machines/{machine}`.** Remove a machine ID's lockfiles, history and status, such as the old ID after a rename.
 
 The CLI stores several kinds of machine state, including Nix, Bun/npm, Homebrew, PowerShell, Scoop, Winget, and Windows lockfiles or inventories. Font management uses the API for its inventory; the font archive itself is stored separately.
 
 ## Access
 
 The API requires a bearer token and an explicitly configured base URL; the CLI does not choose a default. For an existing deployment, set them with `outfitting-manager sync configure worker <url>` and `outfitting-manager sync configure token`. The `provision` command saves the URL and token for the deployment it creates, unless you pass `--skip-configure`.
+
+Each machine also sends a fingerprint, a random ID it creates once. The first fingerprint to write a machine ID holds it, and the API refuses status pushes, lockfile pushes and deletes for that ID from any other fingerprint, unless the request asks to take the ID over (after a reinstall, for example). Every machine shares one token, so this stops two machines from using one ID by mistake; it is not access control. Lockfile pushes without a fingerprint, from CLIs released before fingerprints, are still accepted.
 
 In a headless environment, provide `OUTFITTING_SYNC_URL` and `OUTFITTING_SYNC_TOKEN` as environment variables. Elsewhere, they can also configure the URL and token, and take precedence over saved values. See the [CLI sync guide](/docs/cli/sync/) for examples.
