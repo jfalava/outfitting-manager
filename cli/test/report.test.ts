@@ -249,7 +249,7 @@ describe("stage 4 parsers and comparisons", () => {
 
   test("winget refreshes its sources first, counts unknown versions apart, and names the module it needs", async () => {
     const calls: string[] = [];
-    const context = (scriptExit: number) => ({
+    const context = (scriptExit: number, stderr = "") => ({
       platform: "windows" as const,
       config: {} as ManagerConfig,
       refresh: true,
@@ -262,7 +262,7 @@ describe("stage 4 parsers and comparisons", () => {
               code: scriptExit,
               stdout:
                 '{"packages":[{"name":"Git.Git","installed":"2.56.1","latest":"2.56.1.2"}],"unknown_version":1}',
-              stderr: "",
+              stderr,
             }
           : { code: 0, stdout: "", stderr: "" };
       },
@@ -285,6 +285,15 @@ describe("stage 4 parsers and comparisons", () => {
     expect(upToDate).toContain("WinGet: up to date");
     expect(upToDate).not.toContain("unknown");
     await expect(measureWinget(context(3))).rejects.toThrow("Microsoft.WinGet.Client");
+    // An elevated session fails unless the module's version is WinGet's; the fix depends on which is older.
+    await expect(
+      measureWinget(context(4, "WARNING: noise\r\n1.29.280 1.29.380\r\n")),
+    ).rejects.toThrow(
+      "Microsoft.WinGet.Client 1.29.280 does not match WinGet 1.29.380, which an elevated session such as an SSH login needs; update the module with `Update-PSResource Microsoft.WinGet.Client -Version 1.29.380`",
+    );
+    await expect(measureWinget(context(4, "1.29.380 1.29.280"))).rejects.toThrow(
+      "update WinGet with `winget upgrade Microsoft.AppInstaller`",
+    );
     await expect(measureWinget({ ...context(0), platform: "macos" })).resolves.toBeUndefined();
   });
 

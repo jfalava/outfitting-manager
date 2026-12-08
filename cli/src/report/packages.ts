@@ -5,6 +5,7 @@ import { Schema } from "effect";
 import type { RunCommandResult } from "@/process";
 import type { MeasureContext } from "@/report/context";
 import { runScoopCommand, scoopScriptPath } from "@/update/scoop-command";
+import { isNewerVersion } from "@/upgrade/version";
 
 /** One entry of `brew outdated --json=v2`; formulae and casks share these keys. */
 const BrewOutdatedEntry = Schema.Struct({
@@ -148,6 +149,14 @@ function runPwsh(context: MeasureContext, script: string): Promise<RunCommandRes
 const NO_WINGET_MODULE = 3;
 
 /**
+ * How the WinGet script exits when Get-WinGetPackage fails and the module's version differs from
+ * WinGet's; stderr then holds both. An elevated session, such as an admin's SSH login, needs them
+ * to match (microsoft/winget-cli#6560: "Failed to create instance: -2147023174"). Checked only
+ * after a failure, because a session that is not elevated works with any pair.
+ */
+const WINGET_VERSION_MISMATCH = 4;
+
+/**
  * Prints the `winget` section without `fetched`: every installed package in a WinGet source whose
  * newest catalog version is newer, by ID, and how many such packages have an unknown installed
  * version. Versions are compared by WinGet itself. `IsUpdateAvailable` is not used: it left out an
@@ -156,7 +165,13 @@ const NO_WINGET_MODULE = 3;
 const WINGET_OUTDATED = `
 $ErrorActionPreference = 'Stop'
 try { Import-Module Microsoft.WinGet.Client } catch { [Console]::Error.WriteLine($_); exit ${NO_WINGET_MODULE} }
-$cataloged = @(Get-WinGetPackage | Where-Object { $_.AvailableVersions.Count -gt 0 })
+try { $installed = @(Get-WinGetPackage) } catch {
+  $module = (Get-Module Microsoft.WinGet.Client).Version.ToString()
+  $winget = (& winget --version) -replace '^v', ''
+  if ($module -ne $winget) { [Console]::Error.WriteLine("$module $winget"); exit ${WINGET_VERSION_MISMATCH} }
+  throw
+}
+$cataloged = @($installed | Where-Object { $_.AvailableVersions.Count -gt 0 })
 $known = @($cataloged | Where-Object InstalledVersion -ne 'Unknown')
 $outdated = @($known | Where-Object { $_.CompareToVersion($_.AvailableVersions[0]) -eq 'Lesser' } | ForEach-Object {
   [ordered]@{ name = $_.Id; installed = $_.InstalledVersion; latest = $_.AvailableVersions[0] }
@@ -170,6 +185,25 @@ const decodeWingetOutdated = Schema.decodeUnknownSync(
     Schema.Struct({ packages: Schema.Array(OutdatedPackage), unknown_version: Schema.Int }),
   ),
 );
+
+/** Which of the two to update, from the `<module> <winget>` line the WinGet script last printed. */
+function wingetVersionMismatch(stderr: string): Error {
+  const [module = "?", winget = "?"] = (stderr.trim().split(/\r?\n/).at(-1) ?? "").split(" ");
+  // WinGet usually updates itself first, so an unreadable pair points at the module too.
+  const wingetIsNewer = (() => {
+    try {
+      return isNewerVersion(winget, module);
+    } catch {
+      return true;
+    }
+  })();
+  const fix = wingetIsNewer
+    ? `update the module with \`Update-PSResource Microsoft.WinGet.Client -Version ${winget}\``
+    : "update WinGet with `winget upgrade Microsoft.AppInstaller`";
+  return new Error(
+    `Microsoft.WinGet.Client ${module} does not match WinGet ${winget}, which an elevated session such as an SSH login needs; ${fix}`,
+  );
+}
 
 /** The `winget` section on Windows, or nothing without WinGet. Needs Microsoft.WinGet.Client. */
 export async function measureWinget(context: MeasureContext): Promise<WingetSection | undefined> {
@@ -191,6 +225,9 @@ export async function measureWinget(context: MeasureContext): Promise<WingetSect
     throw new Error(
       "the Microsoft.WinGet.Client PowerShell module is not installed; install it with `Install-PSResource Microsoft.WinGet.Client`",
     );
+  }
+  if (result.code === WINGET_VERSION_MISMATCH) {
+    throw wingetVersionMismatch(result.stderr);
   }
   if (result.code !== 0) {
     throw new Error(`Get-WinGetPackage failed (exit ${result.code}): ${result.stderr.trim()}`);
