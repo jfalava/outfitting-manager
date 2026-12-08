@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -135,6 +135,12 @@ describe("runSetup", () => {
       fleet: { targets: { other: "user@other" } },
       source: { kind: "local", manifest: "machine/outfitting.json" },
     });
+
+    // A config that already matches is left byte for byte, whatever order its tables are in.
+    const matching = `schema = 2\n[source]\npath = ${JSON.stringify(repo)}\nmanifest = "machine/outfitting.json"\n[profiles.desk.linux.apt]\nmanifest = "other.txt"\n[linux]\nprofile = "desk"\n`;
+    await writeFile(configPath, matching);
+    await setup();
+    expect(await readFile(configPath, "utf8")).toBe(matching);
   });
 
   test("fails before setup when profile declarations are absent", async () => {

@@ -118,19 +118,23 @@ function withManifestDeclarations(
   manifest: ByorContract,
   platform: BackupPlatform,
 ): ConfigDocument {
-  const { profiles: _profiles, backups: existingBackups, windows, ...local } = document;
-  const next: ConfigDocument = { ...local };
-  const { shared: _shared, ...windowsLocal } = windows ?? {};
+  // Assigning over the spread keeps each section where it was, so a config that already
+  // matches serializes identically and is not rewritten.
+  const next: ConfigDocument = { ...document, profiles: manifest.profiles };
+  const { shared: _shared, ...windowsLocal } = document.windows ?? {};
   const shared = windowsSharedArtifacts(manifest.windows);
   const nextWindows = shared === undefined ? windowsLocal : { ...windowsLocal, shared };
   if (Object.keys(nextWindows).length > 0) {
     next.windows = nextWindows;
+  } else {
+    delete next.windows;
   }
-  const backups = importedBackups(manifest, existingBackups, platform);
+  const backups = importedBackups(manifest, document.backups, platform);
   if (backups !== undefined) {
     next.backups = backups;
+  } else {
+    delete next.backups;
   }
-  next.profiles = manifest.profiles;
   return next;
 }
 
