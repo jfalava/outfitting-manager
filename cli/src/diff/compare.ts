@@ -1,8 +1,7 @@
-import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
-import { Console, Effect, Match, Option, Schema } from "effect";
+import { Console, Effect, Match } from "effect";
 
 import {
   parseWindowsPackageList,
@@ -33,6 +32,7 @@ import { normalizeBucketUrl, parseScoopManifest, scoopExport } from "@/update/sc
 import type { ScoopManifest } from "@/update/scoop";
 import type { ScoopExportState } from "@/update/scoop-export";
 import { scoopPackageName } from "@/update/windows-lock";
+import { installedWingetPackages } from "@/update/winget";
 
 const MACOS_MANAGERS = ["brew", "nix"] as const satisfies ReadonlyArray<DiffManager>;
 const WINDOWS_MANAGERS = ["winget", "scoop"] as const satisfies ReadonlyArray<DiffManager>;
@@ -219,68 +219,6 @@ function compareScoop(
   );
 }
 
-const WingetPackageSchema = Schema.Struct({
-  PackageIdentifier: Schema.String,
-});
-
-const WingetExportSchema = Schema.Struct({
-  Sources: Schema.ArrayEnsure(
-    Schema.Struct({
-      SourceDetails: Schema.optionalKey(Schema.Struct({ Name: Schema.String })),
-      Packages: Schema.ArrayEnsure(WingetPackageSchema),
-    }),
-  ),
-});
-
-const decodeWingetExport = Schema.decodeUnknownOption(WingetExportSchema);
-
-export function parseWingetExport(content: string): string[] {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(content);
-  } catch (error) {
-    throw new Error(`Unable to parse WinGet export: ${errorMessage(error)}`, { cause: error });
-  }
-
-  const decoded = decodeWingetExport(parsed);
-  if (Option.isNone(decoded)) {
-    throw new Error("WinGet export must contain valid package sources.");
-  }
-  return [
-    ...new Set(
-      decoded.value.Sources.flatMap((source) =>
-        source.Packages.map((pkg) =>
-          wingetDiffName(pkg.PackageIdentifier, source.SourceDetails?.Name),
-        ),
-      ),
-    ),
-  ].toSorted((left, right) => left.localeCompare(right, "en"));
-}
-
-async function captureWingetPackages(
-  executable: string,
-  run: typeof runCommand,
-): Promise<string[]> {
-  const directory = await mkdtemp(join(tmpdir(), "outfitting-diff-winget-"));
-  const path = join(directory, "winget.json");
-  try {
-    const result = await run(
-      executable,
-      ["export", "--output", path, "--accept-source-agreements"],
-      { inherit: false },
-    );
-    if (result.code !== 0) {
-      throw new Error(
-        `winget export failed (exit ${result.code}): ${result.stderr || result.stdout}`.trim(),
-      );
-    }
-    const content = await readFile(path, "utf8");
-    return parseWingetExport(content);
-  } finally {
-    await rm(directory, { force: true, recursive: true });
-  }
-}
-
 async function captureBrew(
   executable: string,
   run: typeof runCommand,
@@ -366,11 +304,11 @@ async function compareWindowsSection(
         ),
       );
     }
-    const actual = await captureWingetPackages(executable, context.run);
+    const actual = await installedWingetPackages(context.run, executable);
     return compareSets(
       "winget",
       desired.map((name) => ({ name })),
-      actual.map((name) => ({ name })),
+      actual.map((entry) => ({ name: wingetDiffName(entry.name, entry.source) })),
       context.reportItem,
     );
   }

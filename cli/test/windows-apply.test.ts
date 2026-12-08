@@ -11,6 +11,8 @@ import { loadConfig } from "@/config";
 import type { RunCommandResult } from "@/process";
 import { readWindowsLock, writeWindowsLock } from "@/update/windows-lock";
 
+import { wingetExport } from "./winget-export";
+
 const roots: string[] = [];
 
 afterEach(async () => {
@@ -25,11 +27,6 @@ async function tempRoot(prefix: string): Promise<string> {
 }
 
 const ok = (stdout = ""): RunCommandResult => ({ code: 0, stdout, stderr: "" });
-const missing = (): RunCommandResult => ({
-  code: -1978335212,
-  stdout: "",
-  stderr: "not installed",
-});
 
 describe("Windows BYOR apply", () => {
   test("Windows setup accepts composed profiles alongside unrelated Linux declarations", async () => {
@@ -94,7 +91,7 @@ describe("Windows BYOR apply", () => {
         },
         run: async (_command, args) => {
           commands.push([...args]);
-          if (args[0] === "list") return installed.has(args[2] ?? "") ? ok() : missing();
+          if (args[0] === "export") return wingetExport(args, installed);
           if (args[0] === "install") {
             installed.add(args[2] ?? "");
             return ok();
@@ -137,44 +134,15 @@ describe("Windows BYOR apply", () => {
           discovered.push(manager);
           return manager;
         },
-        run: async (_command, args) => (args[0] === "list" ? ok("installed") : ok()),
+        run: async (_command, args) =>
+          args[0] === "export" ? wingetExport(args, ["Acme.Editor"]) : ok(),
       }),
     );
 
     expect(discovered).toEqual(["winget"]);
   });
 
-  test("treats WinGet's Bun exit code 20 as absent and attempts installation", async () => {
-    const stateRoot = await tempRoot("outfitting-windows-absent-code-state-");
-    const repo = await tempRoot("outfitting-windows-absent-code-repo-");
-    await writeFile(join(repo, "apps.list"), "Acme.Editor\n");
-    await writeFile(
-      join(stateRoot, "config.toml"),
-      `schema = 2\n[source]\npath = ${JSON.stringify(repo)}\n[windows]\nprofiles = ["work"]\n[profiles.work.windows.winget]\nmanifest = "apps.list"\n`,
-    );
-    const config = await loadConfig({ stateRoot });
-    const installAttempts: string[] = [];
-
-    await Effect.runPromise(
-      applyWindows({
-        config,
-        yes: true,
-        which: async () => "winget.exe",
-        run: async (_command, args) => {
-          if (args[0] === "list") return { code: 20, stdout: "", stderr: "no match" };
-          if (args[0] === "install") installAttempts.push(args[2] ?? "");
-          return ok();
-        },
-      }),
-    );
-
-    const lock = await readWindowsLock(config);
-    expect(installAttempts).toEqual(["Acme.Editor"]);
-    expect(lock.profiles).toEqual(["work"]);
-    expect(lock.packages.winget.map((entry) => entry.name)).toEqual(["Acme.Editor"]);
-  });
-
-  test("unrelated WinGet list errors still stop apply before installing", async () => {
+  test("a failed WinGet export stops apply before installing", async () => {
     const stateRoot = await tempRoot("outfitting-windows-list-error-state-");
     const repo = await tempRoot("outfitting-windows-list-error-repo-");
     await writeFile(join(repo, "apps.list"), "Acme.Editor\n");
@@ -192,13 +160,13 @@ describe("Windows BYOR apply", () => {
           yes: true,
           which: async () => "winget.exe",
           run: async (_command, args) => {
-            if (args[0] === "list") return { code: 1, stdout: "", stderr: "unexpected failure" };
+            if (args[0] === "export") return { code: 1, stdout: "", stderr: "unexpected failure" };
             if (args[0] === "install") installAttempts.push(args[2] ?? "");
             return ok();
           },
         }),
       ),
-    ).rejects.toThrow(/exit 1/);
+    ).rejects.toThrow(/winget export failed \(exit 1\)/);
 
     expect(installAttempts).toEqual([]);
     expect((await readWindowsLock(config)).profiles).toEqual([]);
@@ -226,6 +194,7 @@ describe("Windows BYOR apply", () => {
           yes: true,
           which: async (command) => (command === "scoop" ? "scoop.cmd" : "winget.exe"),
           run: async (_command, args) => {
+            if (args[0] === "export") return wingetExport(args, []);
             if (args.includes("export"))
               return ok(
                 JSON.stringify({
@@ -234,7 +203,7 @@ describe("Windows BYOR apply", () => {
                 }),
               );
             if (args.includes("install")) installs.push([...args]);
-            return args[0] === "list" ? missing() : ok();
+            return ok();
           },
         }),
       ),
@@ -266,6 +235,7 @@ describe("Windows BYOR apply", () => {
 
     const installAttempts: string[] = [];
     const commands: string[][] = [];
+    const installed = new Set(["Stale.Tool"]);
     await expect(
       Effect.runPromise(
         applyWindows({
@@ -275,13 +245,14 @@ describe("Windows BYOR apply", () => {
           which: async () => "winget.exe",
           run: async (_command, args) => {
             commands.push([...args]);
-            if (args[0] === "list") return missing();
+            if (args[0] === "export") return wingetExport(args, installed);
             if (args[0] === "install") {
               const name = args[2] ?? "";
               installAttempts.push(name);
-              return name === "Acme.Broken"
-                ? { code: 1, stdout: "", stderr: "failed" }
-                : { code: 43, stdout: "already installed", stderr: "" };
+              if (name === "Acme.Broken") return { code: 1, stdout: "", stderr: "failed" };
+              // Installed by someone else between the plan and the install.
+              installed.add(name);
+              return { code: 43, stdout: "already installed", stderr: "" };
             }
             return ok();
           },
@@ -332,7 +303,9 @@ describe("Windows BYOR apply", () => {
         prune: true,
         which: async () => "winget.exe",
         run: async (_command, args) => {
-          if (args[0] === "list") return ok();
+          if (args[0] === "export") {
+            return wingetExport(args, ["Acme.Kept", "Manually.Reinstalled"]);
+          }
           throw new Error("Package operations must not run before confirmation.");
         },
         confirm: Effect.sync(() => {
@@ -347,6 +320,122 @@ describe("Windows BYOR apply", () => {
       /remove winget: Manually\.Reinstalled.*external uninstall and reinstall cannot be detected/i,
     );
     expect(await readWindowsLock(config)).toEqual(previous);
+  });
+
+  test("a declared ID that WinGet matches to another build counts as missing, as in diff", async () => {
+    const stateRoot = await tempRoot("outfitting-windows-variant-state-");
+    const repo = await tempRoot("outfitting-windows-variant-repo-");
+    await writeFile(join(repo, "apps.list"), "Mozilla.Firefox\n");
+    await writeFile(
+      join(stateRoot, "config.toml"),
+      `schema = 2\n[source]\npath = ${JSON.stringify(repo)}\n[windows]\nprofiles = ["work"]\n[profiles.work.windows.winget]\nmanifest = "apps.list"\n`,
+    );
+    const config = await loadConfig({ stateRoot });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+
+    await expect(
+      Effect.runPromise(
+        applyWindows({
+          config,
+          yes: true,
+          which: async () => "winget.exe",
+          run: async (_command, args) => {
+            if (args[0] === "export") return wingetExport(args, ["Mozilla.Firefox.es-MX"]);
+            // WinGet relates the es-MX build to Mozilla.Firefox, so list and install both find it.
+            if (args[0] === "list") return ok("Mozilla Firefox (x64 es-MX) Mozilla.Firefox");
+            if (args[0] === "install") return { code: 43, stdout: "already installed", stderr: "" };
+            return ok();
+          },
+        }),
+      ),
+    ).rejects.toThrow(/Mozilla\.Firefox found another installed build/);
+
+    const lock = await readWindowsLock(config);
+    expect(lock.operations.map(({ name, status, exitCode }) => [name, status, exitCode])).toEqual([
+      ["Mozilla.Firefox", "failed", 43],
+    ]);
+    expect(lock.packages.winget).toEqual([]);
+  });
+
+  test("pruning keeps ownership when WinGet still lists a package after its uninstall", async () => {
+    const stateRoot = await tempRoot("outfitting-windows-uninstall-left-state-");
+    const repo = await tempRoot("outfitting-windows-uninstall-left-repo-");
+    await writeFile(join(repo, "apps.list"), "Acme.Kept\n");
+    await writeFile(
+      join(stateRoot, "config.toml"),
+      `schema = 2\n[source]\npath = ${JSON.stringify(repo)}\n[windows]\nprofiles = ["work"]\n[profiles.work.windows.winget]\nmanifest = "apps.list"\n`,
+    );
+    const config = await loadConfig({ stateRoot });
+    const stale = {
+      name: "Stale.Tool",
+      args: ["install", "--id", "Stale.Tool"],
+      origin: "baseline" as const,
+      installedBy: "outfitting" as const,
+      owners: ["work"],
+    };
+    const previous = await readWindowsLock(config);
+    previous.packages.winget.push(stale);
+    await writeWindowsLock(previous, { root: stateRoot });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+
+    await expect(
+      Effect.runPromise(
+        applyWindows({
+          config,
+          yes: true,
+          prune: true,
+          which: async () => "winget.exe",
+          run: async (_command, args) =>
+            // The uninstaller opened its own window and returned 0 without removing anything.
+            args[0] === "export" ? wingetExport(args, ["Acme.Kept", "Stale.Tool"]) : ok(),
+        }),
+      ),
+    ).rejects.toThrow(/winget uninstall Stale\.Tool exited 0, but WinGet still lists Stale\.Tool/);
+
+    const lock = await readWindowsLock(config);
+    expect(lock.packages.winget).toEqual([stale]);
+    expect(lock.operations.map(({ action, name, status }) => [action, name, status])).toEqual([
+      ["uninstall", "Stale.Tool", "failed"],
+    ]);
+  });
+
+  test("pruning forgets an owned package WinGet no longer lists without uninstalling it", async () => {
+    const stateRoot = await tempRoot("outfitting-windows-forget-state-");
+    const repo = await tempRoot("outfitting-windows-forget-repo-");
+    await writeFile(join(repo, "apps.list"), "Acme.Kept\n");
+    await writeFile(
+      join(stateRoot, "config.toml"),
+      `schema = 2\n[source]\npath = ${JSON.stringify(repo)}\n[windows]\nprofiles = ["work"]\n[profiles.work.windows.winget]\nmanifest = "apps.list"\n`,
+    );
+    const config = await loadConfig({ stateRoot });
+    const previous = await readWindowsLock(config);
+    previous.packages.winget.push({
+      name: "Gone.Tool",
+      args: ["install", "--id", "Gone.Tool"],
+      origin: "baseline",
+      installedBy: "outfitting",
+      owners: ["work"],
+    });
+    await writeWindowsLock(previous, { root: stateRoot });
+    const output = vi.spyOn(console, "log").mockImplementation(() => {});
+    const commands: string[][] = [];
+
+    await Effect.runPromise(
+      applyWindows({
+        config,
+        yes: true,
+        prune: true,
+        which: async () => "winget.exe",
+        run: async (_command, args) => {
+          commands.push([...args]);
+          return args[0] === "export" ? wingetExport(args, ["Acme.Kept"]) : ok();
+        },
+      }),
+    );
+
+    expect(commands.map((args) => args[0])).toEqual(["export"]);
+    expect(output.mock.calls.flat().join(" ")).toContain("forget WinGet: Gone.Tool");
+    expect((await readWindowsLock(config)).packages.winget).toEqual([]);
   });
 
   test("default apply continues from failed WinGet installs through Scoop packages", async () => {
@@ -387,7 +476,7 @@ describe("Windows BYOR apply", () => {
           run: async (command, args, options) => {
             expect(options?.inherit).toBe(false);
             commands.push({ command, args: [...args] });
-            if (command === "winget.exe" && args[0] === "list") return missing();
+            if (command === "winget.exe" && args[0] === "export") return wingetExport(args, []);
             if (command === "winget.exe" && args[0] === "install") {
               return { code: 1, stdout: "", stderr: "WinGet diagnostic" };
             }
@@ -441,7 +530,7 @@ describe("Windows BYOR apply", () => {
           yes: true,
           which: async () => "winget.exe",
           run: async (_command, args) => {
-            if (args[0] === "list") return missing();
+            if (args[0] === "export") return wingetExport(args, []);
             if (args[0] === "install") {
               installAttempts.push(args[2] ?? "");
               return { code: 1, stdout: "", stderr: "failed" };
@@ -620,6 +709,7 @@ describe("Windows BYOR apply", () => {
                         ? externalCommandPath
                         : undefined,
         run: async (_command, args) => {
+          if (args[0] === "export") return wingetExport(args, ["Acme.Editor"]);
           commands.push([...args]);
           if (args.includes("export")) {
             return ok(
@@ -751,6 +841,7 @@ describe("Windows BYOR apply", () => {
           which: async (command) =>
             command === "scoop" ? "scoop.cmd" : command === "winget" ? "winget.exe" : undefined,
           run: async (_command, args) => {
+            if (args[0] === "export") return wingetExport(args, ["Acme.Editor"]);
             if (args.includes("export")) {
               return ok(
                 JSON.stringify({

@@ -17,13 +17,14 @@ import { parseScoopManifest, updateScoop } from "@/update/scoop";
 import { scoopScriptPath } from "@/update/scoop-command";
 import {
   isWingetAlreadyInstalledExitCode,
-  isWingetPackageAbsentExitCode,
   readWindowsLock,
   recordWindowsOperation,
   windowsLockPath,
   writeWindowsLock,
 } from "@/update/windows-lock";
 import { updateWinget, wingetPackageArgs } from "@/update/winget";
+
+import { wingetExport } from "./winget-export";
 
 const temps: string[] = [];
 const ok = (stdout = ""): RunCommandResult => ({ code: 0, stdout, stderr: "" });
@@ -156,8 +157,6 @@ describe("WinGet declarations and commands", () => {
   });
 
   test("recognizes exact Bun WinGet result codes without matching other low-byte aliases", () => {
-    expect(isWingetPackageAbsentExitCode(20)).toBe(true);
-    expect(isWingetPackageAbsentExitCode(0xdead0014)).toBe(false);
     expect(isWingetAlreadyInstalledExitCode(43)).toBe(true);
     expect(isWingetAlreadyInstalledExitCode(0xdead002b)).toBe(false);
   });
@@ -234,6 +233,44 @@ describe("manual Windows package installs", () => {
     expect(attempts).toEqual(["Broken.App"]);
     expect(lock.operations).toHaveLength(1);
     expect(lock.operations[0]).toMatchObject({ name: "Broken.App", status: "failed" });
+  });
+
+  test("an uninstall that exits 0 fails while WinGet still lists the package", async () => {
+    const root = await tempRoot("outfitting-windows-manual-uninstall-left-");
+    const config: ManagerConfig = {
+      configPath: join(root, "config.toml"),
+      stateRoot: root,
+      machineId: "test:x64-windows",
+      machineIdOverridden: true,
+    };
+    await recordWindowsOperation({
+      config,
+      manager: "winget",
+      action: "install",
+      name: "Mozilla.Firefox",
+      args: ["install", "--id", "Mozilla.Firefox"],
+      status: "success",
+    });
+
+    await expect(
+      Effect.runPromise(
+        runWindowsPackageBatch({
+          manager: "winget",
+          action: "uninstall",
+          packages: ["Mozilla.Firefox"],
+          config,
+          noPush: true,
+          which: async () => "winget.exe",
+          run: async (_command, args) =>
+            // Firefox's helper.exe opened its own window and returned 0.
+            args[0] === "export" ? wingetExport(args, ["Mozilla.Firefox"]) : ok(),
+        }),
+      ),
+    ).rejects.toThrow(/exited 0, but WinGet still lists Mozilla\.Firefox/);
+
+    const lock = await readWindowsLock(config);
+    expect(lock.operations.at(-1)).toMatchObject({ action: "uninstall", status: "failed" });
+    expect(lock.packages.winget.map((entry) => entry.name)).toEqual(["Mozilla.Firefox"]);
   });
 });
 

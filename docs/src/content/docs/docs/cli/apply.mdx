@@ -89,4 +89,6 @@ outfitting-manager apply --winget-only --profile work
 | `--yes`                | Apply the plan without asking for confirmation.                               |
 | `--strict`             | Stop at the first installation failure.                                       |
 
-Windows prune uses historical ownership in the local lockfile. It cannot detect a package that was uninstalled and then reinstalled manually under the same name. Review the removal plan before confirming; `--prune --yes` skips confirmation even for removals.
+A WinGet package counts as installed when `winget export` lists it under its exact ID, the same test [`diff`](/docs/cli/diff/) uses. Another build of the same app, such as `Mozilla.Firefox.es-MX` for a declared `Mozilla.Firefox`, does not count. WinGet refuses to install over it, so apply fails for that package and asks you to uninstall the other build first.
+
+Windows prune uses historical ownership in the local lockfile. It cannot detect a package that was uninstalled and then reinstalled manually under the same name. Review the removal plan before confirming; `--prune --yes` skips confirmation even for removals. A removal fails, and the package stays recorded, when WinGet still lists the package after its uninstaller exits, which happens when an uninstaller opens its own window or returns before it finishes. The next `--prune` forgets an owned package WinGet no longer lists, without uninstalling it.
