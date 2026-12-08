@@ -11,7 +11,9 @@ import {
   FontsSection,
   MachineSection,
   NixSection,
+  ScoopSection,
   StatusResponse,
+  WingetSection,
 } from "../src/index";
 
 describe("status schemas", () => {
@@ -25,6 +27,8 @@ describe("status schemas", () => {
     ["config-section", ConfigSection],
     ["brew-section", BrewSection],
     ["bun-section", BunSection],
+    ["winget-section", WingetSection],
+    ["scoop-section", ScoopSection],
     ["fonts-section", FontsSection],
     ["fleet-response", FleetResponse],
   ] as const)("the %s JSON Schema apps read matches the committed copy", async (name, schema) => {

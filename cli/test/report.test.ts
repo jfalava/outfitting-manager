@@ -3,16 +3,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Effect, Exit, Fiber } from "effect";
+import type { Schema } from "effect";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { loadConfig } from "@/config";
+import type { ManagerConfig } from "@/config";
 import { CliFailure } from "@/errors";
 import { runCommand, which } from "@/process";
 import { measureConfig, recordAppliedConfig } from "@/report/config";
 import { formatAge, formatMachineView } from "@/report/display";
 import { compareFonts } from "@/report/fleet";
 import { compareNixLocks } from "@/report/nix";
-import { parseBrewOutdated, parseBunOutdated } from "@/report/packages";
+import {
+  measureWinget,
+  parseBrewOutdated,
+  parseBunOutdated,
+  parseScoopStatus,
+} from "@/report/packages";
 import { mergeSections, pushStatus } from "@/report/push";
 import { planRefresh, refuseRefresh } from "@/report/refresh";
 import { reportAfterRun } from "@/report/report";
@@ -216,6 +223,69 @@ describe("stage 4 parsers and comparisons", () => {
 
   test("nothing outdated prints no table", () => {
     expect(parseBunOutdated("bun outdated v1.4.5 (a7733435c)\n")).toEqual([]);
+  });
+
+  test("reads outdated and held apps from scoop status, and leaves out apps that are only deprecated", () => {
+    // Captured from Scoop 0.6.0 `status --local` with one outdated and one held app; the
+    // deprecated app is added in the shape libexec/scoop-status.ps1 gives it.
+    const output = JSON.stringify([
+      ...JSON.parse(
+        '[{"Name":"fakeapp","Installed Version":"1.0.0","Latest Version":"2.0.0","Missing Dependencies":"","Info":""},{"Name":"heldapp","Installed Version":"1.0.0","Latest Version":"2.0.0","Missing Dependencies":"","Info":"Held package"}]',
+      ),
+      {
+        Name: "oldapp",
+        "Installed Version": "3.1",
+        "Latest Version": "",
+        "Missing Dependencies": "",
+        Info: "Deprecated",
+      },
+    ]);
+    expect(parseScoopStatus(output)).toEqual([
+      { name: "fakeapp", installed: "1.0.0", latest: "2.0.0", pinned: false },
+      { name: "heldapp", installed: "1.0.0", latest: "2.0.0", pinned: true },
+    ]);
+    expect(parseScoopStatus("[]")).toEqual([]);
+  });
+
+  test("winget refreshes its sources first, counts unknown versions apart, and names the module it needs", async () => {
+    const calls: string[] = [];
+    const context = (scriptExit: number) => ({
+      platform: "windows" as const,
+      config: {} as ManagerConfig,
+      refresh: true,
+      publish: false,
+      which: async (name: string) => name,
+      run: async (command: string, args: ReadonlyArray<string>) => {
+        calls.push(command === "pwsh.exe" ? "pwsh" : `${command} ${args.join(" ")}`);
+        return command === "pwsh.exe"
+          ? {
+              code: scriptExit,
+              stdout:
+                '{"packages":[{"name":"Git.Git","installed":"2.56.1","latest":"2.56.1.2"}],"unknown_version":1}',
+              stderr: "",
+            }
+          : { code: 0, stdout: "", stderr: "" };
+      },
+    });
+    await expect(measureWinget(context(0))).resolves.toEqual({
+      packages: [{ name: "Git.Git", installed: "2.56.1", latest: "2.56.1.2" }],
+      unknown_version: 1,
+      fetched: true,
+    });
+    expect(calls).toEqual(["winget source update --disable-interactivity", "pwsh"]);
+    const shown = (data: Schema.Json) =>
+      formatMachineView({ machine: "pc", sections: { winget: { measured_at: 0, data } } }, 0).join(
+        "\n",
+      );
+    const git = { name: "Git.Git", installed: "2.56.1", latest: "2.56.1.2" };
+    expect(shown({ packages: [git], unknown_version: 1, fetched: true })).toContain(
+      "WinGet: 1 outdated (Git.Git 2.56.1 → 2.56.1.2) · 1 of unknown version",
+    );
+    const upToDate = shown({ packages: [], unknown_version: 0, fetched: true });
+    expect(upToDate).toContain("WinGet: up to date");
+    expect(upToDate).not.toContain("unknown");
+    await expect(measureWinget(context(3))).rejects.toThrow("Microsoft.WinGet.Client");
+    await expect(measureWinget({ ...context(0), platform: "macos" })).resolves.toBeUndefined();
   });
 
   test("reads brew outdated --json=v2 formulae and casks", () => {

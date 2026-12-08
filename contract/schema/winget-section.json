@@ -1,0 +1,49 @@
+{
+  "dialect": "draft-07",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "packages": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "installed": {
+              "type": "string"
+            },
+            "latest": {
+              "type": "string"
+            },
+            "pinned": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "installed",
+            "latest"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "unknown_version": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "fetched": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "packages",
+      "unknown_version",
+      "fetched"
+    ],
+    "additionalProperties": true
+  },
+  "definitions": {}
+}

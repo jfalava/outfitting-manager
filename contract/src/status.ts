@@ -184,7 +184,7 @@ export const OutdatedPackage = Schema.Struct({
   name: Schema.String,
   installed: Schema.String,
   latest: Schema.String,
-  /** Homebrew only: whether the package is pinned. */
+  /** Homebrew and Scoop only: whether the package is pinned (held, in Scoop's words). */
   pinned: Schema.optionalKey(Schema.Boolean),
 });
 export type OutdatedPackage = Schema.Schema.Type<typeof OutdatedPackage>;
@@ -203,6 +203,28 @@ export const BunSection = Schema.Struct({
   packages: Schema.Array(OutdatedPackage),
 });
 export type BunSection = Schema.Schema.Type<typeof BunSection>;
+
+/** `winget`: WinGet packages with a newer version, as `winget upgrade` lists them. */
+export const WingetSection = Schema.Struct({
+  /** By package ID, such as `Git.Git`. */
+  packages: Schema.Array(OutdatedPackage),
+  /**
+   * Installed packages in a WinGet source whose installed version WinGet cannot read, so it cannot
+   * tell whether they are outdated; `winget upgrade` leaves them out unless `--include-unknown`.
+   */
+  unknown_version: Schema.Int,
+  /** Whether `winget source update` refreshed the sources first. */
+  fetched: Schema.Boolean,
+});
+export type WingetSection = Schema.Schema.Type<typeof WingetSection>;
+
+/** `scoop`: Scoop apps whose bucket has a newer version, as `scoop status` lists them. */
+export const ScoopSection = Schema.Struct({
+  packages: Schema.Array(OutdatedPackage),
+  /** Whether `scoop update` refreshed Scoop and its buckets first. */
+  fetched: Schema.Boolean,
+});
+export type ScoopSection = Schema.Schema.Type<typeof ScoopSection>;
 
 /**
  * `fonts`: the fonts installed on this machine, by PostScript name, which `fleet` compares with the

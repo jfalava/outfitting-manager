@@ -1,7 +1,10 @@
-import type { BrewSection, BunSection, OutdatedPackage } from "@outfitting/contract";
+import { OutdatedPackage } from "@outfitting/contract";
+import type { BrewSection, BunSection, ScoopSection, WingetSection } from "@outfitting/contract";
 import { Schema } from "effect";
 
+import type { RunCommandResult } from "@/process";
 import type { MeasureContext } from "@/report/context";
+import { runScoopCommand, scoopScriptPath } from "@/update/scoop-command";
 
 /** One entry of `brew outdated --json=v2`; formulae and casks share these keys. */
 const BrewOutdatedEntry = Schema.Struct({
@@ -119,4 +122,134 @@ export async function measureBun(context: MeasureContext): Promise<BunSection | 
     throw new Error(`bun outdated -g failed (exit ${result.code}): ${result.stderr.trim()}`);
   }
   return { packages: parseBunOutdated(result.stdout) };
+}
+
+/** A PowerShell single-quoted string, in which nothing is expanded. */
+const powerShellLiteral = (value: string) => `'${value.replaceAll("'", "''")}'`;
+
+/**
+ * Run a PowerShell 7 script that prints UTF-8. The script is passed encoded, so none of it is
+ * quoted on the command line.
+ */
+function runPwsh(context: MeasureContext, script: string): Promise<RunCommandResult> {
+  const encoded = Buffer.from(
+    `[Console]::OutputEncoding = [Text.Encoding]::UTF8\n${script}`,
+    "utf16le",
+  ).toString("base64");
+  return context.run("pwsh.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
+    inherit: false,
+  });
+}
+
+/** How the WinGet script exits when the Microsoft.WinGet.Client module cannot be loaded. */
+const NO_WINGET_MODULE = 3;
+
+/**
+ * Prints the `winget` section without `fetched`: every installed package in a WinGet source whose
+ * newest catalog version is newer, by ID, and how many such packages have an unknown installed
+ * version. Versions are compared by WinGet itself. `IsUpdateAvailable` is not used: it left out an
+ * update `winget upgrade` lists (Mega.MEGASync 6.5.0 to 6.7.1.0, module 1.29.280).
+ */
+const WINGET_OUTDATED = `
+$ErrorActionPreference = 'Stop'
+try { Import-Module Microsoft.WinGet.Client } catch { [Console]::Error.WriteLine($_); exit ${NO_WINGET_MODULE} }
+$cataloged = @(Get-WinGetPackage | Where-Object { $_.AvailableVersions.Count -gt 0 })
+$known = @($cataloged | Where-Object InstalledVersion -ne 'Unknown')
+$outdated = @($known | Where-Object { $_.CompareToVersion($_.AvailableVersions[0]) -eq 'Lesser' } | ForEach-Object {
+  [ordered]@{ name = $_.Id; installed = $_.InstalledVersion; latest = $_.AvailableVersions[0] }
+})
+$section = [ordered]@{ packages = $outdated; unknown_version = $cataloged.Count - $known.Count }
+ConvertTo-Json -InputObject $section -Compress -Depth 3
+`;
+
+const decodeWingetOutdated = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({ packages: Schema.Array(OutdatedPackage), unknown_version: Schema.Int }),
+  ),
+);
+
+/** The `winget` section on Windows, or nothing without WinGet. Needs Microsoft.WinGet.Client. */
+export async function measureWinget(context: MeasureContext): Promise<WingetSection | undefined> {
+  if (context.platform !== "windows" || (await context.which("winget")) === undefined) {
+    return undefined;
+  }
+  if (context.refresh) {
+    const update = await context.run("winget", ["source", "update", "--disable-interactivity"], {
+      inherit: false,
+    });
+    if (update.code !== 0) {
+      throw new Error(
+        `winget source update failed (exit ${update.code}): ${(update.stderr || update.stdout).trim()}`,
+      );
+    }
+  }
+  const result = await runPwsh(context, WINGET_OUTDATED);
+  if (result.code === NO_WINGET_MODULE) {
+    throw new Error(
+      "the Microsoft.WinGet.Client PowerShell module is not installed; install it with `Install-PSResource Microsoft.WinGet.Client`",
+    );
+  }
+  if (result.code !== 0) {
+    throw new Error(`Get-WinGetPackage failed (exit ${result.code}): ${result.stderr.trim()}`);
+  }
+  return { ...decodeWingetOutdated(result.stdout), fetched: context.refresh };
+}
+
+/** One app as `scoop status` emits it (Scoop 0.6.0, `libexec/scoop-status.ps1`). */
+const ScoopStatusEntry = Schema.Struct({
+  Name: Schema.String,
+  "Installed Version": Schema.NullOr(Schema.String),
+  /** Empty unless a newer version is in the app's bucket. */
+  "Latest Version": Schema.NullOr(Schema.String),
+  /** Such as `Held package` or `Install failed`, joined with commas. */
+  Info: Schema.NullOr(Schema.String),
+});
+
+const decodeScoopStatus = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Array(ScoopStatusEntry)),
+);
+
+/**
+ * The outdated apps in `scoop status` printed as JSON. It also lists apps that are only
+ * deprecated, failed or missing dependencies; those are left out.
+ */
+export function parseScoopStatus(output: string): OutdatedPackage[] {
+  return decodeScoopStatus(output).flatMap((entry) => {
+    const latest = entry["Latest Version"];
+    return latest
+      ? [
+          {
+            name: entry.Name,
+            installed: entry["Installed Version"] ?? "",
+            latest,
+            pinned: (entry.Info ?? "").includes("Held package"),
+          },
+        ]
+      : [];
+  });
+}
+
+/**
+ * The `scoop` section on Windows, or nothing without Scoop. Refreshing runs `scoop update`, which
+ * updates Scoop and its buckets but no app; the status itself never fetches.
+ */
+export async function measureScoop(context: MeasureContext): Promise<ScoopSection | undefined> {
+  const shim = context.platform === "windows" ? await context.which("scoop") : undefined;
+  if (shim === undefined) {
+    return undefined;
+  }
+  if (context.refresh) {
+    const update = await runScoopCommand(context.run, shim, ["update"], { inherit: false });
+    if (update.code !== 0) {
+      throw new Error(
+        `scoop update failed (exit ${update.code}): ${(update.stderr || update.stdout).trim()}`,
+      );
+    }
+  }
+  const script = `ConvertTo-Json -InputObject @(& ${powerShellLiteral(scoopScriptPath(shim))} status --local 6>$null) -Compress`;
+  const result = await runPwsh(context, script);
+  if (result.code !== 0) {
+    throw new Error(`scoop status failed (exit ${result.code}): ${result.stderr.trim()}`);
+  }
+  return { packages: parseScoopStatus(result.stdout), fetched: context.refresh };
 }

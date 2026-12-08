@@ -6,6 +6,8 @@ import {
   FontsSection,
   MachineSection,
   NixSection,
+  ScoopSection,
+  WingetSection,
 } from "@outfitting/contract";
 import { Cause, Console, DateTime, Effect, Exit, Result, Schema } from "effect";
 
@@ -21,13 +23,23 @@ import type { MeasureContext } from "@/report/context";
 import { measureFonts } from "@/report/fonts";
 import { measureBackups, measureMachine } from "@/report/measure";
 import { measureNix } from "@/report/nix";
-import { measureBrew, measureBun } from "@/report/packages";
+import { measureBrew, measureBun, measureScoop, measureWinget } from "@/report/packages";
 import { pushStatus } from "@/report/push";
 import type { Sections } from "@/report/push";
 import { ui } from "@/ui";
 
 /** The sections this CLI can measure. */
-export const SECTIONS = ["machine", "backups", "nix", "config", "brew", "bun", "fonts"] as const;
+export const SECTIONS = [
+  "machine",
+  "backups",
+  "nix",
+  "config",
+  "brew",
+  "winget",
+  "scoop",
+  "bun",
+  "fonts",
+] as const;
 export type SectionName = (typeof SECTIONS)[number];
 
 /** An automatic report gives up after this, so an unreachable Worker never holds up a command. */
@@ -59,6 +71,8 @@ const MEASURERS: Record<SectionName, Measurer> = {
   nix: measured(measureNix, Schema.encodeSync(NixSection)),
   config: measured(measureConfig, Schema.encodeSync(ConfigSection)),
   brew: measured(measureBrew, Schema.encodeSync(BrewSection)),
+  winget: measured(measureWinget, Schema.encodeSync(WingetSection)),
+  scoop: measured(measureScoop, Schema.encodeSync(ScoopSection)),
   bun: measured(measureBun, Schema.encodeSync(BunSection)),
   fonts: measured(measureFonts, Schema.encodeSync(FontsSection)),
 };
