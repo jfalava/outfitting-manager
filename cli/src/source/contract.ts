@@ -92,6 +92,8 @@ export interface ByorWindowsShared {
   powershell?: WindowsPathDeclaration;
   fonts?: WindowsManifestDeclaration;
   registry?: WindowsPathDeclaration;
+  /** A Git Bash profile, or a folder holding one and the files it sources. */
+  bash?: WindowsPathDeclaration;
 }
 
 export type BackupPlatform = "macos" | "windows" | "linux";
@@ -255,6 +257,7 @@ const ByorWindowsSharedSchema = Schema.Struct({
   powershell: Schema.optionalKey(WindowsPathSchema),
   fonts: Schema.optionalKey(WindowsManifestSchema),
   registry: Schema.optionalKey(WindowsPathSchema),
+  bash: Schema.optionalKey(WindowsPathSchema),
 });
 
 // Divisors of 24 keep every interval boundary at the same local hours each day.
@@ -585,6 +588,11 @@ function parseWindowsShared(value: DecodedWindowsShared): ByorWindowsShared {
       path: relativeSourcePath(value.registry.path, `${BYOR_CONTRACT_PATH}.windows.registry.path`),
     };
   }
+  if (value.bash !== undefined) {
+    shared.bash = {
+      path: relativeSourcePath(value.bash.path, `${BYOR_CONTRACT_PATH}.windows.bash.path`),
+    };
+  }
   return shared;
 }
 
@@ -899,7 +907,7 @@ export function backupPlatformFor(platform: HostPlatform): BackupPlatform {
 
 /**
  * Repository-relative Windows files for the selected profiles.
- * Shared scoop, PowerShell, fonts, and registry paths are included only when declared.
+ * Shared scoop, PowerShell, fonts, registry, and Bash paths are included only when declared.
  */
 export function windowsPathsFromContract(
   contract: ByorContract,
@@ -922,6 +930,9 @@ export function windowsPathsFromContract(
   }
   if (shared?.registry !== undefined) {
     pushUnique(paths, shared.registry.path);
+  }
+  if (shared?.bash !== undefined) {
+    pushUnique(paths, shared.bash.path);
   }
   return paths;
 }
@@ -1123,6 +1134,9 @@ export async function validateWindowsSharedArtifacts(
     throw new Error(
       `BYOR windows.registry declares ${shared.registry.path}, but the path is missing.`,
     );
+  }
+  if (shared.bash !== undefined && !(await fileOrDirectoryExists(join(root, shared.bash.path)))) {
+    throw new Error(`BYOR windows.bash declares ${shared.bash.path}, but the path is missing.`);
   }
 }
 

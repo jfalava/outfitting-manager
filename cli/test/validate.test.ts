@@ -561,6 +561,7 @@ test("remote fetch closure keeps flake directories and declared out-of-flake pat
     windows: {
       scoop: { manifest: "packages/scoop.txt" },
       powershell: { path: "dotfiles/profile.ps1" },
+      bash: { path: "dotfiles/shell" },
     },
     profiles: {
       desk: {
@@ -598,6 +599,7 @@ test("remote fetch closure keeps flake directories and declared out-of-flake pat
     "winget/base.txt",
     "packages/scoop.txt",
     "dotfiles/profile.ps1",
+    "dotfiles/shell",
   ]);
   expect(windowsPathsFromContract(contract, ["base"])).not.toContain("winget/other.txt");
 });

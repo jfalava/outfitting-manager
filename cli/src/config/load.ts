@@ -202,6 +202,9 @@ function declarationPaths(contract: ByorContract): string[] {
   if (contract.windows?.registry !== undefined) {
     paths.push(contract.windows.registry.path);
   }
+  if (contract.windows?.bash !== undefined) {
+    paths.push(contract.windows.bash.path);
+  }
   return paths;
 }
 
