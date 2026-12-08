@@ -13,6 +13,7 @@ import type { ManagerConfig } from "@/config";
 import { toError, tryPromise } from "@/effect";
 import { CliFailure, errorMessage } from "@/errors";
 import { logCommandOutput, runCommand, which } from "@/process";
+import { reportAfterRun } from "@/report/report";
 import { envValue } from "@/secrets";
 import { syncByorSparseSource } from "@/setup/source";
 import { validateWindowsByorSource } from "@/source/contract";
@@ -1103,7 +1104,7 @@ export const windowsApplyCommand = Command.make(
       prune,
       yes,
       confirm: process.stdin.isTTY ? confirm("Apply this plan?").pipe(Effect.orDie) : undefined,
-    }),
+    }).pipe(reportAfterRun(["machine", "winget", "scoop"])),
 ).pipe(
   Command.withDescription(
     "Install missing locally declared Windows packages; optionally prune recorded ownership.",

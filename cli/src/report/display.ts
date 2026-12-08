@@ -6,6 +6,8 @@ import {
   FontsSection,
   MachineSection,
   NixSection,
+  ScoopSection,
+  WingetSection,
 } from "@outfitting/contract";
 import type {
   BackupProfileStatus,
@@ -154,16 +156,33 @@ const configLines: SectionLines<ConfigSection> = (section) => {
   return section.error === undefined ? lines : [...lines, ui.warning(`Config: ${section.error}`)];
 };
 
-function outdatedLine(label: string, packages: ReadonlyArray<OutdatedPackage>): string {
+function outdatedLine(
+  label: string,
+  packages: ReadonlyArray<OutdatedPackage>,
+  note?: string,
+): string {
+  const suffix = note === undefined ? "" : ` · ${note}`;
   if (packages.length === 0) {
-    return ui.muted(`  ${label}: up to date`);
+    return ui.muted(`  ${label}: up to date${suffix}`);
   }
   const names = packages.map((pkg) => `${pkg.name} ${pkg.installed} → ${pkg.latest}`);
-  return ui.warning(`${label}: ${packages.length} outdated (${someNames(names, 3)})`);
+  return ui.warning(`${label}: ${packages.length} outdated (${someNames(names, 3)})${suffix}`);
 }
 
 const brewLines: SectionLines<BrewSection> = (section) => [
   outdatedLine("Homebrew", [...section.formulae, ...section.casks]),
+];
+
+const wingetLines: SectionLines<WingetSection> = (section) => [
+  outdatedLine(
+    "WinGet",
+    section.packages,
+    section.unknown_version === 0 ? undefined : `${section.unknown_version} of unknown version`,
+  ),
+];
+
+const scoopLines: SectionLines<ScoopSection> = (section) => [
+  outdatedLine("Scoop", section.packages),
 ];
 
 const bunLines: SectionLines<BunSection> = (section) => [
@@ -202,6 +221,8 @@ const SECTION_LINES = [
   ["nix", shown(NixSection, nixLines)],
   ["config", shown(ConfigSection, configLines)],
   ["brew", shown(BrewSection, brewLines)],
+  ["winget", shown(WingetSection, wingetLines)],
+  ["scoop", shown(ScoopSection, scoopLines)],
   ["bun", shown(BunSection, bunLines)],
   ["fonts", shown(FontsSection, fontsLines)],
 ] as const;

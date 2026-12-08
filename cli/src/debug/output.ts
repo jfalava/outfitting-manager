@@ -536,9 +536,7 @@ function platformPreviews(platform: HostPlatform): OutputPreview[] {
       ),
     );
   }
-  if (platform !== "windows") {
-    previews.push(...statusPreviews(platform, machine));
-  }
+  previews.push(...statusPreviews(platform, machine));
   if (platform === "windows") {
     for (const backend of ["winget", "scoop"]) {
       for (const action of ["install", "uninstall"]) {

@@ -7,7 +7,7 @@ sidebar:
 
 **Syntax:** `outfitting-manager fleet <show|refresh>`
 
-Available on macOS and Linux, including NixOS.
+Available on macOS, Linux (including NixOS) and Windows.
 
 ## `show`
 
@@ -46,7 +46,7 @@ outfitting-manager fleet refresh oci-box
 | `--no-refresh`         | Have the machine read only local state, as `report --no-refresh`.                                                   |
 | `--json`               | Print the machine's new status as JSON.                                                                             |
 
-SSH runs in batch mode, so it never asks for a password or to accept a host key: the machine must already accept this one's key, and its host key must be in `known_hosts`. The remote command runs under `/bin/sh` with `~/.local/bin`, Homebrew, the Nix profiles and `~/.bun/bin` on `PATH`, and uses the binary the machine last reported, or `outfitting-manager` from that `PATH`. It fails when the machine did not send a new report, such as when the target is a different machine.
+SSH runs in batch mode, so it never asks for a password or to accept a host key: the machine must already accept this one's key, and its host key must be in `known_hosts`. The remote command runs under `/bin/sh` with `~/.local/bin`, Homebrew, the Nix profiles and `~/.bun/bin` on `PATH`, and uses the binary the machine last reported, or `outfitting-manager` from that `PATH`. It fails when the machine did not send a new report, such as when the target is a different machine. A Windows machine can run `fleet refresh` but cannot be its target yet; it still reports after its own commands, such as scheduled backups.
 
 To use another SSH user or address for a machine every time, set it in `config.toml`:
 

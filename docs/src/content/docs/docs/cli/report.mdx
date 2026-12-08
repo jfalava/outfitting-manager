@@ -7,7 +7,7 @@ sidebar:
 
 **Syntax:** `outfitting-manager report [--push] [--json] [--no-refresh] [--take-over]`
 
-Measure this machine's status and print it. With `--push`, also send it to the [Outfitting API](/docs/api/), where [`fleet`](/docs/cli/fleet/) reads it on any machine. Available on macOS and Linux, including NixOS.
+Measure this machine's status and print it. With `--push`, also send it to the [Outfitting API](/docs/api/), where [`fleet`](/docs/cli/fleet/) reads it on any machine. Available on macOS, Linux (including NixOS) and Windows.
 
 ```sh
 outfitting-manager report --push
@@ -15,29 +15,31 @@ outfitting-manager report --push
 
 A report has these sections, each with the time it was measured:
 
-| Section   | What it holds                                                                                                                                                                                                              |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `machine` | What [`status`](/docs/cli/status/) shows: platform, profile, source checkout and Git branch, and on NixOS whether the running system is the managed one and when it was last switched. Also this machine's Tailscale name. |
-| `backups` | For each backup profile declared for this platform, each job's last local result. Reading it uses no credentials and does not contact the backup repository.                                                               |
-| `nix`     | Which Nix flake this machine builds. [`fleet`](/docs/cli/fleet/) compares the lock this machine stored with the newest lock for the whole fleet.                                                                           |
-| `config`  | Commits on the local source checkout's upstream branch that the last `nix switch` or `nix update` did not apply. Left out for a remote source.                                                                             |
-| `brew`    | Outdated Homebrew formulae and casks, from `brew outdated`. Left out without Homebrew.                                                                                                                                     |
-| `bun`     | Globally installed Bun packages with a newer release, from `bun outdated -g`. Left out without Bun.                                                                                                                        |
-| `fonts`   | macOS only: the PostScript names of the fonts in `/Library/Fonts` and `~/Library/Fonts`, which `fleet` compares with the published inventory, whatever file names an installer used.                                       |
+| Section   | What it holds                                                                                                                                                                                                                                                                                                                                                      |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `machine` | What [`status`](/docs/cli/status/) shows: platform, profile, source checkout and Git branch, and on NixOS whether the running system is the managed one and when it was last switched. Also this machine's Tailscale name.                                                                                                                                         |
+| `backups` | For each backup profile declared for this platform, each job's last local result. Reading it uses no credentials and does not contact the backup repository.                                                                                                                                                                                                       |
+| `nix`     | Which Nix flake this machine builds. [`fleet`](/docs/cli/fleet/) compares the lock this machine stored with the newest lock for the whole fleet.                                                                                                                                                                                                                   |
+| `config`  | Commits on the local source checkout's upstream branch that the last `nix switch` or `nix update` did not apply. Left out for a remote source.                                                                                                                                                                                                                     |
+| `brew`    | Outdated Homebrew formulae and casks, from `brew outdated`. Left out without Homebrew.                                                                                                                                                                                                                                                                             |
+| `winget`  | Windows only: WinGet packages with a newer version, by package ID, as `winget upgrade` lists them, and how many installed packages have a version WinGet cannot read, which `winget upgrade` leaves out unless `--include-unknown`. Needs the `Microsoft.WinGet.Client` PowerShell module (`Install-PSResource Microsoft.WinGet.Client`). Left out without WinGet. |
+| `scoop`   | Windows only: Scoop apps whose bucket has a newer version, from `scoop status`, with held apps marked. Left out without Scoop.                                                                                                                                                                                                                                     |
+| `bun`     | Globally installed Bun packages with a newer release, from `bun outdated -g`. Left out without Bun.                                                                                                                                                                                                                                                                |
+| `fonts`   | macOS only: the PostScript names of the fonts in `/Library/Fonts` and `~/Library/Fonts`, which `fleet` compares with the published inventory, whatever file names an installer used.                                                                                                                                                                               |
 
-| Option         | Description                                                                                                   |
-| -------------- | ------------------------------------------------------------------------------------------------------------- |
-| `--push`       | Send the report to the API. Fails when the API URL and token are not configured.                              |
-| `--json`       | Print the measured sections as JSON. With `--push`, the push result goes to stderr.                           |
-| `--no-refresh` | Read only what is already on this machine: skip `brew update`, `git fetch`, and building the newest Nix lock. |
-| `--take-over`  | With `--push`, reclaim this machine ID from the machine that holds it, such as after a reinstall.             |
+| Option         | Description                                                                                                                                           |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--push`       | Send the report to the API. Fails when the API URL and token are not configured.                                                                      |
+| `--json`       | Print the measured sections as JSON. With `--push`, the push result goes to stderr.                                                                   |
+| `--no-refresh` | Read only what is already on this machine: skip `brew update`, `winget source update`, `scoop update`, `git fetch`, and building the newest Nix lock. |
+| `--take-over`  | With `--push`, reclaim this machine ID from the machine that holds it, such as after a reinstall.                                                     |
 
-By default `report` refreshes first: it runs `brew update`, fetches the source checkout's upstream branch, and updates every flake input into a scratch lock. With `--push`, that scratch lock is also sent as the fleet's newest Nix lock, which every Nix machine is compared with; all of them build from one flake, so the most recent one wins. `bun outdated -g` always asks the npm registry. A section that fails is printed as a warning and left out, and the rest are still reported.
+By default `report` refreshes first: it runs `brew update`, `winget source update` and `scoop update` (which updates Scoop and its buckets, not apps), fetches the source checkout's upstream branch, and updates every flake input into a scratch lock. With `--push`, that scratch lock is also sent as the fleet's newest Nix lock, which every Nix machine is compared with; all of them build from one flake, so the most recent one wins. `bun outdated -g` always asks the npm registry. A section that fails is printed as a warning and left out, and the rest are still reported.
 
 ## Automatic reports
 
-Commands that change this machine also send a report when they finish, whether they succeed or fail: `apply`, `update`, `nix switch`, `nix test`, `nix update`, `nix rollback`, `sync push`, `backups run`, and `backups run-due` when a backup actually ran. Each sends only the sections it can change, and none of them refreshes. These reports never prompt and never change how the command ends. When the API is not configured they say nothing; when it cannot be reached within 5 seconds they print a warning.
+Commands that change this machine also send a report when they finish, whether they succeed or fail: `apply`, `update`, `nix switch`, `nix test`, `nix update`, `nix rollback`, `sync push`, `backups run`, and `backups run-due` when a backup actually ran. On Windows, `winget` and `scoop` install and uninstall report too. Each sends only the sections it can change, and none of them refreshes. These reports never prompt and never change how the command ends. When the API is not configured they say nothing; when it cannot be reached within 5 seconds they print a warning.
 
 A successful `nix switch` or `nix update` records the source checkout's revision, which the `config` section counts from; `nix rollback` forgets it, because the system it returns to may come from another revision.
 
-Every report is also saved in `~/.local/state/outfitting/status.json` (or under `$XDG_STATE_HOME`). A report that could not be sent goes out with the next one.
+Every report is also saved in `status.json` in this machine's state directory: `~/.local/state/outfitting`, `%LOCALAPPDATA%\outfitting\state` on Windows, or `outfitting` under `$XDG_STATE_HOME` when it is set. A report that could not be sent goes out with the next one.

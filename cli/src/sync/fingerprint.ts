@@ -5,16 +5,15 @@ import { dirname, join } from "node:path";
 
 import { FINGERPRINT_PATTERN } from "@outfitting/contract";
 
+import { machineStateDir } from "@/config/paths";
 import { isNotFound } from "@/errors";
-import { envValue } from "@/secrets";
 
 /**
  * Where this machine keeps the random ID it sends with every Worker write. It lives in state,
  * not config.toml, which Home Manager owns on some machines.
  */
 export function fingerprintPath(home = homedir()): string {
-  const stateHome = envValue("XDG_STATE_HOME") ?? join(home, ".local", "state");
-  return join(stateHome, "outfitting", "fingerprint");
+  return join(machineStateDir(home), "fingerprint");
 }
 
 async function readFingerprint(path: string): Promise<string | undefined> {

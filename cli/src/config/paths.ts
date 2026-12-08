@@ -18,8 +18,23 @@ export function defaultStateRoot(
 }
 
 /** Resolved state root: explicit override or the platform default. */
-export function stateRoot(home = homedir()): string {
-  return envValue("OUTFITTING_STATE_ROOT") ?? defaultStateRoot(home);
+export function stateRoot(home = homedir(), platform = process.platform): string {
+  return envValue("OUTFITTING_STATE_ROOT") ?? defaultStateRoot(home, platform);
+}
+
+/**
+ * Where this machine keeps what outfitting-manager records about it, such as its fingerprint and
+ * last status: `$XDG_STATE_HOME/outfitting`, else `state` under the Windows state root, else
+ * `~/.local/state/outfitting`.
+ */
+export function machineStateDir(home = homedir(), platform = process.platform): string {
+  const xdg = envValue("XDG_STATE_HOME");
+  if (xdg !== undefined) {
+    return join(xdg, "outfitting");
+  }
+  return platform === "win32"
+    ? join(stateRoot(home, platform), "state")
+    : join(home, ".local", "state", "outfitting");
 }
 
 export function configFilePath(root = stateRoot()): string {

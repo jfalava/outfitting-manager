@@ -6,6 +6,7 @@ import type { ConfigCommit, ConfigSection } from "@outfitting/contract";
 import { Cause, Console, Effect, Schema } from "effect";
 
 import { loadConfig } from "@/config";
+import { machineStateDir } from "@/config/paths";
 import type { ManagerConfig } from "@/config/types";
 import { tryPromise } from "@/effect";
 import { errorMessage, isNotFound } from "@/errors";
@@ -19,8 +20,7 @@ const LISTED_COMMITS = 20;
 
 /** Where the last successful switch or apply records the source revision it used. */
 export function appliedConfigPath(home = homedir()): string {
-  const stateHome = envValue("XDG_STATE_HOME") ?? join(home, ".local", "state");
-  return join(stateHome, "outfitting", "applied-config.json");
+  return join(machineStateDir(home), "applied-config.json");
 }
 
 const AppliedConfig = Schema.Struct({

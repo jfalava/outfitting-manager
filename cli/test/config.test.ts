@@ -15,6 +15,7 @@ import {
   suggestMachineIds,
 } from "@/config";
 import { hostMachineId, tailscaleMachineName } from "@/config/machine-id";
+import { machineStateDir } from "@/config/paths";
 
 const temps: string[] = [];
 
@@ -37,6 +38,21 @@ test("Windows defaults to Local AppData; Unix and explicit state roots are uncha
   expect(defaultStateRoot(home, "linux")).toBe(join(home, ".config", "outfitting"));
   vi.stubEnv("OUTFITTING_STATE_ROOT", join(home, "custom"));
   expect(stateRoot(home)).toBe(join(home, "custom"));
+});
+
+test("machine state lives under the Windows state root, ~/.local/state elsewhere, XDG_STATE_HOME first", async () => {
+  const home = await tempRoot();
+  const localAppData = join(home, "different", "local");
+  vi.stubEnv("XDG_STATE_HOME", "");
+  vi.stubEnv("LOCALAPPDATA", localAppData);
+  expect(machineStateDir(home, "win32")).toBe(join(localAppData, "outfitting", "state"));
+  expect(machineStateDir(home, "darwin")).toBe(join(home, ".local", "state", "outfitting"));
+  vi.stubEnv("OUTFITTING_STATE_ROOT", join(home, "custom"));
+  expect(machineStateDir(home, "win32")).toBe(join(home, "custom", "state"));
+  expect(machineStateDir(home, "linux")).toBe(join(home, ".local", "state", "outfitting"));
+  vi.stubEnv("XDG_STATE_HOME", join(home, "xdg"));
+  expect(machineStateDir(home, "win32")).toBe(join(home, "xdg", "outfitting"));
+  expect(machineStateDir(home, "linux")).toBe(join(home, "xdg", "outfitting"));
 });
 
 describe("machine id", () => {

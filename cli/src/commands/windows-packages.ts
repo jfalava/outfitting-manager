@@ -6,6 +6,7 @@ import type { ManagerConfig } from "@/config";
 import { tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
 import { runCommand, which } from "@/process";
+import { reportAfterRun } from "@/report/report";
 import { ui } from "@/ui";
 import { runScoopCommand } from "@/update/scoop-command";
 import {
@@ -131,7 +132,7 @@ function makePackageCommand(manager: WindowsPackageManager, action: WindowsPacka
         noPush,
         strict,
       }).pipe(Effect.orDie);
-    });
+    }).pipe(reportAfterRun(["machine", manager]));
   if (action === "install") {
     return Command.make(
       action,

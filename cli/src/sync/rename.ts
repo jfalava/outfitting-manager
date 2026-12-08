@@ -13,6 +13,7 @@ import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 
 import { loadConfig, MACHINE_ID_PATTERN, suggestMachineIds } from "@/config";
 import type { ManagerConfig } from "@/config";
+import { machineStateDir } from "@/config/paths";
 import { publishValidatedConfig } from "@/config/write";
 import { tryPromise } from "@/effect";
 import { CliFailure, isNotFound } from "@/errors";
@@ -39,8 +40,7 @@ export interface RenameMachineOptions {
 }
 
 export function pendingRenamePath(home = homedir()): string {
-  const stateHome = envValue("XDG_STATE_HOME") ?? join(home, ".local", "state");
-  return join(stateHome, "outfitting", "rename");
+  return join(machineStateDir(home), "rename");
 }
 
 async function readPendingRename(path: string): Promise<PendingRename | undefined> {

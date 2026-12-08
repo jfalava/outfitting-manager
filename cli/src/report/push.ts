@@ -13,9 +13,9 @@ import {
 import { Effect, Schema } from "effect";
 
 import { loadConfig } from "@/config";
+import { machineStateDir } from "@/config/paths";
 import { tryPromise } from "@/effect";
 import { CliFailure, isNotFound } from "@/errors";
-import { envValue } from "@/secrets";
 import { configuredCredentials } from "@/sync/keychain";
 import { requestEffect } from "@/sync/request";
 
@@ -26,8 +26,7 @@ export type Sections = StatusPush["sections"];
 
 /** Where the latest measurement of every section waits until a push reaches the Worker. */
 export function savedStatusPath(home = homedir()): string {
-  const stateHome = envValue("XDG_STATE_HOME") ?? join(home, ".local", "state");
-  return join(stateHome, "outfitting", "status.json");
+  return join(machineStateDir(home), "status.json");
 }
 
 const decodeSaved = Schema.decodeUnknownSync(StatusPush);
