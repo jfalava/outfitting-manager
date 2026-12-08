@@ -41,8 +41,30 @@ jobs:
         run: test "${GITHUB_REF_NAME#v}" = "$(jq -r .version cli/package.json)"
       - run: bun run check
 
+  # Where the macOS build runs: the owner's Mac (a self-hosted runner labelled outfitting-mac) when
+  # it is online, else GitHub's macos-15 (macos-latest never got a runner for v0.26.2's build,
+  # twice). Listing runners needs a token that can read the repository's Administration, the
+  # RUNNERS_TOKEN secret; without it, GitHub's.
+  mac:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      runner: ${{ steps.pick.outputs.runner }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ secrets.RUNNERS_TOKEN }}
+        run: |
+          runner=macos-15
+          if [ -n "$GH_TOKEN" ] && gh api "repos/$GITHUB_REPOSITORY/actions/runners" \
+              --jq '.runners[] | select(.status == "online") | .labels[].name' | grep -qx outfitting-mac; then
+            runner=outfitting-mac
+          fi
+          echo "runner=$runner" >> "$GITHUB_OUTPUT"
+          echo "::notice::the macOS build runs on $runner"
+
   build:
-    needs: check
+    needs: [check, mac]
     strategy:
       fail-fast: false
       matrix:
@@ -51,13 +73,25 @@ jobs:
           - { os: ubuntu-24.04-arm, target: linux-arm64 }
           - { os: ubuntu-latest, target: nixos-x64 }
           - { os: ubuntu-24.04-arm, target: nixos-arm64 }
-          - { os: macos-latest, target: darwin-arm64 }
+          - { os: "${{ needs.mac.outputs.runner || 'macos-15' }}", target: darwin-arm64 }
           - { os: windows-latest, target: windows-x64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # setup-bun writes ~/.bun/bin/bun, which on the owner's Mac is their own Bun: a version
+      # other than packageManager's would be replaced. There the Bun on PATH must be that version.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: matrix.os != 'outfitting-mac'
+      - name: The Mac's Bun is packageManager's
+        if: matrix.os == 'outfitting-mac'
+        run: |
+          want=$(jq -r '.packageManager | sub("^bun@"; "")' package.json)
+          have=$(bun --version)
+          if [ "$have" != "$want" ]; then
+            echo "::error::the Mac's Bun is $have, not packageManager's $want; run bun upgrade (or install $want) there"
+            exit 1
+          fi
       - run: bun install --frozen-lockfile
       # The script owns the Bun target and the per-platform entrypoint.
       - run: bun run --cwd cli build:${{ matrix.target }}
@@ -73,6 +107,14 @@ jobs:
           SIGNING_P12_PASSWORD: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
         run: |
           KEYCHAIN="${RUNNER_TEMP}/signing.keychain-db"
+          # On the owner's Mac this is their keychain search list: restore it however the step ends.
+          ORIGINAL=$(security list-keychains -d user | tr -d '"')
+          cleanup() {
+            security list-keychains -d user -s ${ORIGINAL}
+            security delete-keychain "${KEYCHAIN}" 2>/dev/null || true
+            rm -f "${RUNNER_TEMP}/signing.p12"
+          }
+          trap cleanup EXIT
           security create-keychain -p "" "${KEYCHAIN}"
           security set-keychain-settings "${KEYCHAIN}"
           security unlock-keychain -p "" "${KEYCHAIN}"
@@ -80,13 +122,12 @@ jobs:
           security import "${RUNNER_TEMP}/signing.p12" -k "${KEYCHAIN}" -P "${SIGNING_P12_PASSWORD}" -T /usr/bin/codesign
           rm "${RUNNER_TEMP}/signing.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "" "${KEYCHAIN}" >/dev/null
-          security list-keychains -d user -s "${KEYCHAIN}" $(security list-keychains -d user | tr -d '"')
+          security list-keychains -d user -s "${KEYCHAIN}" ${ORIGINAL}
           # Self-signed and untrusted, so select the identity by certificate SHA-1, not by name.
           codesign --force --sign AE7EE5A6786769DF8E9EDB6B78872A3C95B7B8AA --identifier dev.outfitting.manager \
             --keychain "${KEYCHAIN}" "${BINARY}"
           codesign --verify --verbose=2 "${BINARY}"
           codesign --display --requirements - "${BINARY}"
-          security delete-keychain "${KEYCHAIN}"
 
       # The archive holds the binary under its installed name, which
       # `outfitting-manager upgrade` and the installers look for.
