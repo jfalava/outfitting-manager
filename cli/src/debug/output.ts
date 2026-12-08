@@ -452,11 +452,7 @@ export function outputPreviews(platform: HostPlatform): OutputPreview[] {
           : Effect.gen(function* () {
               yield* lines("Updating outfitting-manager 0.7.0 → 0.8.0…");
               yield* activity("Downloading release", delay);
-              yield* lines(
-                ui.success(
-                  `Installed outfitting-manager 0.8.0${platform === "windows" ? " and will be active on the next run" : ""}.`,
-                ),
-              );
+              yield* lines(ui.success("Installed outfitting-manager 0.8.0."));
             }),
       { empty: true },
     ),
