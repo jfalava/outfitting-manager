@@ -521,6 +521,13 @@ export function collectWindowsShared(
     if (registry !== undefined) {
       windows.registry = registry;
     }
+    const bash = yield* optionalPathPrompt(
+      "Git Bash profile path (file or folder)",
+      existing?.bash,
+    );
+    if (bash !== undefined) {
+      windows.bash = bash;
+    }
     return windows;
   });
 }
