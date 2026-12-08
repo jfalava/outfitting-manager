@@ -33,11 +33,6 @@ function isHresult(code: number, hresult: number): boolean {
   return code === hresult || code >>> 0 === hresult >>> 0;
 }
 
-/** WinGet's no-match result for exact `list` queries, including Bun's observed Windows exit code. */
-export function isWingetPackageAbsentExitCode(code: number): boolean {
-  return code === 20 || isHresult(code, 0x8a_15_00_14);
-}
-
 /** Documented WinGet no-op results plus exit code 43 observed through Bun on Windows. */
 export function isWingetAlreadyInstalledExitCode(code: number): boolean {
   return (

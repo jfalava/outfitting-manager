@@ -23,7 +23,7 @@ outfitting-manager winget install Git.Git Microsoft.PowerToys --strict
 
 **Syntax:** `outfitting-manager winget uninstall <package...> [--no-push]`
 
-Remove and save one or more WinGet packages.
+Remove and save one or more WinGet packages. An uninstall fails, and the package stays recorded, when `winget export` still lists the package after its uninstaller exits. That happens when an uninstaller opens its own window, as Firefox's does, or returns before it finishes. A failed uninstall stops the remaining packages.
 
 ```sh
 outfitting-manager winget uninstall Git.Git

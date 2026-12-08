@@ -27,7 +27,6 @@ import { runScoopCommand } from "@/update/scoop-command";
 import type { ScoopExportApp, ScoopExportState } from "@/update/scoop-export";
 import {
   isWingetAlreadyInstalledExitCode,
-  isWingetPackageAbsentExitCode,
   readWindowsLock,
   recordWindowsOperation,
   scoopPackageName,
@@ -41,7 +40,11 @@ import type {
   WindowsPackageRecord,
 } from "@/update/windows-lock";
 import { reportPackageFailure } from "@/update/windows-report";
-import { wingetPackageArgs } from "@/update/winget";
+import {
+  installedWingetIdentities,
+  wingetPackageArgs,
+  wingetUninstallLeftPackage,
+} from "@/update/winget";
 
 export type { WindowsWingetPackage };
 export { parseWindowsPackageList };
@@ -144,6 +147,8 @@ interface ApplyPlan {
   scoopRepairs: ScoopRepair[];
   scoopWarnings: string[];
   removals: ApplyRemoval[];
+  /** Owned WinGet packages to prune that are already gone; apply only drops their records. */
+  wingetForgotten: WindowsPackageRecord[];
 }
 
 interface ScoopRepair {
@@ -208,36 +213,6 @@ const loadDeclarations = Effect.fn("loadWindowsDeclarations")(function* (
   return { winget, scoop };
 });
 
-async function wingetInstalled(
-  run: typeof runCommand,
-  executable: string,
-  packageInfo: WindowsWingetPackage,
-): Promise<boolean> {
-  const result = await run(
-    executable,
-    [
-      "list",
-      "--id",
-      packageInfo.name,
-      "--exact",
-      "--source",
-      packageInfo.source ?? "winget",
-      "--accept-source-agreements",
-    ],
-    { inherit: false },
-  );
-  if (result.code === 0) {
-    return true;
-  }
-  if (isWingetPackageAbsentExitCode(result.code)) {
-    return false;
-  }
-  const detail = (result.stderr || result.stdout).trim();
-  throw new Error(
-    `winget list ${packageInfo.name} failed (exit ${result.code})${detail ? `: ${detail}` : "."}`,
-  );
-}
-
 function provenPruneCandidates(
   current: WindowsLock,
   profiles: ReadonlyArray<string>,
@@ -275,6 +250,9 @@ const printPlan = Effect.fn("printWindowsApplyPlan")(function* (plan: ApplyPlan)
   yield* Console.log(ui.heading("Windows apply plan:"));
   for (const warning of plan.scoopWarnings) {
     yield* Console.log(ui.muted(`  could not verify Scoop package: ${warning}`));
+  }
+  for (const record of plan.wingetForgotten) {
+    yield* Console.log(ui.muted(`  forget WinGet: ${record.name} (no longer installed)`));
   }
   if (planSize(plan) === 0) {
     yield* Console.log(ui.muted("  No package changes."));
@@ -768,15 +746,21 @@ function prepareApply<ConfirmR>(options: WindowsApplyOptions<ConfirmR>) {
       return yield* new CliFailure({ message: "winget is not installed or not in PATH." });
     }
 
-    const wingetInstalls: OwnedWingetPackage[] = [];
-    for (const entry of declarations.winget) {
-      if (!(yield* tryPromise(() => wingetInstalled(run, wingetPath, entry)))) {
-        wingetInstalls.push(entry);
-      }
-    }
+    const installed = yield* tryPromise(() => installedWingetIdentities(run, wingetPath));
+    const isInstalled = (name: string, sourceName: string | undefined) =>
+      installed.has(wingetIdentity(name, sourceName));
+    const wingetInstalls = declarations.winget.filter(
+      (entry) => !isInstalled(entry.name, entry.source),
+    );
 
     const scoop = yield* resolveScoop(whichFn, declarations.scoop);
     const prune = options.prune === true;
+    const candidates = prune
+      ? provenPruneCandidates(current, profiles, declarations.winget, scoop)
+      : [];
+    const isGone = (removal: ApplyRemoval) =>
+      removal.manager === "winget" &&
+      !isInstalled(removal.record.name, wingetSource(removal.record.args));
     return {
       config,
       profiles,
@@ -792,7 +776,8 @@ function prepareApply<ConfirmR>(options: WindowsApplyOptions<ConfirmR>) {
         ...(scoop === undefined
           ? NO_SCOOP_PLAN
           : yield* inspectScoop(run, scoop.path, whichFn, scoop.manifest)),
-        removals: prune ? provenPruneCandidates(current, profiles, declarations.winget, scoop) : [],
+        removals: candidates.filter((removal) => !isGone(removal)),
+        wingetForgotten: candidates.filter(isGone).map((removal) => removal.record),
       },
     } satisfies ApplyContext;
   });
@@ -817,7 +802,13 @@ const installWinget = Effect.fn("installWindowsWinget")(function* (
           context.run(context.wingetPath, args, { inherit: false }),
         );
         logCommandOutput(progress, result);
-        if (isWingetAlreadyInstalledExitCode(result.code)) {
+        const alreadyInstalled = isWingetAlreadyInstalledExitCode(result.code);
+        if (
+          alreadyInstalled &&
+          (yield* tryPromise(() => installedWingetIdentities(context.run, context.wingetPath))).has(
+            wingetIdentity(entry.name, entry.source),
+          )
+        ) {
           progress.log(
             ui.muted(`WinGet package became preexisting: ${entry.name}; ownership not claimed.`),
           );
@@ -837,7 +828,9 @@ const installWinget = Effect.fn("installWindowsWinget")(function* (
         );
         if (result.code !== 0) {
           yield* reportPackageFailure(
-            `winget install ${entry.name} failed (exit ${result.code})`,
+            alreadyInstalled
+              ? `winget install ${entry.name} found another installed build that WinGet matches to it, such as a different locale; uninstall that build to install ${entry.name}`
+              : `winget install ${entry.name} failed (exit ${result.code})`,
             context.strict,
             failures,
             logTo(progress),
@@ -990,6 +983,12 @@ const executeRemovals = Effect.fn("pruneWindowsPackages")(function* (
             : runScoopCommand(context.run, removal.scoopPath, args, { inherit: false }),
         );
         logCommandOutput(progress, result);
+        const left =
+          removal.manager === "winget" &&
+          result.code === 0 &&
+          (yield* tryPromise(() => installedWingetIdentities(context.run, context.wingetPath))).has(
+            wingetIdentity(removal.record.name, wingetSource(removal.record.args)),
+          );
         yield* tryPromise(() =>
           recordApplyOperation({
             config: context.config,
@@ -997,10 +996,15 @@ const executeRemovals = Effect.fn("pruneWindowsPackages")(function* (
             action: "uninstall",
             name: removal.record.name,
             args,
-            status: result.code === 0 ? "success" : "failed",
+            status: result.code === 0 && !left ? "success" : "failed",
             exitCode: result.code,
           }),
         );
+        if (left) {
+          return yield* new CliFailure({
+            message: `${wingetUninstallLeftPackage(removal.record.name)}. Its ownership is kept; the next apply --prune forgets it once it is gone.`,
+          });
+        }
         if (result.code !== 0) {
           return yield* new CliFailure({
             message: `${removal.manager} uninstall ${removal.record.name} failed (exit ${result.code}).`,
@@ -1014,9 +1018,12 @@ const executeRemovals = Effect.fn("pruneWindowsPackages")(function* (
 const persistApply = Effect.fn("persistWindowsApply")(function* (context: ApplyContext) {
   const updated = yield* tryPromise(() => readWindowsLock(context.config));
   // An observed absence invalidates old installation evidence, even if reinstall fails.
-  const missingWinget = new Set(
-    context.plan.wingetInstalls.map((entry) => wingetIdentity(entry.name, entry.source)),
-  );
+  const missingWinget = new Set([
+    ...context.plan.wingetInstalls.map((entry) => wingetIdentity(entry.name, entry.source)),
+    ...context.plan.wingetForgotten.map((record) =>
+      wingetIdentity(record.name, wingetSource(record.args)),
+    ),
+  ]);
   const missingScoop = new Set(
     context.plan.scoopInstalls.map((entry) => scoopPackageName(entry).toLowerCase()),
   );

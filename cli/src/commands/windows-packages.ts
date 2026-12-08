@@ -13,10 +13,15 @@ import {
   isWingetAlreadyInstalledExitCode,
   publishWindowsLock,
   recordWindowsOperation,
+  wingetIdentity,
 } from "@/update/windows-lock";
 import type { WindowsPackageAction, WindowsPackageManager } from "@/update/windows-lock";
 import { reportPackageFailure } from "@/update/windows-report";
-import { wingetPackageArgs } from "@/update/winget";
+import {
+  installedWingetIdentities,
+  wingetPackageArgs,
+  wingetUninstallLeftPackage,
+} from "@/update/winget";
 
 const packageArguments = Argument.String("package").pipe(
   Argument.variadic({ min: 1 }),
@@ -55,6 +60,19 @@ export interface WindowsPackageBatchOptions {
   which?: typeof which;
 }
 
+/** A WinGet uninstall that exited 0 while WinGet still lists the package. */
+async function uninstallLeftPackage(
+  { manager, action, run = runCommand }: WindowsPackageBatchOptions,
+  executable: string,
+  name: string,
+  code: number,
+): Promise<boolean> {
+  if (manager !== "winget" || action !== "uninstall" || code !== 0) {
+    return false;
+  }
+  return (await installedWingetIdentities(run, executable)).has(wingetIdentity(name));
+}
+
 const runPackage = Effect.fn("runWindowsPackage")(function* (
   options: WindowsPackageBatchOptions,
   executable: string,
@@ -71,7 +89,10 @@ const runPackage = Effect.fn("runWindowsPackage")(function* (
   );
   const alreadyInstalled =
     manager === "winget" && action === "install" && isWingetAlreadyInstalledExitCode(result.code);
-  const status = result.code === 0 || alreadyInstalled ? "success" : "failed";
+  const left = yield* tryPromise(() =>
+    uninstallLeftPackage(options, executable, name, result.code),
+  );
+  const status = (result.code === 0 && !left) || alreadyInstalled ? "success" : "failed";
   yield* tryPromise(() =>
     recordWindowsOperation({
       config: options.config,
@@ -87,7 +108,9 @@ const runPackage = Effect.fn("runWindowsPackage")(function* (
   if (status === "failed") {
     // --strict exists only on install; a failed uninstall always stops the batch.
     yield* reportPackageFailure(
-      `${manager} ${action} ${name} failed (exit ${result.code})`,
+      left
+        ? wingetUninstallLeftPackage(name)
+        : `${manager} ${action} ${name} failed (exit ${result.code})`,
       action !== "install" || options.strict === true,
       failures,
       Console.log,

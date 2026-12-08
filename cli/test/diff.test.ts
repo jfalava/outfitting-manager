@@ -5,8 +5,9 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { loadConfig, type ManagerConfig } from "@/config";
-import { collectDiff, parseWingetExport } from "@/diff/compare";
+import { collectDiff } from "@/diff/compare";
 import { parseByorContract } from "@/source/contract";
+import { parseWingetExport } from "@/update/winget";
 
 const roots: string[] = [];
 
@@ -61,7 +62,7 @@ describe("diff parsers", () => {
           ],
         }),
       ),
-    ).toEqual(["alpha.App", "zeta.App"]);
+    ).toEqual([{ name: "alpha.App" }, { name: "zeta.App" }]);
     expect(() => parseWingetExport("{}")).toThrow(/valid package sources/);
   });
 });
