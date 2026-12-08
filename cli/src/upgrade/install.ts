@@ -1,16 +1,14 @@
-import { spawn } from "node:child_process";
-import { chmod, rename, writeFile } from "node:fs/promises";
+import { chmod, readdir, rename, unlink, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 
 import { Effect, Result, Schedule, Schema } from "effect";
 
 import { toError } from "@/effect";
 import { CliFailure, errorMessage } from "@/errors";
-import { which } from "@/process";
 import { ui } from "@/ui";
 import { extractZipBinary } from "@/upgrade/archive";
 import type { CliRelease, Fetcher } from "@/upgrade/release";
 
-const quotePowerShellLiteral = (value: string): string => `'${value.replaceAll("'", "''")}'`;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const DOWNLOAD_ATTEMPTS = 3;
 
@@ -83,15 +81,6 @@ export const installReleaseEffect = Effect.fn("upgrade.installRelease")(function
   release: CliRelease,
   targetPath: string,
 ): Effect.fn.Return<void, DownloadError | CliFailure> {
-  // The replacement runs detached with ignored stdio, so a missing pwsh would fail silently.
-  if (
-    process.platform === "win32" &&
-    (yield* Effect.promise(() => which("pwsh.exe"))) === undefined
-  ) {
-    return yield* new CliFailure({
-      message: "PowerShell 7 (pwsh) must be on PATH to self-update.",
-    });
-  }
   const assetBytes = yield* downloadBytesEffect(release.assetUrl, "Release asset");
   const checksumBytes = yield* downloadBytesEffect(release.checksumUrl, "Release checksum");
   const expectedChecksum = yield* Effect.try({
@@ -120,8 +109,8 @@ export const installReleaseEffect = Effect.fn("upgrade.installRelease")(function
   });
 
   if (process.platform === "win32") {
-    return yield* Effect.try({
-      try: () => scheduleWindowsReplacement(temporaryPath, targetPath),
+    return yield* Effect.tryPromise({
+      try: () => replaceRunningExecutable(temporaryPath, targetPath),
       catch: toError,
     });
   }
@@ -168,34 +157,42 @@ export function checksumFromFile(contents: string): string {
   return checksum.toLowerCase();
 }
 
-export function scheduleWindowsReplacement(
+/**
+ * Whether deleting a file failed because a process still runs it (Windows refuses with EPERM),
+ * or because another upgrade deleted it first.
+ */
+const keptOrGone = (cause: unknown) =>
+  cause instanceof Error &&
+  "code" in cause &&
+  ["EBUSY", "EPERM", "EACCES", "ENOENT"].includes(String(cause.code));
+
+/**
+ * Put `temporaryPath` at `targetPath` while `targetPath` runs. Windows refuses to overwrite or
+ * delete a running executable but lets it be renamed, so the running one moves aside to
+ * `<target>.old-<pid>` and the new one takes its place before this process exits. Copies moved
+ * aside by earlier upgrades are deleted first, unless a process still runs them.
+ */
+export async function replaceRunningExecutable(
   temporaryPath: string,
   targetPath: string,
-  waitingProcessId = process.pid,
-): void {
-  const script = [
-    `Wait-Process -Id ${waitingProcessId}`,
-    `Move-Item -LiteralPath ${quotePowerShellLiteral(temporaryPath)} -Destination ${quotePowerShellLiteral(targetPath)} -Force`,
-  ].join("; ");
-  const encodedScript = Buffer.from(script, "utf16le").toString("base64");
-  const child = spawn(
-    "cmd.exe",
-    [
-      "/d",
-      "/c",
-      "start",
-      "",
-      "/b",
-      "pwsh.exe",
-      "-NoLogo",
-      "-NoProfile",
-      "-NonInteractive",
-      "-WindowStyle",
-      "Hidden",
-      "-EncodedCommand",
-      encodedScript,
-    ],
-    { detached: true, stdio: "ignore", windowsHide: true },
-  );
-  child.unref();
+  processId = process.pid,
+): Promise<void> {
+  const directory = dirname(targetPath);
+  const prefix = `${basename(targetPath)}.old-`;
+  for (const name of await readdir(directory)) {
+    if (name.startsWith(prefix)) {
+      // Not rm: on Windows, Bun's rm reports a running file as EFAULT; unlink reports EPERM.
+      await unlink(join(directory, name)).catch((error: unknown) =>
+        keptOrGone(error) ? undefined : Promise.reject(error),
+      );
+    }
+  }
+  const aside = `${targetPath}.old-${processId}`;
+  await rename(targetPath, aside);
+  try {
+    await rename(temporaryPath, targetPath);
+  } catch (error) {
+    await rename(aside, targetPath);
+    throw error;
+  }
 }

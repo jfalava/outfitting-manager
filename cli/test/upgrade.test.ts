@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
@@ -7,11 +7,7 @@ import { Effect } from "effect";
 import { describe, expect, test } from "vitest";
 
 import { extractZipBinary } from "@/upgrade/archive";
-import {
-  checksumFromFile,
-  downloadBytesEffect,
-  scheduleWindowsReplacement,
-} from "@/upgrade/install";
+import { checksumFromFile, downloadBytesEffect, replaceRunningExecutable } from "@/upgrade/install";
 import { executablePath, releaseAssetFor } from "@/upgrade/platform";
 import { latestCliReleaseEffect } from "@/upgrade/release";
 import { isNewerVersion, parseCliVersion } from "@/upgrade/version";
@@ -104,36 +100,25 @@ describe("self-update command helpers", () => {
     ).toBe("C:\\Users\\test\\.local\\bin\\outfitting-manager.exe");
   });
 
-  test("replaces the Windows executable after the current process exits", async () => {
-    if (process.platform !== "win32") {
-      return;
-    }
-
+  test("swaps the Windows executable before returning, and keeps the old one when that fails", async () => {
     const root = await mkdtemp(join(tmpdir(), "outfitting upgrade ' & "));
-    const temporaryPath = join(root, "outfitting-manager.upgrade");
+    const temporaryPath = join(root, "outfitting-manager.exe.upgrade-7");
     const targetPath = join(root, "outfitting-manager.exe");
     try {
-      await writeFile(temporaryPath, "new", "utf8");
       await writeFile(targetPath, "old", "utf8");
-      const blocker = Bun.spawn(
-        [
-          "pwsh.exe",
-          "-NoLogo",
-          "-NoProfile",
-          "-NonInteractive",
-          "-Command",
-          "Start-Sleep -Milliseconds 250",
-        ],
-        { stdout: "ignore", stderr: "ignore" },
-      );
+      await writeFile(temporaryPath, "new", "utf8");
+      // Left by an earlier upgrade whose process has exited.
+      await writeFile(`${targetPath}.old-3`, "older", "utf8");
 
-      scheduleWindowsReplacement(temporaryPath, targetPath, blocker.pid);
-      await blocker.exited;
+      await replaceRunningExecutable(temporaryPath, targetPath, 7);
+      expect(await readFile(targetPath, "utf8")).toBe("new");
+      expect((await readdir(root)).toSorted()).toEqual([
+        "outfitting-manager.exe",
+        "outfitting-manager.exe.old-7",
+      ]);
 
-      const deadline = Date.now() + 5_000;
-      while (Date.now() < deadline && (await readFile(targetPath, "utf8")) !== "new") {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
+      // The download is gone, so the swap fails after moving the running one aside.
+      await expect(replaceRunningExecutable(temporaryPath, targetPath, 8)).rejects.toThrow();
       expect(await readFile(targetPath, "utf8")).toBe("new");
     } finally {
       await rm(root, { recursive: true, force: true });
