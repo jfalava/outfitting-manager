@@ -58,20 +58,35 @@ function remoteBinary(reported: string | undefined): string {
  * reported binary by its absolute path. A key-based session cannot read Credential Manager,
  * so the command also reads the sync credentials from stdin.
  */
-function windowsCommand(machine: string, reported: string | undefined): string {
-  if (reported === undefined || !WINDOWS_BINARY.test(reported)) {
+function windowsCommand(machine: string, reported: string, flags: string): string {
+  if (!WINDOWS_BINARY.test(reported)) {
     throw new Error(
-      `Cannot refresh ${machine} over SSH: it reported the binary \`${reported ?? "(none)"}\`, and Windows needs an absolute outfitting-manager .exe path with no spaces. Run \`outfitting-manager report --push\` there from the installed CLI.`,
+      `Cannot refresh ${machine} over SSH: it reported the binary \`${reported}\`, and Windows needs an absolute outfitting-manager .exe path with no spaces. Run \`outfitting-manager report --push\` there from the installed CLI.`,
     );
   }
-  return reported;
+  return `${reported} report --push --credentials-stdin${flags}`;
+}
+
+/**
+ * The command `machine` runs over SSH. Elsewhere than Windows it runs under `/bin/sh` whatever
+ * the login shell is, with the usual tool directories on `PATH`.
+ */
+function remoteCommand(
+  entry: FleetMachine,
+  machine: MachineSection | undefined,
+  refresh: boolean,
+): string {
+  const flags = refresh ? "" : " --no-refresh";
+  if (machine?.platform === "windows") {
+    return windowsCommand(entry.machine, machine.binary, flags);
+  }
+  const report = `${remoteBinary(machine?.binary)} report --push${flags}`;
+  return `/bin/sh -c 'PATH="${REMOTE_PATH.join(":")}:$PATH"; export PATH; exec ${report}'`;
 }
 
 /**
  * How to ask `machine` to report over SSH: the target from `--target`, then `[fleet.targets]` in
- * config.toml, then the Tailscale name the machine reported. On Windows the remote command is the
- * reported binary's absolute path; elsewhere it runs under `/bin/sh` whatever the login shell is,
- * with the usual tool directories on `PATH`.
+ * config.toml, then the Tailscale name the machine reported.
  */
 export function planRefresh(
   entry: FleetMachine,
@@ -88,19 +103,6 @@ export function planRefresh(
   if (!SSH_TARGET.test(target)) {
     throw new Error(`Refusing SSH target \`${target}\`: use a hostname or user@host.`);
   }
-  const windows = machine?.platform === "windows";
-  const report = [
-    windows ? windowsCommand(entry.machine, machine?.binary) : remoteBinary(machine?.binary),
-    "report",
-    "--push",
-  ];
-  if (windows) {
-    report.push("--credentials-stdin");
-  }
-  if (!options.refresh) {
-    report.push("--no-refresh");
-  }
-  const script = `PATH="${REMOTE_PATH.join(":")}:$PATH"; export PATH; exec ${report.join(" ")}`;
   return {
     target,
     args: [
@@ -110,9 +112,9 @@ export function planRefresh(
       "ConnectTimeout=10",
       "--",
       target,
-      windows ? report.join(" ") : `/bin/sh -c '${script}'`,
+      remoteCommand(entry, machine, options.refresh),
     ],
-    forwardCredentials: windows,
+    forwardCredentials: machine?.platform === "windows",
   };
 }
 

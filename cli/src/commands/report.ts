@@ -11,7 +11,7 @@ import { pushStatus } from "@/report/push";
 import { planRefresh, refreshingMessage, refuseRefresh } from "@/report/refresh";
 import { measureSections, SECTIONS, warnFailures } from "@/report/report";
 import { resolveLockfileCredentials } from "@/sync";
-import { useForwardedCredentials } from "@/sync/keychain";
+import { acceptForwardedCredentials } from "@/sync/keychain";
 import { ui } from "@/ui";
 
 import packageJson from "../../package.json" with { type: "json" };
@@ -80,7 +80,7 @@ export const reportCommand = Command.make(
       }
       const input = yield* tryPromise(() => Bun.stdin.text());
       yield* Effect.try({
-        try: () => useForwardedCredentials(input),
+        try: () => acceptForwardedCredentials(input),
         catch: (error) => new CliFailure({ message: errorMessage(error) }),
       });
     }

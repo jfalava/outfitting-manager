@@ -18,7 +18,8 @@ const normalized = (entry: string) => entry.toLowerCase().replace(/\\+$/, "");
  * `PATH`, as an interactive session has it.
  */
 export async function addUserPathOverSsh(): Promise<void> {
-  if (process.env.SSH_CONNECTION === undefined) {
+  // Tests run the Windows entry point on Linux and macOS, sometimes over SSH, where there is no reg.
+  if (process.platform !== "win32" || process.env.SSH_CONNECTION === undefined) {
     return;
   }
   const result = await runCommand("reg", ["query", String.raw`HKCU\Environment`, "/v", "Path"], {

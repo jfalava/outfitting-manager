@@ -118,14 +118,14 @@ describe("sync command helpers", () => {
     vi.stubEnv("OUTFITTING_SYNC_URL", "https://env.example/api");
     vi.stubEnv("OUTFITTING_SYNC_TOKEN", "env-token");
     try {
-      expect(() => keychain.useForwardedCredentials("https://fleet.example/api\n")).toThrow(
+      expect(() => keychain.acceptForwardedCredentials("https://fleet.example/api\n")).toThrow(
         "one per line",
       );
-      expect(() => keychain.useForwardedCredentials("http://fleet.example/api\nt\n")).toThrow(
+      expect(() => keychain.acceptForwardedCredentials("http://fleet.example/api\nt\n")).toThrow(
         "must use HTTPS",
       );
       // A Windows pipe may end lines with CRLF.
-      keychain.useForwardedCredentials("https://fleet.example/api/\r\nforwarded-token\r\n");
+      keychain.acceptForwardedCredentials("https://fleet.example/api/\r\nforwarded-token\r\n");
       const expected = { workerUrl: "https://fleet.example/api", token: "forwarded-token" };
       expect(await keychain.configuredCredentials()).toEqual(expected);
       expect(await Effect.runPromise(keychain.resolveLockfileCredentials)).toEqual(expected);

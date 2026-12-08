@@ -44,7 +44,7 @@ export async function storeWorkerUrl(value: string): Promise<string> {
 let forwarded: LockfileCredentials | undefined;
 
 /** Read the Worker URL and token that `fleet refresh` writes to stdin, one per line. */
-export function useForwardedCredentials(input: string): void {
+export function acceptForwardedCredentials(input: string): void {
   const [url = "", token = ""] = input.split(/\r?\n/).map((line) => line.trim());
   if (url === "" || token === "") {
     throw new Error(
