@@ -45,9 +45,13 @@ export type BackupsConfig = {
     }
 );
 
-export type ConfiguredSource =
+export type ConfiguredSource = (
   | { kind: "local"; path: string }
-  | { kind: "remote"; repository: string; ref: string };
+  | { kind: "remote"; repository: string; ref: string }
+) & {
+  /** Source-relative outfitting.json whose declarations runSetup copies into config.toml. */
+  manifest?: string;
+};
 
 export interface ManagerConfigFile {
   /** Optional override; when omitted, auto `user:arch-os` is used. */

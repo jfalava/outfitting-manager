@@ -25,10 +25,28 @@ outfitting-manager config wizard --strict
 
 ```
 
-| Option              | Description                                                                                                                                                                                                     |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--manifest <path>` | Import profile and file declarations from a manifest in the selected source. The path is relative to the source root. Values are copied into `config.toml`; later manifest edits are not applied automatically. |
-| `--strict`          | Stop at the first package installation failure instead of continuing.                                                                                                                                           |
+| Option              | Description                                                                                                                                                                                               |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--manifest <path>` | Import profile and file declarations from a manifest in the selected source. The path is relative to the source root and is saved as `[source].manifest`, so later manifest edits reach this machine too. |
+| `--strict`          | Stop at the first package installation failure instead of continuing.                                                                                                                                     |
+
+### Follow a manifest
+
+When `[source].manifest` names a manifest, `init` and macOS `apply` read it from the source first and make `config.toml` match it: profiles, Windows shared files, and this platform's backup profiles and credentials come from the manifest, and a declaration the manifest no longer has is removed. Settings only this machine has stay, such as `machine_id`, the selected profiles, `[fleet]`, `[fonts]`, and the backup alert URL. `config.toml` is rewritten only when something changed, and comments in it are not kept.
+
+```toml
+schema = 2
+
+[source]
+repository = "https://github.com/your-account/dotfiles"
+ref = "main"
+manifest = "machines/laptop/outfitting.json"
+
+[windows]
+profiles = ["laptop"]
+```
+
+A file like this is enough to set up a new machine: run `outfitting-manager init` and it fills in the declarations. To change a declaration, edit the manifest; an edit made only in `config.toml` is replaced on the next run. `--no-refresh` with a remote source, and a `--repo` or `OUTFITTING_REPO` checkout, leave `config.toml` as it is.
 
 ## `manifest`
 

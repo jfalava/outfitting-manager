@@ -25,6 +25,7 @@ import {
   parseByorContract,
   normalizeBackups,
   BackupProfileSchema,
+  relativeSourcePath,
 } from "@/source/contract";
 import type { ByorContract } from "@/source/contract";
 import { isProfileName } from "@/source/profile-name";
@@ -67,6 +68,7 @@ const SourceFileSchema = Schema.Struct({
   path: Schema.optionalKey(Schema.NonEmptyString),
   repository: Schema.optionalKey(Schema.NonEmptyString),
   ref: Schema.optionalKey(Schema.NonEmptyString),
+  manifest: Schema.optionalKey(Schema.NonEmptyString),
 });
 
 const ConfigFileSchema = Schema.Struct({
@@ -158,8 +160,12 @@ function normalizeSource(
   if (hasPath === hasRepository || (hasPath && source.ref !== undefined)) {
     throw new Error("config.toml [source] must define either path or repository plus ref.");
   }
+  const manifest =
+    source.manifest === undefined
+      ? {}
+      : { manifest: relativeSourcePath(source.manifest, "config.toml [source].manifest") };
   if (hasPath) {
-    return { kind: "local", path: resolve(dirname(configPath), source.path!.trim()) };
+    return { kind: "local", path: resolve(dirname(configPath), source.path!.trim()), ...manifest };
   }
   if (source.ref === undefined) {
     throw new Error("config.toml [source] remote mode requires both repository and ref.");
@@ -168,6 +174,7 @@ function normalizeSource(
     kind: "remote",
     repository: normalizeGitRepository(source.repository!),
     ref: validateGitRef(source.ref),
+    ...manifest,
   };
 }
 
