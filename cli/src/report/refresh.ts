@@ -21,6 +21,12 @@ const REMOTE_PATH = [
 /** An absolute path that needs no quoting in a shell. */
 const PLAIN_PATH = /^\/[\w./+-]+$/;
 
+/**
+ * An installed Windows build at a drive path that cmd, PowerShell and sh all run unquoted: no
+ * spaces, quotes or characters any of them expands.
+ */
+const WINDOWS_BINARY = /^[A-Za-z]:\\(?:[\w.+-]+\\)*outfitting-manager[\w.+-]*\.exe$/i;
+
 /** A hostname or `user@host`, which ssh cannot mistake for an option. */
 const SSH_TARGET = /^(?:[\w.-]+@)?[\w][\w.-]*$/;
 
@@ -30,6 +36,8 @@ export interface RefreshPlan {
   readonly target: string;
   /** The `ssh` arguments, ending with the remote command. */
   readonly args: ReadonlyArray<string>;
+  /** Whether the remote command reads this machine's sync credentials from stdin. */
+  readonly forwardCredentials: boolean;
 }
 
 /**
@@ -45,9 +53,40 @@ function remoteBinary(reported: string | undefined): string {
 }
 
 /**
+ * The remote command for a machine that reported `windows`. Its sshd hands the command to the
+ * configured default shell, and sessions get only the machine `PATH`, so it must name the
+ * reported binary by its absolute path. A key-based session cannot read Credential Manager,
+ * so the command also reads the sync credentials from stdin.
+ */
+function windowsCommand(machine: string, reported: string, flags: string): string {
+  if (!WINDOWS_BINARY.test(reported)) {
+    throw new Error(
+      `Cannot refresh ${machine} over SSH: it reported the binary \`${reported}\`, and Windows needs an absolute outfitting-manager .exe path with no spaces. Run \`outfitting-manager report --push\` there from the installed CLI.`,
+    );
+  }
+  return `${reported} report --push --credentials-stdin${flags}`;
+}
+
+/**
+ * The command `machine` runs over SSH. Elsewhere than Windows it runs under `/bin/sh` whatever
+ * the login shell is, with the usual tool directories on `PATH`.
+ */
+function remoteCommand(
+  entry: FleetMachine,
+  machine: MachineSection | undefined,
+  refresh: boolean,
+): string {
+  const flags = refresh ? "" : " --no-refresh";
+  if (machine?.platform === "windows") {
+    return windowsCommand(entry.machine, machine.binary, flags);
+  }
+  const report = `${remoteBinary(machine?.binary)} report --push${flags}`;
+  return `/bin/sh -c 'PATH="${REMOTE_PATH.join(":")}:$PATH"; export PATH; exec ${report}'`;
+}
+
+/**
  * How to ask `machine` to report over SSH: the target from `--target`, then `[fleet.targets]` in
- * config.toml, then the Tailscale name the machine reported. The remote command runs under
- * `/bin/sh` whatever the login shell is, with the usual tool directories on `PATH`.
+ * config.toml, then the Tailscale name the machine reported.
  */
 export function planRefresh(
   entry: FleetMachine,
@@ -64,11 +103,6 @@ export function planRefresh(
   if (!SSH_TARGET.test(target)) {
     throw new Error(`Refusing SSH target \`${target}\`: use a hostname or user@host.`);
   }
-  const report = [remoteBinary(machine?.binary), "report", "--push"];
-  if (!options.refresh) {
-    report.push("--no-refresh");
-  }
-  const script = `PATH="${REMOTE_PATH.join(":")}:$PATH"; export PATH; exec ${report.join(" ")}`;
   return {
     target,
     args: [
@@ -78,8 +112,9 @@ export function planRefresh(
       "ConnectTimeout=10",
       "--",
       target,
-      `/bin/sh -c '${script}'`,
+      remoteCommand(entry, machine, options.refresh),
     ],
+    forwardCredentials: machine?.platform === "windows",
   };
 }
 

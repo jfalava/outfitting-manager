@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import type { StdioOptions } from "node:child_process";
 
 import type { Progress } from "@jfalava/ui-effect-cli/progress";
 
@@ -11,6 +12,8 @@ export interface RunCommandOptions {
   inherit?: boolean;
   /** With inherit false, receive stderr line by line instead of capturing it. */
   onStderrLine?: (line: string) => void;
+  /** With inherit false, write this to stdin and close it; stdin is empty otherwise. */
+  input?: string;
 }
 
 export interface RunCommandResult {
@@ -22,6 +25,13 @@ export interface RunCommandResult {
 interface ChildProcessEvents {
   on(event: "error", listener: (error: Error) => void): void;
   on(event: "close", listener: (code: number | null) => void): void;
+}
+
+function stdioFor(inherit: boolean, input: string | undefined): StdioOptions {
+  if (inherit) {
+    return "inherit";
+  }
+  return [input === undefined ? "ignore" : "pipe", "pipe", "pipe"];
 }
 
 /**
@@ -40,8 +50,10 @@ export function runCommand(
     const child = spawn(command, [...args], {
       cwd: options.cwd,
       env: options.env ?? process.env,
-      stdio: inherit ? "inherit" : ["ignore", "pipe", "pipe"],
+      stdio: stdioFor(inherit, options.input),
     }) as ReturnType<typeof spawn> & ChildProcessEvents;
+    // stdin is a pipe only when there is input to write.
+    child.stdin?.end(options.input);
 
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];

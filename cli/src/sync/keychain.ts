@@ -37,8 +37,25 @@ export async function storeWorkerUrl(value: string): Promise<string> {
   return url;
 }
 
+/**
+ * Credentials `report --credentials-stdin` received from `fleet refresh`. They come before the
+ * environment and the OS keychain for this run, and child processes never see them.
+ */
+let forwarded: LockfileCredentials | undefined;
+
+/** Read the Worker URL and token that `fleet refresh` writes to stdin, one per line. */
+export function acceptForwardedCredentials(input: string): void {
+  const [url = "", token = ""] = input.split(/\r?\n/).map((line) => line.trim());
+  if (url === "" || token === "") {
+    throw new Error(
+      "--credentials-stdin needs the sync Worker URL and API token on standard input, one per line.",
+    );
+  }
+  forwarded = { workerUrl: normalizeWorkerUrl(url), token };
+}
+
 export async function baseUrl(): Promise<string> {
-  const fromEnv = envValue("OUTFITTING_SYNC_URL");
+  const fromEnv = forwarded?.workerUrl ?? envValue("OUTFITTING_SYNC_URL");
   if (fromEnv) {
     return normalizeWorkerUrl(fromEnv);
   }
@@ -79,7 +96,7 @@ export const promptAndStoreApiToken = promptCredential(
 ).pipe(Effect.flatMap((token) => tryPromise(() => storeApiToken(token))));
 
 export const apiToken = Effect.gen(function* () {
-  const fromEnv = envValue("OUTFITTING_SYNC_TOKEN");
+  const fromEnv = forwarded?.token ?? envValue("OUTFITTING_SYNC_TOKEN");
   if (fromEnv) {
     return fromEnv;
   }
@@ -104,6 +121,9 @@ export const resolveLockfileCredentials = Effect.gen(function* () {
  * Automatic status reports use it: they must never stop a command to ask for anything.
  */
 export async function configuredCredentials(): Promise<LockfileCredentials | undefined> {
+  if (forwarded !== undefined) {
+    return forwarded;
+  }
   const stored = async (name: string) =>
     inAmpOrb() ? undefined : ((await storedSecret(SECRET_SERVICE, name)) ?? undefined);
   const workerUrl = envValue("OUTFITTING_SYNC_URL") ?? (await stored(URL_SECRET_NAME));

@@ -11,6 +11,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { parseWindowsPackageList } from "@/commands/windows-apply";
 import { runWindowsPackageBatch, windowsPackageCommandArgs } from "@/commands/windows-packages";
 import type { ManagerConfig } from "@/config";
+import { parseUserPath } from "@/platform/user-path";
 import type { RunCommandResult } from "@/process";
 import { parseScoopManifest, updateScoop } from "@/update/scoop";
 import { scoopScriptPath } from "@/update/scoop-command";
@@ -362,6 +363,26 @@ describe("Scoop", () => {
       "pwsh.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\\scoop\\shims\\scoop.ps1 update *",
       "pwsh.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\\scoop\\shims\\scoop.ps1 cleanup *",
     ]);
+  });
+});
+
+describe("user PATH over SSH", () => {
+  test("reads the registered user PATH and expands its variables", () => {
+    const output = [
+      "",
+      String.raw`HKEY_CURRENT_USER\Environment`,
+      String.raw`    Path    REG_EXPAND_SZ    C:\Users\me\scoop\shims;%USERPROFILE%\go\bin;;%NOPE%\bin;C:\Users\me\AppData\Local\Microsoft\WindowsApps;`,
+      "",
+    ].join("\r\n");
+    expect(parseUserPath(output, { USERPROFILE: String.raw`C:\Users\me` })).toEqual([
+      String.raw`C:\Users\me\scoop\shims`,
+      String.raw`C:\Users\me\go\bin`,
+      String.raw`%NOPE%\bin`,
+      String.raw`C:\Users\me\AppData\Local\Microsoft\WindowsApps`,
+    ]);
+    expect(parseUserPath("ERROR: The system was unable to find the specified value.", {})).toEqual(
+      [],
+    );
   });
 });
 

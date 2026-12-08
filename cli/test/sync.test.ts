@@ -111,6 +111,29 @@ describe("sync command helpers", () => {
     );
   });
 
+  test("credentials forwarded on stdin win over the environment for this run", async () => {
+    // A fresh module instance, so the forwarded credentials do not leak into other tests.
+    vi.resetModules();
+    const keychain = await import("@/sync/keychain");
+    vi.stubEnv("OUTFITTING_SYNC_URL", "https://env.example/api");
+    vi.stubEnv("OUTFITTING_SYNC_TOKEN", "env-token");
+    try {
+      expect(() => keychain.acceptForwardedCredentials("https://fleet.example/api\n")).toThrow(
+        "one per line",
+      );
+      expect(() => keychain.acceptForwardedCredentials("http://fleet.example/api\nt\n")).toThrow(
+        "must use HTTPS",
+      );
+      // A Windows pipe may end lines with CRLF.
+      keychain.acceptForwardedCredentials("https://fleet.example/api/\r\nforwarded-token\r\n");
+      const expected = { workerUrl: "https://fleet.example/api", token: "forwarded-token" };
+      expect(await keychain.configuredCredentials()).toEqual(expected);
+      expect(await Effect.runPromise(keychain.resolveLockfileCredentials)).toEqual(expected);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   test("push uses the supplied lockfile credential snapshot", async () => {
     const directory = await mkdtemp(join(tmpdir(), "outfitting-lockfiles-push-test-"));
     const path = join(directory, "flake.lock");

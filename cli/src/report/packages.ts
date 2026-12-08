@@ -129,16 +129,19 @@ const powerShellLiteral = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
 /**
  * Run a PowerShell 7 script that prints UTF-8. The script is passed encoded, so none of it is
- * quoted on the command line.
+ * quoted on the command line. Without `-OutputFormat Text`, an encoded command writes its errors
+ * to the redirected stderr as CLIXML, and an SSH session colors them unless told not to.
  */
 function runPwsh(context: MeasureContext, script: string): Promise<RunCommandResult> {
   const encoded = Buffer.from(
-    `[Console]::OutputEncoding = [Text.Encoding]::UTF8\n${script}`,
+    `[Console]::OutputEncoding = [Text.Encoding]::UTF8\n$PSStyle.OutputRendering = 'PlainText'\n${script}`,
     "utf16le",
   ).toString("base64");
-  return context.run("pwsh.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
-    inherit: false,
-  });
+  return context.run(
+    "pwsh.exe",
+    ["-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", encoded],
+    { inherit: false },
+  );
 }
 
 /** How the WinGet script exits when the Microsoft.WinGet.Client module cannot be loaded. */
