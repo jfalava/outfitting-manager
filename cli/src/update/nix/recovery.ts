@@ -4,8 +4,8 @@ import { dirname, isAbsolute, join } from "node:path";
 
 import { Schema } from "effect";
 
+import { machineStateDir } from "@/config/paths";
 import { isNotFound } from "@/errors";
-import { envValue } from "@/secrets";
 import { isNixRecoveryPhase } from "@/update/nix/types";
 import type { NixRecoveryPhase } from "@/update/nix/types";
 
@@ -50,9 +50,7 @@ async function readOptionalFile(path: string): Promise<string | undefined> {
 }
 
 export function defaultNixRecoveryDir(home = homedir()): string {
-  const xdg = envValue("XDG_STATE_HOME");
-  const stateHome = xdg ?? join(home, ".local", "state");
-  return join(stateHome, "outfitting", "nix-lock-recovery");
+  return join(machineStateDir(home), "nix-lock-recovery");
 }
 
 export async function hasNixRecovery(dir = defaultNixRecoveryDir()): Promise<boolean> {

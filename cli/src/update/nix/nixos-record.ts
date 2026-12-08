@@ -2,13 +2,12 @@ import { mkdir, readFile, realpath, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { machineStateDir } from "@/config/paths";
 import { isNotFound } from "@/errors";
-import { envValue } from "@/secrets";
 
 /** Last NixOS system outfitting-manager activated, used to detect out-of-band switches. */
 export function defaultNixosRecordPath(home = homedir()): string {
-  const stateHome = envValue("XDG_STATE_HOME") ?? join(home, ".local", "state");
-  return join(stateHome, "outfitting", "nixos-activation");
+  return join(machineStateDir(home), "nixos-activation");
 }
 
 export async function recordNixosActivation(

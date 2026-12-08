@@ -7,7 +7,7 @@ sidebar:
 
 **Syntax:** `outfitting-manager report [--push] [--json] [--no-refresh] [--take-over]`
 
-Measure this machine's status and print it. With `--push`, also send it to the [Outfitting API](/docs/api/), where [`fleet`](/docs/cli/fleet/) reads it on any machine. Available on macOS and Linux, including NixOS.
+Measure this machine's status and print it. With `--push`, also send it to the [Outfitting API](/docs/api/), where [`fleet`](/docs/cli/fleet/) reads it on any machine. Available on macOS, Linux (including NixOS) and Windows.
 
 ```sh
 outfitting-manager report --push
@@ -36,8 +36,8 @@ By default `report` refreshes first: it runs `brew update`, fetches the source c
 
 ## Automatic reports
 
-Commands that change this machine also send a report when they finish, whether they succeed or fail: `apply`, `update`, `nix switch`, `nix test`, `nix update`, `nix rollback`, `sync push`, `backups run`, and `backups run-due` when a backup actually ran. Each sends only the sections it can change, and none of them refreshes. These reports never prompt and never change how the command ends. When the API is not configured they say nothing; when it cannot be reached within 5 seconds they print a warning.
+Commands that change this machine also send a report when they finish, whether they succeed or fail: `apply`, `update`, `nix switch`, `nix test`, `nix update`, `nix rollback`, `sync push`, `backups run`, and `backups run-due` when a backup actually ran. On Windows, only `sync push` and the backups commands report. Each sends only the sections it can change, and none of them refreshes. These reports never prompt and never change how the command ends. When the API is not configured they say nothing; when it cannot be reached within 5 seconds they print a warning.
 
 A successful `nix switch` or `nix update` records the source checkout's revision, which the `config` section counts from; `nix rollback` forgets it, because the system it returns to may come from another revision.
 
-Every report is also saved in `~/.local/state/outfitting/status.json` (or under `$XDG_STATE_HOME`). A report that could not be sent goes out with the next one.
+Every report is also saved in `status.json` in this machine's state directory: `~/.local/state/outfitting`, `%LOCALAPPDATA%\outfitting\state` on Windows, or `outfitting` under `$XDG_STATE_HOME` when it is set. A report that could not be sent goes out with the next one.

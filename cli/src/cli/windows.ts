@@ -6,6 +6,7 @@ import { makeDebugCommand } from "@/commands/debug";
 import { makeWindowsDiffCommand } from "@/commands/diff";
 import { fontsCommand } from "@/commands/fonts";
 import { provisionCommand } from "@/commands/provision";
+import { fleetCommand, reportCommand } from "@/commands/report";
 import { makeSelfUpdateCommand } from "@/commands/self-update";
 import { windowsInitCommand } from "@/commands/setup/windows";
 import { sourceCommand } from "@/commands/source";
@@ -33,6 +34,8 @@ export const makeWindowsRootCommand = (currentVersion: string) =>
       windowsApplyCommand,
       ...windowsPackageCommands,
       syncCommand,
+      reportCommand,
+      fleetCommand,
       makeStatusCommand("windows"),
       fontsCommand,
       provisionCommand,

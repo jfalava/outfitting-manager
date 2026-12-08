@@ -56,7 +56,7 @@ outfitting-manager sync push nix ./saved-flake.lock
 | `--if-match <sha256>` | Push only if the saved version still has this SHA-256 hash. Use with one kind.     |
 | `--take-over`         | Reclaim this machine ID from the machine that holds it, such as after a reinstall. |
 
-Each push carries this machine's fingerprint, a random ID kept in `~/.local/state/outfitting/fingerprint`. The service refuses a push to a machine ID that another machine's fingerprint holds, so two machines cannot overwrite each other's lock files by sharing an ID. After a reinstall, the new fingerprint is refused the same way; push once with `--take-over` to reclaim the ID.
+Each push carries this machine's fingerprint, a random ID kept in `fingerprint` in the machine's [state directory](/docs/cli/report/) (`~/.local/state/outfitting`, or `%LOCALAPPDATA%\outfitting\state` on Windows). The service refuses a push to a machine ID that another machine's fingerprint holds, so two machines cannot overwrite each other's lock files by sharing an ID. After a reinstall, the new fingerprint is refused the same way; push once with `--take-over` to reclaim the ID.
 
 ## `pull`
 
