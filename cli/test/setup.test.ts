@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -82,6 +82,59 @@ describe("runSetup", () => {
 
     expect(await readdir(stateRoot)).toEqual(["config.toml"]);
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  test("keeps config.toml declarations equal to [source].manifest and local settings intact", async () => {
+    const stateRoot = await tempDir("outfitting-manifest-import-");
+    const repo = await localByorRepo();
+    await writeFile(join(repo, "other.txt"), "git\n");
+    await mkdir(join(repo, "machine"));
+    const writeManifest = (manifest: string) =>
+      writeFile(
+        join(repo, "machine", "outfitting.json"),
+        JSON.stringify({ schema: 3, profiles: { desk: { linux: { apt: { manifest } } } } }),
+      );
+    const configPath = join(stateRoot, "config.toml");
+    const local = [
+      "schema = 2",
+      'machine_id = "desk-box"',
+      "[source]",
+      `path = ${JSON.stringify(repo)}`,
+      'manifest = "machine/outfitting.json"',
+      "[linux]",
+      'profile = "desk"',
+      "[fleet.targets]",
+      'other = "user@other"',
+    ].join("\n");
+    const setup = () =>
+      Effect.runPromise(runSetup({ platform: "linux", stateRoot, skipSymlinks: true }));
+
+    // A config with only local settings gets its declarations from the manifest.
+    await writeManifest("packages.txt");
+    await writeFile(configPath, `${local}\n`);
+    await setup();
+    let config = await loadConfig({ stateRoot });
+    expect(config.declarations?.profiles).toEqual({
+      desk: { linux: { apt: { manifest: "packages.txt" } } },
+    });
+
+    // A manifest edit reaches config.toml, and a profile only config.toml declares is removed.
+    await writeManifest("other.txt");
+    await writeFile(
+      configPath,
+      `${local}\n[profiles.desk.linux.apt]\nmanifest = "packages.txt"\n[profiles.stale.windows.winget]\nmanifest = "packages.txt"\n`,
+    );
+    await setup();
+    config = await loadConfig({ stateRoot });
+    expect(config.declarations?.profiles).toEqual({
+      desk: { linux: { apt: { manifest: "other.txt" } } },
+    });
+    expect(config).toMatchObject({
+      machineId: "desk-box",
+      linux: { profile: "desk" },
+      fleet: { targets: { other: "user@other" } },
+      source: { kind: "local", manifest: "machine/outfitting.json" },
+    });
   });
 
   test("fails before setup when profile declarations are absent", async () => {

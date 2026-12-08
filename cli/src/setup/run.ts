@@ -9,8 +9,10 @@ import { hostPlatform } from "@/platform";
 import type { HostPlatform } from "@/platform";
 import type { runCommand } from "@/process";
 import { envValue } from "@/secrets";
+import { importConfiguredManifest } from "@/setup/manifest";
+import type { ManifestImport } from "@/setup/manifest";
 import { syncByorSparseSource, validateBackups } from "@/setup/source";
-import { validateByorSource } from "@/source/contract";
+import { backupPlatformFor, validateByorSource } from "@/source/contract";
 import type { ByorContract } from "@/source/contract";
 import { ui } from "@/ui";
 
@@ -120,11 +122,44 @@ function validateLocalSource(root: string, source: ResolvedSetupSource) {
   });
 }
 
+/**
+ * Copy `[source] manifest` declarations into config.toml. A `--repo`/OUTFITTING_REPO override
+ * is for one invocation, so it never rewrites the file; offline runs keep the declarations.
+ */
+async function importDeclarations(options: SetupOptions): Promise<ManifestImport> {
+  const config =
+    options.config ??
+    (await loadConfig({
+      stateRoot: options.stateRoot,
+      configPath: options.configPath,
+      machineId: options.machineId,
+    }));
+  const offline = options.offline === true || options.refreshSource === false;
+  if (
+    (options.repo ?? envValue("OUTFITTING_REPO")) !== undefined ||
+    (offline && config.source?.kind === "remote")
+  ) {
+    return { config };
+  }
+  return importConfiguredManifest(config, backupPlatformFor(setupPlatform(options)), {
+    run: options.run,
+    fetcher: options.fetcher,
+  });
+}
+
 /** Materialize the selected source, state root, config, and optional nix symlinks. */
 export const runSetup = (options: SetupOptions = {}) =>
   Effect.gen(function* () {
-    const source = yield* tryPromise(() => resolveSetupSource(options));
+    const imported = yield* tryPromise(() => importDeclarations(options));
+    const source = yield* tryPromise(() =>
+      resolveSetupSource({ ...options, config: imported.config }),
+    );
     const { config } = source;
+    if (imported.updatedFrom !== undefined) {
+      yield* Console.log(
+        ui.success(`Declarations updated from ${imported.updatedFrom}: ${config.configPath}`),
+      );
+    }
     yield* tryPromise(() => ensureStateRoot(config.stateRoot));
     yield* Console.log(ui.success(`State root ready: ${config.stateRoot}`));
     yield* Console.log(ui.muted(`machine id: ${config.machineId}`));

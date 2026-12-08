@@ -19,12 +19,12 @@ import type { BackupsConfig, FleetConfig, FontsConfig, ManagerConfig } from "@/c
 import { publishValidatedConfig } from "@/config/write";
 import { toError, tryPromise } from "@/effect";
 import { CliFailure, isNotFound, errorMessage } from "@/errors";
-import { classifyGitHubRepository, readGitHubFile } from "@/fetch/github";
 import { hostPlatform } from "@/platform";
 import type { HostPlatform } from "@/platform";
 import { envValue } from "@/secrets";
+import { importedBackups, readSourceManifest } from "@/setup/manifest";
+import type { ManifestLocation } from "@/setup/manifest";
 import { runSetup } from "@/setup/run";
-import { readGitFile } from "@/setup/source";
 import {
   BYOR_CONTRACT_PATH,
   BYOR_CONTRACT_SCHEMA,
@@ -33,8 +33,6 @@ import {
   normalizeBackups,
   normalizeBackupPath,
   parseByorContract,
-  parseByorContractJson,
-  readByorContractFile,
   relativeSourcePath,
   profileNames,
   isWithinSourcePath,
@@ -42,14 +40,12 @@ import {
   windowsSharedArtifacts,
 } from "@/source/contract";
 import type {
-  ByorBackupsDeclaration,
   ByorContract,
   ByorProfileDeclaration,
   ByorWindowsShared,
   LinuxProfileDeclaration,
   MacosProfileDeclaration,
   NixosProfileDeclaration,
-  BackupPlatform,
 } from "@/source/contract";
 import { discoverNixSourcePaths, missingSourcePathFromNixError } from "@/source/nix-dependencies";
 import { ui } from "@/ui";
@@ -58,7 +54,9 @@ import { applyLinux } from "@/update/linux";
 import { buildNixSystem } from "@/update/nix/build";
 import { updateNix } from "@/update/nix/run";
 
-type WizardSource = { path: string } | { repository: string; ref: string };
+type WizardSource = ({ path: string } | { repository: string; ref: string }) & {
+  manifest?: string;
+};
 
 interface WizardConfigDocument {
   schema: 2;
@@ -767,42 +765,6 @@ export function buildWizardConfigDocument(
   return document;
 }
 
-function importedBackups(
-  manifest: ByorContract | undefined,
-  existing: BackupsConfig | undefined,
-  platform: BackupPlatform,
-): BackupsConfig | undefined {
-  if (manifest === undefined) {
-    return existing;
-  }
-  const declaration: ByorBackupsDeclaration = manifest.backups ?? {
-    defaultProfile: "",
-    profiles: {},
-  };
-  const profiles = Object.fromEntries(
-    Object.entries(existing?.profiles ?? {}).filter(([, profile]) => profile.platform !== platform),
-  );
-  const imported = Object.entries(declaration.profiles).filter(
-    ([, entry]) => entry.platform === platform,
-  );
-  for (const [name, profile] of imported) {
-    if (profiles[name] !== undefined) {
-      throw new Error(`Backup profile ${name} conflicts with an unrelated platform.`);
-    }
-    profiles[name] = profile;
-  }
-  const preferred = declaration.defaultProfile;
-  const profile = Object.hasOwn(profiles, preferred) ? preferred : Object.keys(profiles)[0];
-  if (profile === undefined) {
-    return undefined;
-  }
-  const config: BackupsConfig = { ...existing, profile, profiles };
-  if (imported.length > 0 && declaration.credentials !== undefined) {
-    config.credentials = declaration.credentials;
-  }
-  return config;
-}
-
 function backupSetupPrompt(document: WizardConfigDocument, host: HostPlatform, root?: string) {
   const platform = backupPlatformFor(host);
   return Effect.gen(function* () {
@@ -961,17 +923,23 @@ function sourceSetupPrompt(configPath: string, existing?: ExistingWizardConfig) 
   });
 }
 
-function manifestPathPrompt(localRoot: string | undefined, explicitPath?: string) {
+function manifestPathPrompt(
+  localRoot: string | undefined,
+  explicitPath?: string,
+  existingPath?: string,
+) {
   if (explicitPath !== undefined) {
     return Effect.try({
       try: () => relativeSourcePath(explicitPath, "BYOR manifest path", localRoot),
       catch: errorMessage,
     });
   }
-  return confirmPrompt("Import declarations from a repo-side manifest?").pipe(
+  return confirmPrompt("Import declarations from a repo-side manifest?", {
+    initial: existingPath !== undefined,
+  }).pipe(
     Effect.flatMap((importManifest) =>
       importManifest
-        ? requiredTextPrompt("Repo-relative manifest path", BYOR_CONTRACT_PATH, {
+        ? requiredTextPrompt("Repo-relative manifest path", existingPath ?? BYOR_CONTRACT_PATH, {
             normalize: (value) => relativeSourcePath(value, "BYOR manifest path", localRoot),
           })
         : Effect.void,
@@ -979,37 +947,31 @@ function manifestPathPrompt(localRoot: string | undefined, explicitPath?: string
   );
 }
 
-async function readSourceManifest(
-  source: WizardSource,
-  localRoot: string | undefined,
-  path: string,
-): Promise<ByorContract> {
+function manifestLocation(source: WizardSource, localRoot: string | undefined): ManifestLocation {
   if (localRoot !== undefined) {
-    return readByorContractFile(localRoot, path);
+    return { root: localRoot };
   }
   if (!("repository" in source)) {
     throw new Error("A local repository root is required to read its manifest.");
   }
-  const repository = classifyGitHubRepository(source.repository);
-  if (repository !== undefined) {
-    const file = await readGitHubFile({ repository, ref: source.ref, path });
-    return parseByorContractJson(new TextDecoder().decode(file.body), path);
-  }
-  return parseByorContractJson(
-    await readGitFile({ repository: source.repository, ref: source.ref, path }),
-    path,
-  );
+  return source;
 }
 
 function interview(platform: HostPlatform, explicitManifestPath?: string) {
   return Effect.gen(function* () {
     const { configPath, existing, machineId } = yield* configLocationPrompt();
     const { source, localRoot } = yield* sourceSetupPrompt(configPath, existing);
-    const manifestPath = yield* manifestPathPrompt(localRoot, explicitManifestPath);
+    const manifestPath = yield* manifestPathPrompt(
+      localRoot,
+      explicitManifestPath,
+      existing?.document.source?.manifest,
+    );
     const manifest =
       manifestPath === undefined
         ? undefined
-        : yield* tryPromise(() => readSourceManifest(source, localRoot, manifestPath));
+        : yield* tryPromise(() =>
+            readSourceManifest(manifestLocation(source, localRoot), manifestPath),
+          );
     const { contract, profiles } = yield* profileSetupPrompt(platform, existing, manifest).pipe(
       Effect.provideService(WizardSourceRoot, localRoot),
     );
@@ -1020,7 +982,8 @@ function interview(platform: HostPlatform, explicitManifestPath?: string) {
       machineId,
       platform,
       profiles,
-      source,
+      // Recorded so init keeps config.toml's declarations equal to the manifest's.
+      source: manifestPath === undefined ? source : { ...source, manifest: manifestPath },
       localRoot,
       existing,
     } satisfies WizardAnswers;
