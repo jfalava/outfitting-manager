@@ -490,6 +490,7 @@ describe("fleet refresh", () => {
   test("runs the reported binary under /bin/sh, or outfitting-manager from PATH", () => {
     const plan = planRefresh(entry({}), {}, { refresh: false });
     expect(plan.args.slice(-3, -1)).toEqual(["--", "jfa-mac-mini"]);
+    expect(plan.forwardCredentials).toBe(false);
     expect(remote(plan.args)).toMatch(
       /^\/bin\/sh -c 'PATH=".*\$HOME\/\.local\/bin.*:\$PATH"; export PATH; exec \/Users\/me\/\.local\/bin\/outfitting-manager report --push --no-refresh'$/,
     );
@@ -497,6 +498,33 @@ describe("fleet refresh", () => {
     for (const binary of ["/home/me/.bun/bin/bun", "/opt/it's/outfitting-manager"]) {
       const command = remote(planRefresh(entry({ binary }), {}, { refresh: true }).args);
       expect(command).toMatch(/exec outfitting-manager report --push'$/);
+    }
+  });
+
+  test("runs a Windows machine's reported .exe by its absolute path, without a shell wrapper", () => {
+    const binary = String.raw`C:\Users\me\AppData\Local\Programs\OutfittingManager\outfitting-manager.exe`;
+    const windows = { platform: "windows", binary, tailscale_name: "jfa-windows" };
+    const plan = planRefresh(entry(windows), {}, { refresh: false });
+    // Its session cannot read Credential Manager, so it reads this machine's from stdin.
+    expect(plan.args.slice(-3)).toEqual([
+      "--",
+      "jfa-windows",
+      `${binary} report --push --credentials-stdin --no-refresh`,
+    ]);
+    expect(plan.forwardCredentials).toBe(true);
+    // sshd starts sessions with only the machine PATH, which has no outfitting-manager, and cmd
+    // splits a path at spaces and expands % and &, so there is no fallback.
+    for (const bad of [
+      String.raw`C:\Users\Jane Doe\AppData\Local\Programs\OutfittingManager\outfitting-manager.exe`,
+      String.raw`C:\Users\me\.bun\bin\bun.exe`,
+      String.raw`C:\Users\%USERNAME%\outfitting-manager.exe`,
+      String.raw`C:\a&calc\outfitting-manager.exe`,
+      String.raw`outfitting-manager.exe`,
+      "/Users/me/.local/bin/outfitting-manager",
+    ]) {
+      expect(() => planRefresh(entry({ ...windows, binary: bad }), {}, { refresh: true })).toThrow(
+        /Cannot refresh jfa-mac-mini over SSH/,
+      );
     }
   });
 

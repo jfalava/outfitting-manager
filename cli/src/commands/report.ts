@@ -10,6 +10,8 @@ import { readFleet } from "@/report/fleet";
 import { pushStatus } from "@/report/push";
 import { planRefresh, refreshingMessage, refuseRefresh } from "@/report/refresh";
 import { measureSections, SECTIONS, warnFailures } from "@/report/report";
+import { resolveLockfileCredentials } from "@/sync";
+import { useForwardedCredentials } from "@/sync/keychain";
 import { ui } from "@/ui";
 
 import packageJson from "../../package.json" with { type: "json" };
@@ -55,10 +57,32 @@ export const reportCommand = Command.make(
         "With --push, reclaim this machine ID from the machine that holds it, such as after a reinstall.",
       ),
     ),
+    credentialsStdin: Flag.Boolean("credentials-stdin").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        "With --push, read the sync Worker URL and API token from standard input, one per line, instead of the OS keychain. fleet refresh sends them to Windows machines.",
+      ),
+    ),
   },
-  Effect.fn("cli.report")(function* ({ push, json: asJson, noRefresh, takeOver }) {
+  Effect.fn("cli.report")(function* ({
+    push,
+    json: asJson,
+    noRefresh,
+    takeOver,
+    credentialsStdin,
+  }) {
     if (takeOver && !push) {
       return yield* new CliFailure({ message: "--take-over only applies with --push." });
+    }
+    if (credentialsStdin) {
+      if (!push) {
+        return yield* new CliFailure({ message: "--credentials-stdin only applies with --push." });
+      }
+      const input = yield* tryPromise(() => Bun.stdin.text());
+      yield* Effect.try({
+        try: () => useForwardedCredentials(input),
+        catch: (error) => new CliFailure({ message: errorMessage(error) }),
+      });
     }
     const { machineId: machine } = yield* tryPromise(() => loadConfig());
     const { sections, failures } = yield* measureSections(SECTIONS, {
@@ -127,11 +151,20 @@ const askToReport = (
     const heading = ui.heading(refreshingMessage(machine, plan.target));
     // Keep stdout pure JSON when it is being parsed.
     yield* asJson ? Console.error(heading) : Console.log(heading);
+    // Every machine shares one token, so a machine that cannot read its own keychain over SSH
+    // gets this one's, through ssh's stdin rather than a command line or a file.
+    const input = plan.forwardCredentials
+      ? yield* Effect.map(
+          resolveLockfileCredentials,
+          ({ workerUrl, token }) => `${workerUrl}\n${token}\n`,
+        )
+      : undefined;
     // The remote report's own view repeats what this command prints after it, so keep its
     // stdout for diagnosing a failure and stream its stderr (progress, warnings, ssh errors).
     const ssh = yield* tryPromise(() =>
       runCommand("ssh", plan.args, {
         inherit: false,
+        input,
         onStderrLine: (line) => process.stderr.write(`${line}\n`),
       }),
     );

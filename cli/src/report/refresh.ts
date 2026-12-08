@@ -21,6 +21,12 @@ const REMOTE_PATH = [
 /** An absolute path that needs no quoting in a shell. */
 const PLAIN_PATH = /^\/[\w./+-]+$/;
 
+/**
+ * An installed Windows build at a drive path that cmd, PowerShell and sh all run unquoted: no
+ * spaces, quotes or characters any of them expands.
+ */
+const WINDOWS_BINARY = /^[A-Za-z]:\\(?:[\w.+-]+\\)*outfitting-manager[\w.+-]*\.exe$/i;
+
 /** A hostname or `user@host`, which ssh cannot mistake for an option. */
 const SSH_TARGET = /^(?:[\w.-]+@)?[\w][\w.-]*$/;
 
@@ -30,6 +36,8 @@ export interface RefreshPlan {
   readonly target: string;
   /** The `ssh` arguments, ending with the remote command. */
   readonly args: ReadonlyArray<string>;
+  /** Whether the remote command reads this machine's sync credentials from stdin. */
+  readonly forwardCredentials: boolean;
 }
 
 /**
@@ -45,9 +53,25 @@ function remoteBinary(reported: string | undefined): string {
 }
 
 /**
+ * The remote command for a machine that reported `windows`. Its sshd hands the command to the
+ * configured default shell, and sessions get only the machine `PATH`, so it must name the
+ * reported binary by its absolute path. A key-based session cannot read Credential Manager,
+ * so the command also reads the sync credentials from stdin.
+ */
+function windowsCommand(machine: string, reported: string | undefined): string {
+  if (reported === undefined || !WINDOWS_BINARY.test(reported)) {
+    throw new Error(
+      `Cannot refresh ${machine} over SSH: it reported the binary \`${reported ?? "(none)"}\`, and Windows needs an absolute outfitting-manager .exe path with no spaces. Run \`outfitting-manager report --push\` there from the installed CLI.`,
+    );
+  }
+  return reported;
+}
+
+/**
  * How to ask `machine` to report over SSH: the target from `--target`, then `[fleet.targets]` in
- * config.toml, then the Tailscale name the machine reported. The remote command runs under
- * `/bin/sh` whatever the login shell is, with the usual tool directories on `PATH`.
+ * config.toml, then the Tailscale name the machine reported. On Windows the remote command is the
+ * reported binary's absolute path; elsewhere it runs under `/bin/sh` whatever the login shell is,
+ * with the usual tool directories on `PATH`.
  */
 export function planRefresh(
   entry: FleetMachine,
@@ -64,7 +88,15 @@ export function planRefresh(
   if (!SSH_TARGET.test(target)) {
     throw new Error(`Refusing SSH target \`${target}\`: use a hostname or user@host.`);
   }
-  const report = [remoteBinary(machine?.binary), "report", "--push"];
+  const windows = machine?.platform === "windows";
+  const report = [
+    windows ? windowsCommand(entry.machine, machine?.binary) : remoteBinary(machine?.binary),
+    "report",
+    "--push",
+  ];
+  if (windows) {
+    report.push("--credentials-stdin");
+  }
   if (!options.refresh) {
     report.push("--no-refresh");
   }
@@ -78,8 +110,9 @@ export function planRefresh(
       "ConnectTimeout=10",
       "--",
       target,
-      `/bin/sh -c '${script}'`,
+      windows ? report.join(" ") : `/bin/sh -c '${script}'`,
     ],
+    forwardCredentials: windows,
   };
 }
 

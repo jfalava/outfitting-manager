@@ -11,6 +11,8 @@ export interface RunCommandOptions {
   inherit?: boolean;
   /** With inherit false, receive stderr line by line instead of capturing it. */
   onStderrLine?: (line: string) => void;
+  /** With inherit false, write this to stdin and close it; stdin is empty otherwise. */
+  input?: string;
 }
 
 export interface RunCommandResult {
@@ -40,8 +42,13 @@ export function runCommand(
     const child = spawn(command, [...args], {
       cwd: options.cwd,
       env: options.env ?? process.env,
-      stdio: inherit ? "inherit" : ["ignore", "pipe", "pipe"],
+      stdio: inherit
+        ? "inherit"
+        : [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     }) as ReturnType<typeof spawn> & ChildProcessEvents;
+    if (!inherit && options.input !== undefined) {
+      child.stdin?.end(options.input);
+    }
 
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
