@@ -146,7 +146,7 @@ jobs:
             | awk -v ref="${GITHUB_REF_NAME}" '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && $0 != ref { n++ } END { print n + 0 }')
           echo "needed=$([ "${earlier}" -eq 0 ] && echo true || echo false)" >> "${GITHUB_OUTPUT}"
 
-      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: dist/*
           generate_release_notes: true
@@ -154,7 +154,7 @@ jobs:
 
       - name: Publish the cli-v bridge release
         if: steps.bridge.outputs.needed == 'true'
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: cli-${{ github.ref_name }}
           target_commitish: ${{ github.sha }}
