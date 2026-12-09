@@ -14,6 +14,7 @@ import { runCli } from "@/cli/run";
 import type { runCommand } from "@/process";
 import { formatRestarts } from "@/report/display";
 import { findRestarts, restartsAfterRun } from "@/report/restarts";
+import type { WindowsSnapshot } from "@/report/restarts";
 
 const originalExitCode = process.exitCode;
 beforeEach(() => {
@@ -208,10 +209,106 @@ test("flags programs from a Nix generation a switch replaced, not dev shells or 
   ]);
 });
 
-test("checks nothing on Windows", async () => {
-  const run = vi.fn<typeof runCommand>();
-  await expect(findRestarts({ platform: "windows", run })).resolves.toBeUndefined();
-  expect(run).not.toHaveBeenCalled();
+test("finds Windows programs moved aside or left on an old Scoop version, and pending replacements", async () => {
+  const REX = String.raw`C:\Users\me\AppData\Local\Rex\rex.exe`;
+  const SCOOP = String.raw`C:\Users\me\scoop\apps`;
+  const VENDOR = String.raw`C:\Program Files\Vendor`;
+  const snapshot: WindowsSnapshot = {
+    processes: [
+      // Windows lets a running program be renamed, not replaced: updaters move it aside.
+      { pid: 10, launchPath: REX, path: `${REX}.old-123` },
+      { pid: 11, launchPath: REX, path: `${REX}.old-123` },
+      {
+        pid: 12,
+        launchPath: String.raw`C:\Tools\gone.exe`,
+        path: String.raw`C:\Config.Msi\3f2a.rbf`,
+      },
+      // Paths differ only in case: the same file.
+      {
+        pid: 13,
+        launchPath: String.raw`C:\PROGRAM FILES\App\app.exe`,
+        path: String.raw`C:\Program Files\App\app.exe`,
+      },
+      { pid: 20, launchPath: `${SCOOP}\\jq\\1.7.1\\jq.exe`, path: `${SCOOP}\\jq\\1.7.1\\jq.exe` },
+      {
+        pid: 21,
+        launchPath: `${SCOOP}\\fzf\\0.75.0\\fzf.exe`,
+        path: `${SCOOP}\\fzf\\0.75.0\\fzf.exe`,
+      },
+      {
+        pid: 22,
+        launchPath: `${VENDOR}\\apps\\tool\\bin\\tool.exe`,
+        path: `${VENDOR}\\apps\\tool\\bin\\tool.exe`,
+      },
+      // A volume without a drive letter, and this process, which `self-update` moves aside.
+      { pid: 30, launchPath: undefined, path: String.raw`C:\mnt\data\tool.exe` },
+      {
+        pid: 99,
+        launchPath: String.raw`C:\bin\outfitting-manager.exe`,
+        path: String.raw`C:\bin\outfitting-manager.exe.old-99`,
+      },
+    ],
+    allUsers: false,
+    pendingRenames: [
+      // Leftovers: the new file is gone, so nothing waits.
+      String.raw`*1\??\C:\Windows\System32\spool\drivers\x64\3\New\UNIDRV.DLL`,
+      String.raw`*1\??\C:\Windows\System32\spool\drivers\x64\3\UNIDRV.DLL`,
+      `\\??\\${VENDOR}\\core.dll.new`,
+      `!\\??\\${VENDOR}\\core.dll`,
+      `*1\\??\\${VENDOR}\\ui.dll.new`,
+      `!\\??\\${VENDOR}\\ui.dll`,
+      // A delete only removes a leftover.
+      String.raw`*2\??\C:\Program Files\OneDrive\Update\OneDriveSetup.exe`,
+      "",
+      "",
+      "",
+    ],
+    rebootKeys: [
+      String.raw`SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending`,
+    ],
+  };
+  const onDisk = new Set([REX, `${VENDOR}\\core.dll.new`, `${VENDOR}\\ui.dll.new`]);
+  const currents: Record<string, string> = {
+    [`${SCOOP}\\jq\\current`]: `${SCOOP}\\jq\\1.8.2`,
+    [`${SCOOP}\\fzf\\current`]: `${SCOOP}\\fzf\\0.75.0`,
+  };
+  const options = {
+    platform: "windows" as const,
+    pid: 99,
+    changedAt: async (path: string) => (onDisk.has(path) ? 1 : undefined),
+    realpath: async (path: string) => currents[path] ?? Promise.reject(new Error("ENOENT")),
+  };
+  await expect(
+    findRestarts({ ...options, windowsSnapshot: async () => snapshot }),
+  ).resolves.toEqual({
+    reboot_required: true,
+    all_users: false,
+    programs: [
+      { name: "Windows", reason: "component updates wait for a restart" },
+      { name: VENDOR, reason: "2 files replaced at restart" },
+      {
+        name: "gone",
+        pid: 12,
+        path: String.raw`C:\Tools\gone.exe`,
+        reason: "program file moved since start",
+      },
+      {
+        name: "jq",
+        pid: 20,
+        path: `${SCOOP}\\jq\\1.7.1\\jq.exe`,
+        running: "1.7.1",
+        installed: "1.8.2",
+        reason: "newer Scoop version installed",
+      },
+      { name: "rex", pid: 10, path: REX, reason: "program file replaced since start" },
+    ],
+  });
+  const quiet = { processes: [], allUsers: true, pendingRenames: [], rebootKeys: [] };
+  await expect(findRestarts({ ...options, windowsSnapshot: async () => quiet })).resolves.toEqual({
+    reboot_required: false,
+    all_users: true,
+    programs: [],
+  });
 });
 
 /** A directory standing in for `/`, holding the given files and directories. */
@@ -415,7 +512,7 @@ test("says when only this user's processes were checked", () => {
   const lines = (section: RestartsSection) =>
     stripVTControlCharacters(formatRestarts(section).join("\n"));
   expect(lines({ all_users: false, programs: [] })).toBe(
-    "  Restarts: none needed (your processes only; system services need sudo)",
+    "  Restarts: none needed (your processes only; system services need sudo or an elevated administrator)",
   );
   expect(lines({ all_users: true, programs: [] })).toBe("  Restarts: none needed");
 });

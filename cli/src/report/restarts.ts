@@ -1,6 +1,6 @@
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir, release, userInfo } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, win32 } from "node:path";
 
 import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
 import type { StatusSession } from "@jfalava/ui-effect-cli/status";
@@ -34,6 +34,27 @@ export interface FindRestartsOptions {
   readonly root?: string;
   /** Linux: the running kernel's release, as `uname -r` prints it. */
   readonly kernelRelease?: string;
+  /** Windows: the processes and reboot signals to check; see `WindowsSnapshot`. */
+  readonly windowsSnapshot?: () => Promise<WindowsSnapshot>;
+}
+
+/** What the Windows check reads from the system. */
+export interface WindowsSnapshot {
+  readonly processes: ReadonlyArray<WindowsProcess>;
+  /** Whether every process could be opened, which takes an elevated administrator. */
+  readonly allUsers: boolean;
+  /** `PendingFileRenameOperations`: source and destination pairs; an empty destination deletes. */
+  readonly pendingRenames: ReadonlyArray<string>;
+  /** The keys of `WINDOWS_REBOOT_KEYS` that exist. */
+  readonly rebootKeys: ReadonlyArray<string>;
+}
+
+/** A Windows process: the path it started from and the path its program file has now. */
+export interface WindowsProcess {
+  readonly pid: number;
+  /** `undefined` when the volume has no drive letter, such as one mounted in a folder. */
+  readonly launchPath: string | undefined;
+  readonly path: string;
 }
 
 /** Store paths the Nix profiles point at now, and those of every older generation. */
@@ -204,6 +225,10 @@ function fileFinding(
     : { pid: entry.pid, path: entry.path, ...versions, reason };
 }
 
+/** A program's name: its app bundle's, or its executable's, without `.app` or `.exe`. */
+const unixName = (path: string) => basename(path).replace(/\.app$/, "");
+const windowsName = (path: string) => win32.basename(path).replace(/\.exe$/i, "");
+
 /** The outermost app bundle the executable is in, so an app and its helpers are one program. */
 const programPath = (path: string) => {
   const end = path.indexOf(".app/");
@@ -218,6 +243,7 @@ const programPath = (path: string) => {
 function programs(
   findings: ReadonlyArray<Finding>,
   apps: ReadonlyArray<{ bundle: string; pid: number }>,
+  nameOf: (path: string) => string,
 ) {
   const byKey = new Map<string, RestartProgram>();
   for (const { path, pid, unit, ...finding } of findings) {
@@ -225,7 +251,7 @@ function programs(
     const known = byKey.get(key);
     if (known === undefined || (known.running === undefined && finding.running !== undefined)) {
       byKey.set(key, {
-        name: unit ?? basename(key).replace(/\.app$/, ""),
+        name: unit ?? nameOf(key),
         pid: apps.find((app) => app.bundle === key)?.pid ?? known?.pid ?? pid,
         path: unit === undefined ? key : path,
         ...finding,
@@ -623,19 +649,285 @@ async function findLinuxRestarts(options: FindRestartsOptions): Promise<Restarts
     ...(await deletedFileFindings(processes, options.changedAt ?? changedAtOnDisk)),
     ...(await staleNixFindings(processes, run, resolve, { ...options, nixGenerations })),
   ];
-  const section = { all_users: allUsers, programs: [...reboot.rows, ...programs(findings, [])] };
+  const section = {
+    all_users: allUsers,
+    programs: [...reboot.rows, ...programs(findings, [], unixName)],
+  };
   return reboot.required === undefined ? section : { reboot_required: reboot.required, ...section };
 }
 
-/** Programs still running code an update replaced; `undefined` on Windows. */
-export async function findRestarts(
-  options: FindRestartsOptions = {},
-): Promise<RestartsSection | undefined> {
+/** Keys under `HKEY_LOCAL_MACHINE` that exist only while Windows waits for a restart. */
+const WINDOWS_REBOOT_KEYS = {
+  "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending": {
+    name: "Windows",
+    reason: "component updates wait for a restart",
+  },
+  "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired": {
+    name: "Windows Update",
+    reason: "updates wait for a restart",
+  },
+} satisfies Record<string, RestartProgram>;
+const SESSION_MANAGER = String.raw`SYSTEM\CurrentControlSet\Control\Session Manager`;
+const HKEY_LOCAL_MACHINE = -0x7f_ff_ff_fe;
+const PROCESS_QUERY_LIMITED_INFORMATION = 0x10_00;
+const PROCESS_NAME_NATIVE = 1;
+const RRF_RT_REG_MULTI_SZ = 0x20;
+const KEY_READ = 0x2_00_19;
+/** Idle has no program and opens for nobody. */
+const IDLE_PID = 0;
+
+const wide = (text: string) => Buffer.from(`${text}\0`, "utf16le");
+const fromWide = (buffer: Uint16Array, length: number) =>
+  new TextDecoder("utf-16le").decode(buffer.subarray(0, length));
+
+/** kernel32, loaded on first use like libproc on macOS. */
+async function kernel32() {
+  const { dlopen, FFIType } = await import("bun:ffi");
+  return dlopen("kernel32.dll", {
+    K32EnumProcesses: { args: [FFIType.ptr, FFIType.u32, FFIType.ptr], returns: FFIType.i32 },
+    OpenProcess: { args: [FFIType.u32, FFIType.i32, FFIType.u32], returns: FFIType.ptr },
+    CloseHandle: { args: [FFIType.ptr], returns: FFIType.i32 },
+    QueryFullProcessImageNameW: {
+      args: [FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.ptr],
+      returns: FFIType.i32,
+    },
+    QueryDosDeviceW: { args: [FFIType.ptr, FFIType.ptr, FFIType.u32], returns: FFIType.u32 },
+  }).symbols;
+}
+type Kernel32 = Awaited<ReturnType<typeof kernel32>>;
+
+/** `\Device\HarddiskVolume3\x` → `C:\x`, or `undefined` for a volume without a drive letter. */
+function win32Paths(symbols: Kernel32) {
+  const target = new Uint16Array(1024);
+  const devices = new Map([[String.raw`\device\mup`, "\\"]]);
+  for (const letter of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+    const length = symbols.QueryDosDeviceW(wide(`${letter}:`), target, target.length);
+    const device = fromWide(target, length).split("\0")[0] ?? "";
+    if (device !== "") {
+      devices.set(device.toLowerCase(), `${letter}:`);
+    }
+  }
+  return (native: string) => {
+    const device = native.split("\\", 3).join("\\").toLowerCase();
+    const drive = devices.get(device);
+    return drive === undefined ? undefined : `${drive}${native.slice(device.length)}`;
+  };
+}
+
+/** Every process ID, with a buffer grown until it holds them all. */
+function processIds(symbols: Kernel32) {
+  for (let pids = new Uint32Array(1024); ; pids = new Uint32Array(pids.length * 2)) {
+    const used = new Uint32Array(1);
+    if (symbols.K32EnumProcesses(pids, pids.byteLength, used) === 0) {
+      throw new Error("EnumProcesses failed");
+    }
+    if (used[0] !== pids.byteLength) {
+      return pids.subarray(0, (used[0] ?? 0) / pids.BYTES_PER_ELEMENT);
+    }
+  }
+}
+
+/**
+ * Every process this user can open. `QueryFullProcessImageNameW` gives the path a process's
+ * program file has now, which follows a rename, and with `PROCESS_NAME_NATIVE` the path it was
+ * opened from, which does not.
+ */
+async function windowsProcessesOnSystem() {
+  const symbols = await kernel32();
+  const win32Path = win32Paths(symbols);
+  const name = new Uint16Array(32_768);
+  const size = new Uint32Array(1);
+  const imageName = (handle: NonNullable<ReturnType<Kernel32["OpenProcess"]>>, flags: number) => {
+    size[0] = name.length;
+    return symbols.QueryFullProcessImageNameW(handle, flags, name, size) === 0
+      ? undefined
+      : fromWide(name, size[0] ?? 0);
+  };
+  const processes: WindowsProcess[] = [];
+  let allUsers = true;
+  for (const pid of processIds(symbols)) {
+    const handle = symbols.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+    if (handle === null) {
+      allUsers &&= pid === IDLE_PID;
+      continue;
+    }
+    // System, Registry and other kernel processes have no program file.
+    const [path, native] = [imageName(handle, 0), imageName(handle, PROCESS_NAME_NATIVE)];
+    symbols.CloseHandle(handle);
+    if (path !== undefined && native !== undefined) {
+      processes.push({ pid, launchPath: win32Path(native), path });
+    }
+  }
+  return { processes, allUsers };
+}
+
+/** The pending renames and reboot keys, which any user may read. */
+async function windowsRebootOnSystem() {
+  const { dlopen, FFIType } = await import("bun:ffi");
+  const { symbols } = dlopen("advapi32.dll", {
+    RegGetValueW: {
+      args: [
+        FFIType.i64,
+        FFIType.ptr,
+        FFIType.ptr,
+        FFIType.u32,
+        FFIType.ptr,
+        FFIType.ptr,
+        FFIType.ptr,
+      ],
+      returns: FFIType.i32,
+    },
+    RegOpenKeyExW: {
+      args: [FFIType.i64, FFIType.ptr, FFIType.u32, FFIType.u32, FFIType.ptr],
+      returns: FFIType.i32,
+    },
+    RegCloseKey: { args: [FFIType.u64], returns: FFIType.i32 },
+  });
+  const multiString = (value: string) => {
+    const bytes = new Uint32Array(1);
+    const read = (data: Uint8Array | null) =>
+      symbols.RegGetValueW(
+        HKEY_LOCAL_MACHINE,
+        wide(SESSION_MANAGER),
+        wide(value),
+        RRF_RT_REG_MULTI_SZ,
+        null,
+        data,
+        bytes,
+      );
+    // A missing value is the usual case: nothing waits.
+    if (read(null) !== 0) {
+      return [];
+    }
+    const data = new Uint8Array(bytes[0] ?? 0);
+    return read(data) === 0
+      ? Buffer.from(data.buffer, 0, bytes[0]).toString("utf16le").split("\0")
+      : [];
+  };
+  const key = new BigUint64Array(1);
+  const rebootKeys = Object.keys(WINDOWS_REBOOT_KEYS).filter((path) => {
+    if (symbols.RegOpenKeyExW(HKEY_LOCAL_MACHINE, wide(path), 0, KEY_READ, key) !== 0) {
+      return false;
+    }
+    symbols.RegCloseKey(key[0] ?? 0n);
+    return true;
+  });
+  return {
+    pendingRenames: [
+      ...multiString("PendingFileRenameOperations"),
+      ...multiString("PendingFileRenameOperations2"),
+    ],
+    rebootKeys,
+  };
+}
+
+async function windowsSnapshotOnSystem(): Promise<WindowsSnapshot> {
+  const [found, reboot] = await Promise.all([windowsProcessesOnSystem(), windowsRebootOnSystem()]);
+  return { ...found, ...reboot };
+}
+
+/** `*1\??\C:\x`, `!\??\C:\x` and `\??\C:\x` all name `C:\x`. */
+const pendingPath = (entry: string) => {
+  const start = entry.indexOf("\\??\\");
+  return start === -1 ? entry : entry.slice(start + "\\??\\".length);
+};
+
+/**
+ * Files that wait for a restart to replace them, one row per directory. A delete only removes a
+ * leftover, such as a program an update moved aside, so it needs no restart; nor does a rename
+ * whose new file is gone, which Windows leaves behind once it replaced the file another way.
+ */
+async function pendingReplacements(
+  entries: ReadonlyArray<string>,
+  exists: (path: string) => Promise<boolean>,
+): Promise<RestartProgram[]> {
+  const pairs = Array.from({ length: Math.floor(entries.length / 2) }, (_, index) =>
+    entries.slice(index * 2, index * 2 + 2).map(pendingPath),
+  );
+  const waiting = await Promise.all(
+    pairs.map(async ([source = "", destination = ""]) =>
+      source !== "" && destination !== "" && (await exists(source)) ? [destination] : [],
+    ),
+  );
+  const byDirectory = new Map<string, string[]>();
+  for (const path of waiting.flat()) {
+    const directory = win32.dirname(path);
+    byDirectory.set(directory, [...(byDirectory.get(directory) ?? []), win32.basename(path)]);
+  }
+  return [...byDirectory].map(([directory, files]) => ({
+    name: directory,
+    reason: `${files.length === 1 ? files[0] : `${files.length} files`} replaced at restart`,
+  }));
+}
+
+/** A Scoop app's running and current versions, when `current` now points at another one. */
+async function scoopVersions(path: string, resolve: (path: string) => Promise<string>) {
+  const [, app, running] = /^(.+\\apps\\[^\\]+)\\([^\\]+)\\/i.exec(path) ?? [];
+  if (app === undefined || running === undefined || running.toLowerCase() === "current") {
+    return undefined;
+  }
+  const installed = await resolve(`${app}\\current`).then(win32.basename, () => undefined);
+  return installed === undefined || installed.toLowerCase() === running.toLowerCase()
+    ? undefined
+    : { running, installed };
+}
+
+/**
+ * Windows programs still running code an update replaced. Windows refuses to delete or overwrite
+ * a running program but lets it be renamed, so updaters that replace one, such as `self-update`,
+ * move it aside: its program file's path no longer matches the one it started from. Scoop
+ * instead points the app's `current` junction at a new version's directory. Also the files
+ * Windows replaces at the next restart, and the servicing keys that ask for one.
+ */
+async function findWindowsRestarts(options: FindRestartsOptions): Promise<RestartsSection> {
+  const changedAt = options.changedAt ?? changedAtOnDisk;
+  const resolve = options.realpath ?? realpath;
+  const snapshot = await (options.windowsSnapshot ?? windowsSnapshotOnSystem)();
+  const ownPid = options.pid ?? process.pid;
+  const exists = async (path: string) =>
+    (await changedAt(path).catch(() => Number.NEGATIVE_INFINITY)) !== undefined;
+  const findings = await Promise.all(
+    snapshot.processes.map(async ({ pid, launchPath, path }): Promise<Finding[]> => {
+      if (pid === ownPid) {
+        return [];
+      }
+      if (launchPath !== undefined && launchPath.toLowerCase() !== path.toLowerCase()) {
+        return [
+          {
+            pid,
+            path: launchPath,
+            reason: (await exists(launchPath))
+              ? "program file replaced since start"
+              : "program file moved since start",
+          },
+        ];
+      }
+      const versions = await scoopVersions(path, resolve);
+      return versions === undefined
+        ? []
+        : [{ pid, path, ...versions, reason: "newer Scoop version installed" }];
+    }),
+  );
+  const reboot = [
+    ...Object.entries(WINDOWS_REBOOT_KEYS).flatMap(([key, row]) =>
+      snapshot.rebootKeys.includes(key) ? [row] : [],
+    ),
+    ...(await pendingReplacements(snapshot.pendingRenames, exists)),
+  ];
+  return {
+    reboot_required: reboot.length > 0,
+    all_users: snapshot.allUsers,
+    programs: [...reboot, ...programs(findings.flat(), [], windowsName)],
+  };
+}
+
+/** Programs still running code an update replaced. */
+export async function findRestarts(options: FindRestartsOptions = {}): Promise<RestartsSection> {
   const platform = options.platform ?? hostPlatform();
   if (platform === "linux" || platform === "nixos") {
     return findLinuxRestarts(options);
   }
-  return platform === "macos" ? findMacosRestarts(options) : undefined;
+  return platform === "macos" ? findMacosRestarts(options) : findWindowsRestarts(options);
 }
 
 /**
@@ -679,7 +971,7 @@ async function findMacosRestarts(options: FindRestartsOptions): Promise<Restarts
     ...fileFindings.filter((finding) => finding !== undefined),
     ...(await staleNixFindings(processes, run, resolve, options)),
   ];
-  return { programs: programs(findings, apps) };
+  return { programs: programs(findings, apps, unixName) };
 }
 
 /** Passes everything to `session` and keeps the last summary, so a later one can extend it. */

@@ -260,8 +260,9 @@ export const RestartsSection = Schema.Struct({
   /** Absent on platforms with no reliable reboot signal, such as macOS. */
   reboot_required: Schema.optionalKey(Schema.Boolean),
   /**
-   * Linux: whether every user's processes, system services included, were checked, which needs
-   * root or `sudo` without a password. Absent where only this user's can be, such as macOS.
+   * Linux and Windows: whether every user's processes, system services included, were checked,
+   * which needs root or `sudo` without a password on Linux and an elevated administrator on
+   * Windows. Absent where only this user's can be, such as macOS.
    */
   all_users: Schema.optionalKey(Schema.Boolean),
   programs: Schema.Array(RestartProgram),
