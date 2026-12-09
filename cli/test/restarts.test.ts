@@ -1,3 +1,8 @@
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
+
 import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
 import type { StatusOutput } from "@jfalava/ui-effect-cli/status";
 import type { RestartsSection } from "@outfitting/contract";
@@ -7,6 +12,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { runCli } from "@/cli/run";
 import type { runCommand } from "@/process";
+import { formatRestarts } from "@/report/display";
 import { findRestarts, restartsAfterRun } from "@/report/restarts";
 
 const originalExitCode = process.exitCode;
@@ -202,10 +208,200 @@ test("flags programs from a Nix generation a switch replaced, not dev shells or 
   ]);
 });
 
-test("checks nothing outside macOS", async () => {
+test("checks nothing on Windows", async () => {
   const run = vi.fn<typeof runCommand>();
-  await expect(findRestarts({ platform: "linux", run })).resolves.toBeUndefined();
+  await expect(findRestarts({ platform: "windows", run })).resolves.toBeUndefined();
   expect(run).not.toHaveBeenCalled();
+});
+
+/** A directory standing in for `/`, holding the given files and directories. */
+async function fixtureRoot(files: Record<string, string>, directories: ReadonlyArray<string>) {
+  const root = await mkdtemp(join(tmpdir(), "restarts-"));
+  for (const directory of directories) {
+    await mkdir(join(root, directory), { recursive: true });
+  }
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(join(root, dirname(path)), { recursive: true });
+    await writeFile(join(root, path), content);
+  }
+  return root;
+}
+
+test("reads every process through sudo on Linux and names system services by their unit", async () => {
+  const dump = [
+    // `find` prints `./<pid>`; kernel threads and unreadable processes have no target.
+    "./2/exe:",
+    "./410/exe:/usr/sbin/sshd (deleted)",
+    "./411/exe:/usr/sbin/sshd (deleted)",
+    "./500/exe:/usr/bin/python3.12",
+    "./600/exe:/usr/lib/systemd/systemd-journald",
+    "./700/exe:/memfd:runc (deleted)",
+    "./800/exe:/opt/tool/bin/tool (deleted)",
+    "./900/exe:/home/me/.local/bin/outfitting-manager (deleted)",
+    "410/maps:/usr/lib/aarch64-linux-gnu/libssl.so.3 (deleted)",
+    "500/maps:/usr/lib/aarch64-linux-gnu/libssl.so.3 (deleted)",
+    // Deleted caches and shared memory are not code.
+    "600/maps:/dev/shm/journal-cache (deleted)",
+    "600/maps:/var/cache/thing.db (deleted)",
+    "410/cgroup:0::/system.slice/ssh.service",
+    "411/cgroup:0::/system.slice/ssh.service",
+    "500/cgroup:0::/user.slice/user-1000.slice/session-3.scope",
+    "600/cgroup:0::/system.slice/systemd-journald.service",
+    "800/cgroup:0::/system.slice/system-tool.slice/tool@main.service/worker",
+  ].join("\n");
+  const run = vi.fn<typeof runCommand>(async () => ({ code: 0, stdout: dump, stderr: "" }));
+  const root = await fixtureRoot(
+    {
+      "run/reboot-required": "*** System restart required ***\n",
+      "run/reboot-required.pkgs": "linux-image-6.8.0-51-generic\nlinux-base\nlinux-base\n",
+    },
+    ["lib/modules/6.8.0-50-generic", "lib/modules/6.8.0-51-generic"],
+  );
+  const present = new Set(["/usr/sbin/sshd", "/usr/lib/aarch64-linux-gnu/libssl.so.3"]);
+
+  const section = await findRestarts({
+    platform: "linux",
+    run,
+    uid: 1000,
+    pid: 900,
+    root,
+    kernelRelease: "6.8.0-50-generic",
+    changedAt: async (path) => (present.has(path) ? at(1, 0) : undefined),
+  });
+
+  expect(section).toEqual({
+    reboot_required: true,
+    all_users: true,
+    programs: [
+      { name: "linux-image-6.8.0-51-generic", reason: "package asks for a reboot" },
+      { name: "linux-base", reason: "package asks for a reboot" },
+      {
+        name: "python3.12",
+        pid: 500,
+        path: "/usr/bin/python3.12",
+        reason: "libssl.so.3 replaced since start",
+      },
+      {
+        name: "ssh.service",
+        pid: 410,
+        path: "/usr/sbin/sshd",
+        reason: "program file replaced since start",
+      },
+      {
+        name: "tool@main.service",
+        pid: 800,
+        path: "/opt/tool/bin/tool",
+        reason: "program file removed since start",
+      },
+    ],
+  });
+  expect(run.mock.calls.map(([command, args]) => [command, ...args.slice(0, 2)])).toEqual([
+    ["sudo", "-n", "true"],
+    ["sudo", "-n", "sh"],
+  ]);
+});
+
+test("reads only this user's processes without sudo, and compares the booted NixOS system", async () => {
+  const store = (letter: string, name: string) => `/nix/store/${letter.repeat(32)}-${name}`;
+  const OLD_SSH = store("a", "openssh-10.0p1");
+  const NEW_SSH = store("b", "openssh-10.0p2");
+  const OLD_GLIBC = store("c", "glibc-2.40-36");
+  const NEW_GLIBC = store("d", "glibc-2.40-66");
+  const dump = [
+    `./300/exe:${OLD_SSH}/bin/sshd`,
+    "./301/exe:/home/me/.local/bin/amp",
+    `./302/exe:${NEW_SSH}/bin/ssh`,
+    `300/maps:${OLD_GLIBC}`,
+    `300/maps:${OLD_SSH}`,
+    `301/maps:${OLD_GLIBC}`,
+    `302/maps:${NEW_GLIBC}`,
+    `302/maps:${NEW_SSH}`,
+    "300/cgroup:0::/user.slice/user-1000.slice/user@1000.service/app.slice/ssh-agent.service",
+  ].join("\n");
+  const run = vi.fn<typeof runCommand>(async (command, args) => {
+    if (command === "sudo") {
+      throw Object.assign(new Error("spawn sudo ENOENT"), { code: "ENOENT" });
+    }
+    return {
+      code: 0,
+      stdout:
+        command === "sh"
+          ? dump
+          : (args.includes("/nix/store/current-system")
+              ? [NEW_SSH, NEW_GLIBC]
+              : [OLD_SSH, OLD_GLIBC]
+            ).join("\n"),
+      stderr: "",
+    };
+  });
+  const root = await fixtureRoot({}, []);
+  const links: Record<string, string> = {
+    [join(root, "run/booted-system/kernel")]: `${store("k", "linux-6.18.60")}/Image`,
+    [join(root, "run/booted-system/initrd")]: `${store("i", "initrd-linux-6.18.60")}/initrd`,
+    [join(root, "run/booted-system/kernel-modules")]: store("m", "linux-6.18.60-modules"),
+    [join(root, "run/current-system/kernel")]: `${store("l", "linux-6.18.66")}/Image`,
+    [join(root, "run/current-system/initrd")]: `${store("j", "initrd-linux-6.18.66")}/initrd`,
+    [join(root, "run/current-system/kernel-modules")]: store("n", "linux-6.18.66-modules"),
+    "/profile/bin/sshd": `${NEW_SSH}/bin/sshd`,
+  };
+
+  const section = await findRestarts({
+    platform: "nixos",
+    run,
+    uid: 1000,
+    root,
+    kernelRelease: "6.18.60",
+    changedAt: async () => at(1, 0),
+    realpath: async (path) => {
+      const target = links[path];
+      if (target === undefined) {
+        throw new Error(`ENOENT: ${path}`);
+      }
+      return target;
+    },
+    nixGenerations: async () => ({
+      current: ["/nix/store/current-system"],
+      old: ["/nix/store/old-system"],
+    }),
+    nixProfileRoots: ["/profile"],
+  });
+
+  expect(section).toEqual({
+    reboot_required: true,
+    all_users: false,
+    programs: [
+      {
+        name: "kernel",
+        running: "6.18.60",
+        installed: "6.18.66",
+        reason: "kernel changed since boot",
+      },
+      {
+        name: "amp",
+        pid: 301,
+        path: "/home/me/.local/bin/amp",
+        reason: "uses glibc-2.40-36 from an older Nix generation",
+      },
+      // A user service is named by its program: its cgroup is not a system service's.
+      {
+        name: "sshd",
+        pid: 300,
+        path: `${OLD_SSH}/bin/sshd`,
+        running: "10.0p1",
+        installed: "10.0p2",
+        reason: "newer Nix build installed",
+      },
+    ],
+  });
+});
+
+test("says when only this user's processes were checked", () => {
+  const lines = (section: RestartsSection) =>
+    stripVTControlCharacters(formatRestarts(section).join("\n"));
+  expect(lines({ all_users: false, programs: [] })).toBe(
+    "  Restarts: none needed (your processes only; system services need sudo)",
+  );
+  expect(lines({ all_users: true, programs: [] })).toBe("  Restarts: none needed");
 });
 
 const AMP: RestartsSection = {

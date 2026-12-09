@@ -259,6 +259,11 @@ export type RestartProgram = Schema.Schema.Type<typeof RestartProgram>;
 export const RestartsSection = Schema.Struct({
   /** Absent on platforms with no reliable reboot signal, such as macOS. */
   reboot_required: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Linux: whether every user's processes, system services included, were checked, which needs
+   * root or `sudo` without a password. Absent where only this user's can be, such as macOS.
+   */
+  all_users: Schema.optionalKey(Schema.Boolean),
   programs: Schema.Array(RestartProgram),
 });
 export type RestartsSection = Schema.Schema.Type<typeof RestartsSection>;

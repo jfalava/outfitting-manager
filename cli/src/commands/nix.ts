@@ -5,9 +5,8 @@ import { CliFailure } from "@/errors";
 import { NIX_ACTIONS } from "@/platform";
 import type { HostPlatform, NixAction } from "@/platform";
 import { forgetAppliedAfterSuccess, recordAppliedAfterSuccess } from "@/report/config";
-import { reportAfterRun } from "@/report/report";
+import { reportAfterRun, restartsAndReportAfterRun } from "@/report/report";
 import type { SectionName } from "@/report/report";
-import { restartsAfterRun } from "@/report/restarts";
 import { markNixosSafe, rollbackNixos } from "@/update/nix/rollback";
 import { updateNix } from "@/update/nix/run";
 
@@ -108,7 +107,7 @@ const rollbackCommand = Command.make("rollback", rollbackFlags, (values) =>
           : Option.isSome(values.generation)
             ? { kind: "generation", number: values.generation.value }
             : { kind: "previous" },
-      ).pipe(forgetAppliedAfterSuccess, reportAfterRun(NIX_SECTIONS)),
+      ).pipe(forgetAppliedAfterSuccess, restartsAndReportAfterRun(NIX_SECTIONS)),
 ).pipe(
   Command.withDescription(
     "Switch back to an already-built system: the one before the running one, --generation N, or --safe. Never builds.",
@@ -134,8 +133,7 @@ export function makeNixCommand(platform: Extract<HostPlatform, "macos" | "linux"
         Match.when("switch", () =>
           runNix(action, values).pipe(
             recordAppliedAfterSuccess,
-            restartsAfterRun(),
-            reportAfterRun(NIX_SECTIONS),
+            restartsAndReportAfterRun(NIX_SECTIONS),
           ),
         ),
         Match.when("test", () => runNix(action, values).pipe(reportAfterRun(NIX_SECTIONS))),
@@ -146,8 +144,7 @@ export function makeNixCommand(platform: Extract<HostPlatform, "macos" | "linux"
   const updateCommand = Command.make("update", updateFlags, (values) =>
     runNix("update", values).pipe(
       recordAppliedAfterSuccess,
-      restartsAfterRun(),
-      reportAfterRun(NIX_SECTIONS),
+      restartsAndReportAfterRun(NIX_SECTIONS),
     ),
   ).pipe(Command.withDescription(actionDescriptions.update[platform]));
 

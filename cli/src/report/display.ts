@@ -116,11 +116,14 @@ export function restartsSummary(section: RestartsSection): string | undefined {
 /** The `restarts` lines, also printed after a command that left programs on old code. */
 export function formatRestarts(section: RestartsSection): string[] {
   const summary = restartsSummary(section);
+  // Without root, other users' processes and system services stay unread.
+  const scope =
+    section.all_users === false ? " (your processes only; system services need sudo)" : "";
   if (summary === undefined) {
-    return [ui.muted("  Restarts: none needed")];
+    return [ui.muted(`  Restarts: none needed${scope}`)];
   }
   return [
-    ui.warning(`Restarts: ${summary}`),
+    ui.warning(`Restarts: ${summary}${scope}`),
     ...section.programs.map((program) => {
       const pid = program.pid === undefined ? "" : ` (pid ${program.pid})`;
       const versions =

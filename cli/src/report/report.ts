@@ -27,7 +27,7 @@ import { measureNix } from "@/report/nix";
 import { measureBrew, measureBun, measureScoop, measureWinget } from "@/report/packages";
 import { pushStatus } from "@/report/push";
 import type { Sections } from "@/report/push";
-import { findRestarts } from "@/report/restarts";
+import { findRestarts, restartsChecked } from "@/report/restarts";
 import { ui } from "@/ui";
 
 /** The sections this CLI can measure. */
@@ -96,7 +96,17 @@ export interface MeasureOptions {
   /** Write fleet-wide data to the Worker; see `MeasureContext.publish`. */
   readonly publish?: boolean;
   readonly platform?: HostPlatform;
+  /** The `restarts` section a command already checked, reported instead of checking again. */
+  readonly restarts?: RestartsSection;
 }
+
+/** The section's measurer, or one that returns the `restarts` section a command already checked. */
+const measurerFor = (name: SectionName, options: MeasureOptions): Measurer => {
+  const known = name === "restarts" ? options.restarts : undefined;
+  return known === undefined
+    ? MEASURERS[name]
+    : measured(async () => known, Schema.encodeSync(RestartsSection));
+};
 
 /**
  * Measure `names` on this machine, each stamped with when its measurement started. A section that
@@ -115,7 +125,7 @@ export const measureSections = (names: ReadonlyArray<SectionName>, options: Meas
     const measure = (name: SectionName) =>
       Effect.gen(function* () {
         const measuredAt = DateTime.toEpochMillis(yield* DateTime.now);
-        const data = yield* Effect.result(MEASURERS[name](context));
+        const data = yield* Effect.result(measurerFor(name, options)(context));
         return { name, measuredAt, data };
       });
     const results = yield* Effect.forEach(names, measure, { concurrency: "unbounded" });
@@ -144,8 +154,8 @@ export const warnFailures = (failures: MeasuredSections["failures"]) =>
  * Measure `names` and push them, warning instead of failing: a status report must never change
  * how a command ends. Says nothing when this machine has no Worker configured.
  */
-const reportQuietly = (names: ReadonlyArray<SectionName>) =>
-  measureSections(names).pipe(
+const reportQuietly = (names: ReadonlyArray<SectionName>, restarts?: RestartsSection) =>
+  measureSections(names, restarts === undefined ? {} : { restarts }).pipe(
     Effect.tap(({ failures }) => warnFailures(failures)),
     Effect.flatMap(({ sections }) => pushStatus(sections, { timeoutMs: AUTOMATIC_TIMEOUT_MS })),
     Effect.asVoid,
@@ -167,4 +177,27 @@ export const reportAfterRun =
   <A, E, R>(self: Effect.Effect<A, E, R>) =>
     self.pipe(
       Effect.onExit((exit) => (Exit.hasInterrupts(exit) ? Effect.void : reportQuietly(names))),
+    );
+
+/**
+ * `reportAfterRun` with `restarts`, for a command that may replace running programs: after it
+ * succeeds, `restartsChecked` names the programs to restart in the final status, and the report
+ * sends that section instead of checking again.
+ */
+export const restartsAndReportAfterRun =
+  (
+    names: ReadonlyArray<SectionName>,
+    find: () => Promise<RestartsSection | undefined> = findRestarts,
+  ) =>
+  <A, E, R>(self: Effect.Effect<A, E, R>) =>
+    restartsChecked(find)(self).pipe(
+      Effect.onExit((exit) =>
+        Exit.hasInterrupts(exit)
+          ? Effect.void
+          : reportQuietly(
+              [...new Set([...names, "restarts" as const])],
+              Exit.isSuccess(exit) ? exit.value[1] : undefined,
+            ),
+      ),
+      Effect.map(([result]) => result),
     );

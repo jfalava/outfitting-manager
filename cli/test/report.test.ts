@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import type { RestartsSection } from "@outfitting/contract";
 import { Effect, Exit, Fiber } from "effect";
 import type { Schema } from "effect";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -22,7 +23,7 @@ import {
 } from "@/report/packages";
 import { mergeSections, pushStatus } from "@/report/push";
 import { planRefresh, refuseRefresh } from "@/report/refresh";
-import { reportAfterRun } from "@/report/report";
+import { reportAfterRun, restartsAndReportAfterRun } from "@/report/report";
 
 let root: string;
 let saved: string;
@@ -148,6 +149,23 @@ describe("reportAfterRun", () => {
     const fiber = Effect.runFork(Effect.never.pipe(reportAfterRun()));
     await Effect.runPromise(Fiber.interrupt(fiber));
     expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  test("a command that may replace programs checks them once and reports that check", async () => {
+    configureSync();
+    const { bodies } = worker();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const restarts: RestartsSection = {
+      programs: [{ name: "amp", pid: 200, reason: "program file replaced since start" }],
+    };
+    const find = vi.fn(async () => restarts);
+    try {
+      await Effect.runPromise(Effect.void.pipe(restartsAndReportAfterRun([], find)));
+    } finally {
+      log.mockRestore();
+    }
+    expect(find).toHaveBeenCalledOnce();
+    expect(bodies[0]?.sections["restarts"]).toMatchObject({ data: restarts });
   });
 
   test("says nothing on a machine without sync configured", async () => {

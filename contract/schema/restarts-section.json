@@ -6,6 +6,9 @@
       "reboot_required": {
         "type": "boolean"
       },
+      "all_users": {
+        "type": "boolean"
+      },
       "programs": {
         "type": "array",
         "items": {
