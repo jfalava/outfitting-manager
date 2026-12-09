@@ -260,7 +260,7 @@ export async function validateOutfittingRepo(
     absolute = isAbsolute(candidate) ? candidate : resolve(candidate);
     absolute = await realpath(absolute);
   } catch {
-    throw new Error(`Outfitting repository path does not exist: ${candidate}`);
+    throw new Error(`Outfitting Manager repository path does not exist: ${candidate}`);
   }
 
   const selection: FlakeSelection =

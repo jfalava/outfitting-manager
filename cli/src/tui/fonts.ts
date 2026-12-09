@@ -310,7 +310,7 @@ function headerContent({ tui, palette, state }: Screen) {
     state.filter === "" ? "" : ` · filter "${state.filter}"`,
   ].join("");
   const summary = isPublic ? publicSummary(state) : privateSummary(state);
-  return tui.t`${tui.bold(tui.fg(palette.accent)("Outfitting fonts"))} ${tab("private", "Private")}${tab("public", "Public")} ${tui.fg(palette.muted)(summary)}${tui.fg(palette.marked)(marked)}${tui.fg(palette.accent)(filter)}`;
+  return tui.t`${tui.bold(tui.fg(palette.accent)("Outfitting Manager fonts"))} ${tab("private", "Private")}${tab("public", "Public")} ${tui.fg(palette.muted)(summary)}${tui.fg(palette.marked)(marked)}${tui.fg(palette.accent)(filter)}`;
 }
 
 function listRows(screen: Screen): string[] {

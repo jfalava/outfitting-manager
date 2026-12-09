@@ -867,7 +867,7 @@ function configLocationPrompt() {
 }
 
 function sourceKindPrompt(existingSource?: WizardSource) {
-  return select("Where is the Outfitting source?", [
+  return select("Where is the Outfitting Manager source?", [
     {
       title: "Use a local checkout",
       value: "local",
@@ -1432,8 +1432,8 @@ const runWizard = (strict: boolean, manifestPath?: string) =>
     if (
       !(yield* confirm(
         editing
-          ? "Write these changes and initialize the selected Outfitting source?"
-          : "Write this config and initialize the selected Outfitting source?",
+          ? "Write these changes and initialize the selected Outfitting Manager source?"
+          : "Write this config and initialize the selected Outfitting Manager source?",
       ))
     ) {
       (yield* ProgramStatus).cancel();
@@ -1459,7 +1459,7 @@ const runWizard = (strict: boolean, manifestPath?: string) =>
     yield* Console.log(
       ui.success(`Config ${editing ? "updated" : "created"}: ${config.configPath}`),
     );
-    yield* Console.log(ui.heading("Preparing Outfitting state and validating the source…"));
+    yield* Console.log(ui.heading("Preparing Outfitting Manager state and validating the source…"));
     const needsLinuxNixPreflight =
       platform === "linux" && selectedNixDeclaration(config, platform, answers.profiles);
     const repo = yield* withActivity(

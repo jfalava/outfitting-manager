@@ -81,7 +81,7 @@ On other distributions with Home Manager, use the system libsecret. A Nix libsec
 
 ## Configure a backup profile
 
-Backup profiles are separate from package profiles. Declare a profile in your `outfitting.json` manifest, then import it into the local `config.toml` with the configuration wizard. The profile selects Rustic TOML files; those files define the repository, jobs, source folders, and default retention. Outfitting can attach optional policies to those jobs. After import, local `config.toml` is authoritative; runtime does not reread the manifest.
+Backup profiles are separate from package profiles. Declare a profile in your `outfitting.json` manifest, then import it into the local `config.toml` with the configuration wizard. The profile selects Rustic TOML files; those files define the repository, jobs, source folders, and default retention. Outfitting Manager can attach optional policies to those jobs. After import, local `config.toml` is authoritative; runtime does not reread the manifest.
 
 ### Declare the profile in `outfitting.json`
 

@@ -19,7 +19,7 @@ irm https://outfitting.jfa.dev/install.ps1 | iex
 
 ## `init`
 
-`init` prepares Outfitting on this machine and checks the selected source. It does not change installed packages.
+`init` prepares Outfitting Manager on this machine and checks the selected source. It does not change installed packages.
 
 ```sh
 outfitting-manager init
@@ -27,7 +27,7 @@ outfitting-manager init
 
 ## `apply`
 
-`apply` installs packages declared by the selected profiles' WinGet and optional Scoop lists. Use `--winget-only` to skip Scoop. `--prune` also removes Outfitting-managed packages that are no longer declared.
+`apply` installs packages declared by the selected profiles' WinGet and optional Scoop lists. Use `--winget-only` to skip Scoop. `--prune` also removes packages that Outfitting Manager installed and that are no longer declared.
 
 ```sh
 outfitting-manager apply --profile work,personal

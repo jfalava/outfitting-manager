@@ -17,7 +17,7 @@ curl -fsSL https://outfitting.jfa.dev/install.sh | sh
 
 ## `init`
 
-`init` prepares Outfitting on this machine and checks the selected source. It does not change installed packages or activate Home Manager.
+`init` prepares Outfitting Manager on this machine and checks the selected source. It does not change installed packages or activate Home Manager.
 
 ```sh
 outfitting-manager init
@@ -25,7 +25,7 @@ outfitting-manager init
 
 ## `apply`
 
-`apply` installs packages declared for the selected profile using apt or pacman. Use `--prune` to remove Outfitting-managed packages no longer declared.
+`apply` installs packages declared for the selected profile using apt or pacman. Use `--prune` to remove packages that Outfitting Manager installed and that are no longer declared.
 
 ```sh
 outfitting-manager apply --profile workstation

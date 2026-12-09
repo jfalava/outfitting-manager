@@ -8,7 +8,7 @@ const brand = tokens.color.light.primary.hex;
 export function GET(): Response {
   const manifest = {
     name: "Outfitting Manager by JFA: agnostic configuration manager for machines",
-    short_name: "Outfitting",
+    short_name: "Outfitting Manager",
     icons: [
       {
         src: "/android-chrome-192x192.png",

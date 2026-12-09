@@ -1,6 +1,6 @@
-# Outfitting manager CLI
+# Outfitting Manager CLI
 
-Portable local maintenance CLI for Outfitting.
+Portable local maintenance CLI for Outfitting Manager.
 
 See the [CLI command reference](https://outfitting.jfa.dev/docs/cli/) for all commands, options, and subcommands.
 

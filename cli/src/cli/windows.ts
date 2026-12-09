@@ -22,7 +22,7 @@ import { windowsPackageCommands } from "@/commands/windows-packages";
 export const makeWindowsRootCommand = (currentVersion: string) =>
   Command.make("outfitting-manager").pipe(
     Command.withDescription(
-      "Portable maintenance tools for Outfitting-managed machines. Use --config <path> to select a config.toml file.",
+      "Portable maintenance tools for machines managed by Outfitting Manager. Use --config <path> to select a config.toml file.",
     ),
     Command.withSubcommands([
       windowsInitCommand,

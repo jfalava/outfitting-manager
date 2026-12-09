@@ -582,7 +582,7 @@ async function inspectScoopPackageBins(
   }
 }
 
-/** Successful installs during apply are baseline packages proven to be installed by Outfitting. */
+/** Successful installs during apply are baseline packages proven to be installed by Outfitting Manager. */
 function recordApplyOperation(input: WindowsLockOperationInput) {
   const claimed = input.action === "install" && input.status === "success";
   return recordWindowsOperation(
@@ -1090,7 +1090,7 @@ export const windowsApplyCommand = Command.make(
     prune: Flag.Boolean("prune").pipe(
       Flag.withDefault(false),
       Flag.withDescription(
-        "Remove packages recorded as Outfitting-installed and no longer declared by active profiles.",
+        "Remove packages recorded as installed by Outfitting Manager and no longer declared by active profiles.",
       ),
     ),
     yes: Flag.Boolean("yes").pipe(

@@ -49,9 +49,9 @@ export interface WindowsPackageRecord {
   name: string;
   args: string[];
   origin: "baseline" | "manual";
-  /** Present only when Outfitting observed its own successful installation. */
+  /** Present only when Outfitting Manager observed its own successful installation. */
   installedBy?: "outfitting";
-  /** Profiles that required an Outfitting-installed baseline package. */
+  /** Profiles that required a baseline package that Outfitting Manager installed. */
   owners?: ReadonlyArray<string>;
 }
 

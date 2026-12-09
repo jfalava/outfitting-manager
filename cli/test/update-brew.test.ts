@@ -177,7 +177,7 @@ test("Homebrew apply warns and returns normally for a failed bundle unless stric
   const reports: string[] = [];
   const session = createStatusSession({
     app: "outfitting-manager",
-    titlePrefix: "Outfitting",
+    titlePrefix: "Outfitting Manager",
     output: { isTTY: true, write: (chunk) => void reports.push(chunk) },
   });
   session.begin("apply");

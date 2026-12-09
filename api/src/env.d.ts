@@ -1,4 +1,4 @@
-/** Bindings for the Outfitting API worker (lockfile storage). */
+/** Bindings for the Outfitting Manager API worker (lockfile storage). */
 interface Env {
   LOCKFILES: KVNamespace;
   DB: D1Database;

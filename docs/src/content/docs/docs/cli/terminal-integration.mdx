@@ -1,21 +1,21 @@
 ---
 title: Terminal integration
-description: Configure terminal notifications and window titles for Outfitting.
+description: Configure terminal notifications and window titles for Outfitting Manager.
 sidebar:
   order: 5
 ---
 
-Outfitting reports what it is doing through the [Program Status Protocol, OSC 7501](https://www.superlogical.com/rex/docs/build/program-status). Compatible terminals, including Rex, can show progress, requests for input, completion, and failures. No terminal-specific setup is required.
+Outfitting Manager reports what it is doing through the [Program Status Protocol, OSC 7501](https://www.superlogical.com/rex/docs/build/program-status). Compatible terminals, including Rex, can show progress, requests for input, completion, and failures. No terminal-specific setup is required.
 
 The terminal decides whether updates appear as indicators, notifications, or sounds. Terminals that do not support the protocol ignore the reports.
 
 ## Phases and progress
 
-Window titles follow the current phase, such as `Outfitting: Building`, `Outfitting: Installing curl 33%`, or `Outfitting: Password required`. During counted work the title names the current operation, and the status message names the work and the operation, such as `apply: Linux apply · Installing curl`. Package-operation percentages count completed attempts, including failed attempts. Work without a known total has no percentage.
+Window titles follow the current phase, such as `Outfitting Manager: Building`, `Outfitting Manager: Installing curl 33%`, or `Outfitting Manager: Password required`. During counted work the title names the current operation, and the status message names the work and the operation, such as `apply: Linux apply · Installing curl`. Package-operation percentages count completed attempts, including failed attempts. Work without a known total has no percentage.
 
 Interactive setup questions, plan approvals, credential configuration, and Nix sudo authentication report that they are waiting for input. Answers and credential values are never included in status reports. Prompts draw on stderr, so stdout keeps only command output; without an interactive terminal they fail at once with a message instead of waiting.
 
-The final status report is titled `Outfitting: Done` on completion, `Outfitting: Completed with errors` when a command finishes but some operations failed, and `Outfitting: Failed` on failure. Cancellation reports an idle state titled `Outfitting: Cancelled`, even when cleanup fails afterwards. When a command succeeds but leaves programs running old code, the report stays `done` and its message names them, such as `Done · 2 need a restart: Rex, amp`; see [programs to restart](/docs/cli/report/#programs-to-restart). Completed and failed records remain available to the terminal after the command exits. After the final report, Outfitting sends an empty window title, giving the title back to the terminal so tabs stop showing the last phase.
+The final status report is titled `Outfitting Manager: Done` on completion, `Outfitting Manager: Completed with errors` when a command finishes but some operations failed, and `Outfitting Manager: Failed` on failure. Cancellation reports an idle state titled `Outfitting Manager: Cancelled`, even when cleanup fails afterwards. When a command succeeds but leaves programs running old code, the report stays `done` and its message names them, such as `Done · 2 need a restart: Rex, amp`; see [programs to restart](/docs/cli/report/#programs-to-restart). Completed and failed records remain available to the terminal after the command exits. After the final report, Outfitting Manager sends an empty window title, giving the title back to the terminal so tabs stop showing the last phase.
 
 ## Disable status reporting
 
@@ -25,7 +25,7 @@ To disable both status reports and window-title updates:
 export OUTFITTING_PROGRAM_STATUS=0
 ```
 
-Reports go to stderr only when it is a terminal and `TERM` is not `dumb`. Redirected stderr stays free of terminal controls, and stdout remains available for command output. Help, version, and argument-validation output do not start reporting. Outfitting never reads stdin to detect support.
+Reports go to stderr only when it is a terminal and `TERM` is not `dumb`. Redirected stderr stays free of terminal controls, and stdout remains available for command output. Help, version, and argument-validation output do not start reporting. Outfitting Manager never reads stdin to detect support.
 
 When reporting is disabled, password and fatal-error alerts retain the terminal bell. Successful commands do not emit a bell.
 

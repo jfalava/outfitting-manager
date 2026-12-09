@@ -77,7 +77,7 @@ export function formatSystemdUnits(
     .join("\n");
   return `# ~/.config/systemd/user/${config.scheduleLabel}.service
 [Unit]
-Description=Outfitting Rustic backups (${config.backupProfile})
+Description=Outfitting Manager Rustic backups (${config.backupProfile})
 # Order after the unit that keeps the Secret Service unlocked, for example:
 # After=gnome-keyring-secrets.service
 # Wants=gnome-keyring-secrets.service
@@ -96,7 +96,7 @@ IOSchedulingClass=idle
 
 # ~/.config/systemd/user/${config.scheduleLabel}.timer
 [Unit]
-Description=Hourly wake-up for Outfitting Rustic backups (${config.backupProfile})
+Description=Hourly wake-up for Outfitting Manager Rustic backups (${config.backupProfile})
 
 [Timer]
 OnCalendar=hourly

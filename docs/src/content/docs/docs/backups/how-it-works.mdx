@@ -59,7 +59,7 @@ A local lock prevents backup operations against the same repository from running
 
 `backups maintenance` previews which snapshots the retention policy would remove. It requires two accepted snapshots for every job and a successful backup within the last 48 hours. The two accepted snapshots for each job are protected from deletion.
 
-Retention defaults come from Rustic `[forget]`; optional Outfitting per-job overrides replace individual counters. A snapshot must belong to only one configured job's identity tag. Ambiguous tags block retention, including when history is acknowledged.
+Retention defaults come from Rustic `[forget]`; optional Outfitting Manager per-job overrides replace individual counters. A snapshot must belong to only one configured job's identity tag. Ambiguous tags block retention, including when history is acknowledged.
 
 Pass `--apply` to apply the retention policy and prune unused data. If the repository contains snapshots not recorded in local receipts, review them and pass `--acknowledge-history` before applying retention.
 
