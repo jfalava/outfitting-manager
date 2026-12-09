@@ -239,6 +239,30 @@ export const FontsSection = Schema.Struct({
 });
 export type FontsSection = Schema.Schema.Type<typeof FontsSection>;
 
+/** One program still running code that an update replaced. */
+export const RestartProgram = Schema.Struct({
+  /** The app's name, such as `Rex`, or the executable's file name. */
+  name: Schema.String,
+  /** Absent for something no process restart fixes, such as the running kernel. */
+  pid: Schema.optionalKey(Schema.Int),
+  /** The app bundle or executable. */
+  path: Schema.optionalKey(Schema.String),
+  /** The version or build the process started with, and the one installed now, when known. */
+  running: Schema.optionalKey(Schema.String),
+  installed: Schema.optionalKey(Schema.String),
+  /** Why it needs a restart, such as `program file replaced since start`. */
+  reason: Schema.String,
+});
+export type RestartProgram = Schema.Schema.Type<typeof RestartProgram>;
+
+/** `restarts`: programs to restart after an update, and whether the machine needs a reboot. */
+export const RestartsSection = Schema.Struct({
+  /** Absent on platforms with no reliable reboot signal, such as macOS. */
+  reboot_required: Schema.optionalKey(Schema.Boolean),
+  programs: Schema.Array(RestartProgram),
+});
+export type RestartsSection = Schema.Schema.Type<typeof RestartsSection>;
+
 /** Body of `GET /status`: every machine that has pushed a section, sorted by machine ID. */
 export const StatusResponse = Schema.Struct({
   machines: Schema.Array(MachineStatus),

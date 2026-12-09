@@ -6,6 +6,7 @@ import {
   FontsSection,
   MachineSection,
   NixSection,
+  RestartsSection,
   ScoopSection,
   WingetSection,
 } from "@outfitting/contract";
@@ -99,6 +100,37 @@ function backupProfileLine(profile: BackupProfileStatus, now: number): string {
 
 const backupsLines: SectionLines<BackupsSection> = (section, _view, now) =>
   section.profiles.map((profile) => backupProfileLine(profile, now));
+
+/** `2 need a restart: Rex, amp`, `reboot required`, both, or `undefined` for nothing to do. */
+export function restartsSummary(section: RestartsSection): string | undefined {
+  const names = section.programs.filter((program) => program.pid !== undefined);
+  const parts = [
+    section.reboot_required ? "reboot required" : undefined,
+    names.length === 0
+      ? undefined
+      : `${names.length} need${names.length === 1 ? "s" : ""} a restart: ${someNames(names.map((program) => program.name))}`,
+  ].filter((part) => part !== undefined);
+  return parts.length === 0 ? undefined : parts.join(" · ");
+}
+
+/** The `restarts` lines, also printed after a command that left programs on old code. */
+export function formatRestarts(section: RestartsSection): string[] {
+  const summary = restartsSummary(section);
+  if (summary === undefined) {
+    return [ui.muted("  Restarts: none needed")];
+  }
+  return [
+    ui.warning(`Restarts: ${summary}`),
+    ...section.programs.map((program) => {
+      const pid = program.pid === undefined ? "" : ` (pid ${program.pid})`;
+      const versions =
+        program.running === undefined || program.installed === undefined
+          ? ""
+          : `${program.running} running, ${program.installed} installed · `;
+      return ui.muted(`    ${program.name}${pid}: ${versions}${program.reason}`);
+    }),
+  ];
+}
 
 /** `nixpkgs 3d`: how much older the locked revision is than the newest one. */
 function inputLag(input: NixInputBehind): string {
@@ -217,6 +249,7 @@ const shown =
 /** Sections in the order they are shown; the machine section comes first, in the heading. */
 const SECTION_LINES = [
   ["machine", shown(MachineSection, machineLines)],
+  ["restarts", shown(RestartsSection, formatRestarts)],
   ["backups", shown(BackupsSection, backupsLines)],
   ["nix", shown(NixSection, nixLines)],
   ["config", shown(ConfigSection, configLines)],

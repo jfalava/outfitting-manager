@@ -7,6 +7,7 @@ import type { HostPlatform, NixAction } from "@/platform";
 import { forgetAppliedAfterSuccess, recordAppliedAfterSuccess } from "@/report/config";
 import { reportAfterRun } from "@/report/report";
 import type { SectionName } from "@/report/report";
+import { restartsAfterRun } from "@/report/restarts";
 import { markNixosSafe, rollbackNixos } from "@/update/nix/rollback";
 import { updateNix } from "@/update/nix/run";
 
@@ -50,7 +51,7 @@ const runNix = (action: NixAction, values: NixFlagValues) =>
   });
 
 /** What a Nix run can change: the system, its lock, and which source revision it was built from. */
-const NIX_SECTIONS: ReadonlyArray<SectionName> = ["machine", "nix", "config"];
+const NIX_SECTIONS: ReadonlyArray<SectionName> = ["machine", "nix", "config", "restarts"];
 
 const actionDescriptions = {
   build: {
@@ -131,7 +132,11 @@ export function makeNixCommand(platform: Extract<HostPlatform, "macos" | "linux"
       // build and dry-run change nothing on this machine; test publishes the lock, switch activates.
       Match.value(action).pipe(
         Match.when("switch", () =>
-          runNix(action, values).pipe(recordAppliedAfterSuccess, reportAfterRun(NIX_SECTIONS)),
+          runNix(action, values).pipe(
+            recordAppliedAfterSuccess,
+            restartsAfterRun(),
+            reportAfterRun(NIX_SECTIONS),
+          ),
         ),
         Match.when("test", () => runNix(action, values).pipe(reportAfterRun(NIX_SECTIONS))),
         Match.orElse(() => runNix(action, values)),
@@ -139,7 +144,11 @@ export function makeNixCommand(platform: Extract<HostPlatform, "macos" | "linux"
     ).pipe(Command.withDescription(actionDescriptions[action][platform])),
   );
   const updateCommand = Command.make("update", updateFlags, (values) =>
-    runNix("update", values).pipe(recordAppliedAfterSuccess, reportAfterRun(NIX_SECTIONS)),
+    runNix("update", values).pipe(
+      recordAppliedAfterSuccess,
+      restartsAfterRun(),
+      reportAfterRun(NIX_SECTIONS),
+    ),
   ).pipe(Command.withDescription(actionDescriptions.update[platform]));
 
   return Command.make("nix").pipe(

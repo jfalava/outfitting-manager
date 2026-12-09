@@ -1,16 +1,19 @@
 import { confirm, secret, text } from "@jfalava/ui-effect-cli/prompt";
 import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
-import { Console, Effect, Match, Schema } from "effect";
+import { Console, Effect, identity, Match, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
-import { outputPreviews } from "@/debug/output";
+import { outputPreviews, restartSample } from "@/debug/output";
 import type { OutputPreview } from "@/debug/output";
 import { CliFailure } from "@/errors";
 import { checkNixosHost } from "@/platform";
 import type { HostPlatform } from "@/platform";
+import { restartsAfterRun } from "@/report/restarts";
 import { ui } from "@/ui";
 
 type PreviewState = "success" | "empty" | "error" | "blocked" | "cancelled";
+/** The commands that check for programs to restart when they finish. */
+const RESTART_PREVIEWS = new Set(["update", "apply", "nix switch", "self-update"]);
 
 const waitForSampleInput = Effect.fn(function* (preview: OutputPreview) {
   if (!preview.input) {
@@ -77,6 +80,26 @@ const renderPreview = Effect.fn(function* (
   yield* preview.render(state === "empty", delay);
 });
 
+/** `--restarts` ends one successful update, apply, nix switch or upgrade preview. */
+const checkRestarts = Effect.fn(function* (
+  restarts: boolean,
+  state: PreviewState,
+  previews: OutputPreview[],
+) {
+  const [preview, ...others] = previews;
+  if (
+    restarts &&
+    (state !== "success" ||
+      others.length > 0 ||
+      preview === undefined ||
+      !RESTART_PREVIEWS.has(preview.path))
+  ) {
+    return yield* new CliFailure({
+      message: `--restarts previews one of: ${[...RESTART_PREVIEWS].join(", ")}, with --state success.`,
+    });
+  }
+});
+
 const listPreviews = Effect.fn(function* (platform: HostPlatform, previews: OutputPreview[]) {
   yield* Console.log(ui.heading(`Output previews (${platform})`));
   for (const preview of previews) {
@@ -134,12 +157,18 @@ export const makeDebugCommand = (hostPlatform: HostPlatform) =>
               "Pause per sample operation (0–60000 ms); zero for automated checks.",
             ),
           ),
+          restarts: Flag.Boolean("restarts").pipe(
+            Flag.withDefault(false),
+            Flag.withDescription(
+              "End update, apply, nix switch or upgrade with sample programs that need a restart.",
+            ),
+          ),
           list: Flag.Boolean("list").pipe(
             Flag.withDefault(false),
             Flag.withDescription("List available command previews and states."),
           ),
         },
-        ({ command, platform, state, delay, list }) =>
+        ({ command, platform, state, delay, restarts, list }) =>
           Effect.gen(function* () {
             const selector = command.join(" ").trim().replaceAll(/\s+/g, " ");
             const path = selector === "upgrade" ? "self-update" : selector;
@@ -171,8 +200,12 @@ export const makeDebugCommand = (hostPlatform: HostPlatform) =>
                   .join(", ")}. Run debug output --list.`,
               });
             }
+            yield* checkRestarts(restarts, state, previews);
+            const ending = restarts
+              ? restartsAfterRun(() => Promise.resolve(restartSample(platform)))
+              : identity;
             for (const preview of previews) {
-              yield* renderPreview(preview, platform, state, delay);
+              yield* renderPreview(preview, platform, state, delay).pipe(ending);
             }
           }),
       ).pipe(

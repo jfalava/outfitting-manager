@@ -6,6 +6,7 @@ import {
   FontsSection,
   MachineSection,
   NixSection,
+  RestartsSection,
   ScoopSection,
   WingetSection,
 } from "@outfitting/contract";
@@ -26,11 +27,13 @@ import { measureNix } from "@/report/nix";
 import { measureBrew, measureBun, measureScoop, measureWinget } from "@/report/packages";
 import { pushStatus } from "@/report/push";
 import type { Sections } from "@/report/push";
+import { findRestarts } from "@/report/restarts";
 import { ui } from "@/ui";
 
 /** The sections this CLI can measure. */
 export const SECTIONS = [
   "machine",
+  "restarts",
   "backups",
   "nix",
   "config",
@@ -75,6 +78,10 @@ const MEASURERS: Record<SectionName, Measurer> = {
   scoop: measured(measureScoop, Schema.encodeSync(ScoopSection)),
   bun: measured(measureBun, Schema.encodeSync(BunSection)),
   fonts: measured(measureFonts, Schema.encodeSync(FontsSection)),
+  restarts: measured(
+    (context) => findRestarts({ platform: context.platform, run: context.run }),
+    Schema.encodeSync(RestartsSection),
+  ),
 };
 
 export interface MeasuredSections {
