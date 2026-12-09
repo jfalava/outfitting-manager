@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Effect } from "effect";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { ManagerConfig } from "@/config";
 import { CliFailure } from "@/errors";
@@ -16,6 +16,9 @@ import {
   readNixRecovery,
   setNixRecoveryPhase,
 } from "@/update/nix/recovery";
+
+// Promoting the fleet's newest lock talks to the Worker; report.test.ts covers it.
+vi.mock("@/report/nix", () => ({ promoteToNewestLock: () => Effect.void }));
 
 const temps: string[] = [];
 

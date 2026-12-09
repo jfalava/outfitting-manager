@@ -290,7 +290,10 @@ export type NixInputBehind = Schema.Schema.Type<typeof NixInputBehind>;
 export const NixComparison = Schema.Struct({
   /** Root inputs in the newest lock. */
   inputs: Schema.Int,
+  /** Inputs whose newest pin is later, or whose pins differ with no dates to tell which is. */
   behind: Schema.Array(NixInputBehind),
+  /** Inputs pinned later than in the newest lock: this machine updated after it was built. */
+  ahead: Schema.Array(Schema.String),
   /** Root inputs the newest lock has and the machine's lock lacks, a sign of a different flake. */
   missing: Schema.Array(Schema.String),
   /** Root inputs only the machine's lock has. */

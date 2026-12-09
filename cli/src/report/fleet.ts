@@ -20,8 +20,9 @@ import { tryPromise } from "@/effect";
 import { CliFailure, errorMessage } from "@/errors";
 import { pullInventory } from "@/fonts/inventory";
 import type { PrivateFontsInventory } from "@/fonts/inventory";
-import { compareNixLocks } from "@/report/nix";
-import { requestEffect, WorkerResponseError } from "@/sync/request";
+import { compareNixLocks, readStoredLock } from "@/report/nix";
+import type { WorkerResponseError } from "@/sync/request";
+import { requestEffect } from "@/sync/request";
 import { NIX_LOCK_KIND } from "@/update/nix/types";
 
 /** `GET /status`, decoded. */
@@ -34,16 +35,6 @@ const readStatus = Effect.gen(function* () {
   }
   return decoded;
 });
-
-/** A stored lockfile's text, or undefined when the Worker has none. */
-const readLock = (machine: string, kind: string) =>
-  requestEffect(["lockfiles", machine, kind]).pipe(
-    Effect.flatMap((response) => tryPromise(() => response.text())),
-    Effect.catchIf(
-      (cause) => Schema.is(WorkerResponseError)(cause) && cause.status === 404,
-      () => Effect.undefined,
-    ),
-  );
 
 const decodeNix = Schema.decodeUnknownOption(NixSection);
 const decodeFonts = Schema.decodeUnknownOption(FontsSection);
@@ -84,7 +75,7 @@ const compareNix = (machine: MachineStatus, newest: string | undefined) =>
           "no newest lock yet; run 'outfitting-manager report --push' on a Nix machine to build it",
       };
     }
-    const lock = yield* readLock(machine.machine, section.lock_kind);
+    const lock = yield* readStoredLock(machine.machine, section.lock_kind);
     if (lock === undefined) {
       return { error: `no ${section.lock_kind} lock stored for ${machine.machine}` };
     }
@@ -166,7 +157,7 @@ export const readFleet = Effect.gen(function* () {
   const needsFonts = machines.some((machine) => machine.sections.fonts !== undefined);
   const [newestLock, inventory] = yield* Effect.all(
     [
-      needsNix ? readLock(FLEET_MACHINE_ID, NIX_LOCK_KIND) : Effect.undefined,
+      needsNix ? readStoredLock(FLEET_MACHINE_ID, NIX_LOCK_KIND) : Effect.undefined,
       needsFonts ? pullInventory : Effect.undefined,
     ],
     { concurrency: "unbounded" },

@@ -4,15 +4,19 @@ import { join } from "node:path";
 
 import { FLEET_MACHINE_ID } from "@outfitting/contract";
 import type { NixComparison, NixInputBehind, NixSection } from "@outfitting/contract";
-import { Effect, Schema } from "effect";
+import { Cause, Console, Effect, Schema } from "effect";
 
 import { configuredProfile } from "@/config";
 import { physicalPath, resolveOutfittingRepo } from "@/config/repo";
 import type { NixFlakeRepo } from "@/config/repo";
+import { tryPromise } from "@/effect";
+import { errorMessage } from "@/errors";
 import type { MeasureContext } from "@/report/context";
 import { envValue } from "@/secrets";
 import { configuredCredentials } from "@/sync/keychain";
-import { requestEffect } from "@/sync/request";
+import { requestEffect, WorkerResponseError } from "@/sync/request";
+import type { LockfileCredentials } from "@/sync/types";
+import { ui } from "@/ui";
 import { resolveLinuxProfile } from "@/update/linux-source";
 import { NIX_LOCK_KIND } from "@/update/nix/types";
 import { updateNixLock } from "@/update/nix/update-lock";
@@ -59,6 +63,51 @@ async function pushNewestLock(repo: NixFlakeRepo, run: MeasureContext["run"]): P
     await rm(directory, { force: true, recursive: true });
   }
 }
+
+/** A stored lockfile's text, or undefined when the Worker has none. */
+export const readStoredLock = (machine: string, kind: string, credentials?: LockfileCredentials) =>
+  requestEffect(["lockfiles", machine, kind], {}, credentials).pipe(
+    Effect.flatMap((response) => tryPromise(() => response.text())),
+    Effect.catchIf(
+      (cause) => Schema.is(WorkerResponseError)(cause) && cause.status === 404,
+      () => Effect.undefined,
+    ),
+  );
+
+/**
+ * Store the lock `nix update` just published as the fleet's newest Nix lock, when it is newer: all
+ * Nix machines build from one flake, so it is the newest unless the stored one is later on some
+ * input or comes from another flake. Only warns on failure, since the update already succeeded.
+ */
+export const promoteToNewestLock = (lockPath: string, credentials?: LockfileCredentials) =>
+  Effect.gen(function* () {
+    const body = yield* tryPromise(() => readFile(lockPath));
+    const stored = yield* readStoredLock(FLEET_MACHINE_ID, NIX_LOCK_KIND, credentials);
+    if (stored !== undefined) {
+      const comparison = compareNixLocks(body.toString("utf8"), stored);
+      const newer =
+        comparison.ahead.length > 0 &&
+        comparison.behind.length === 0 &&
+        comparison.missing.length === 0;
+      if (!newer) {
+        return;
+      }
+    }
+    yield* requestEffect(
+      ["lockfiles", FLEET_MACHINE_ID, NIX_LOCK_KIND],
+      { method: "PUT", body, headers: { "Content-Type": "text/plain; charset=utf-8" } },
+      credentials,
+    );
+    yield* Console.log(ui.muted("Stored it as the fleet's newest Nix lock."));
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Console.error(
+        ui.warning(
+          `Could not update the fleet's newest Nix lock: ${errorMessage(Cause.squash(cause))}`,
+        ),
+      ),
+    ),
+  );
 
 /**
  * The `nix` section: which flake this machine builds and which stored lock `fleet` compares. A
@@ -138,15 +187,23 @@ function inputBehind(input: string, locked: LockedInput, newest: LockedInput): N
 export function compareNixLocks(machineLock: string, newestLock: string): NixComparison {
   const machine = rootInputs(machineLock);
   const newest = rootInputs(newestLock);
-  const behind = [...newest].flatMap(([input, latest]) => {
+  const differing = [...newest].flatMap(([input, latest]) => {
     const locked = machine.get(input);
-    return locked === undefined || locked.pin === latest.pin
-      ? []
-      : [inputBehind(input, locked, latest)];
+    return locked === undefined || locked.pin === latest.pin ? [] : [{ input, locked, latest }];
   });
+  // A pin with a later lastModified than the newest lock's is ahead, which happens when this
+  // machine updated after the newest lock was built. Without both dates the direction is unknown.
+  const isAhead = ({ locked, latest }: (typeof differing)[number]) =>
+    locked.modified !== undefined &&
+    latest.modified !== undefined &&
+    locked.modified > latest.modified;
+  const behind = differing.flatMap((entry) =>
+    isAhead(entry) ? [] : [inputBehind(entry.input, entry.locked, entry.latest)],
+  );
   return {
     inputs: newest.size,
     behind: behind.toSorted((a, b) => a.input.localeCompare(b.input)),
+    ahead: differing.flatMap((entry) => (isAhead(entry) ? [entry.input] : [])).toSorted(),
     missing: [...newest.keys()].filter((input) => !machine.has(input)).toSorted(),
     extra: [...machine.keys()].filter((input) => !newest.has(input)).toSorted(),
   };

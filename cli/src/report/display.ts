@@ -150,12 +150,19 @@ function nixComparisonLine(comparison: NixComparison): string {
       `Nix: different flake; its lock lacks ${someNames(comparison.missing)} from the newest lock`,
     );
   }
+  const ahead =
+    comparison.ahead.length === 0
+      ? ""
+      : `${comparison.ahead.length} newer than the newest lock (${someNames(comparison.ahead)})`;
   if (comparison.behind.length === 0) {
-    return ui.muted(`  Nix: all ${comparison.inputs} inputs match the newest lock`);
+    return ui.muted(
+      ahead === ""
+        ? `  Nix: all ${comparison.inputs} inputs match the newest lock`
+        : `  Nix: ${ahead}; none behind`,
+    );
   }
-  return ui.warning(
-    `Nix: ${comparison.behind.length} of ${comparison.inputs} inputs behind the newest lock (${someNames(comparison.behind.map(inputLag))})`,
-  );
+  const behind = `Nix: ${comparison.behind.length} of ${comparison.inputs} inputs behind the newest lock (${someNames(comparison.behind.map(inputLag))})`;
+  return ui.warning(ahead === "" ? behind : `${behind}; ${ahead}`);
 }
 
 const nixLines: SectionLines<NixSection> = (section, view) => {

@@ -8,6 +8,7 @@ import type { ManagerConfig } from "@/config";
 import { tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
 import { hostPlatform } from "@/platform";
+import { promoteToNewestLock } from "@/report/nix";
 import { pushLockfile } from "@/sync";
 import { ui } from "@/ui";
 import { activateHomeManager, activateNixos, activateNixSystem } from "@/update/nix/activate";
@@ -142,6 +143,7 @@ export const recoverNix = (options: RecoverNixOptions = {}) =>
       path: state.lockPath,
       ifMatch: state.baseHash,
     });
+    yield* promoteToNewestLock(state.lockPath);
     yield* tryPromise(() => clearNixRecovery(recoveryDir));
     yield* Console.log(ui.success("Nix recovery completed successfully."));
   });

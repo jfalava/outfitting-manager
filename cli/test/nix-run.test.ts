@@ -36,6 +36,8 @@ vi.mock("@/sync", () => ({
   resolveLockfileCredentials: Effect.suspend(() => credentialsMock()),
 }));
 vi.mock("@/update/nix/update-lock", () => ({ updateNixLock: vi.fn(async () => undefined) }));
+// Promoting the fleet's newest lock talks to the Worker; report.test.ts covers it.
+vi.mock("@/report/nix", () => ({ promoteToNewestLock: () => Effect.void }));
 
 const temporaryRoots: string[] = [];
 const linuxTest = test.skipIf(process.platform === "darwin");
