@@ -1,6 +1,8 @@
 import { homedir } from "node:os";
 import { createInterface } from "node:readline/promises";
 
+import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
+import type { StatusSession } from "@jfalava/ui-effect-cli/status";
 import type * as OpenTui from "@opentui/core";
 import type { CliRenderer, KeyEvent } from "@opentui/core";
 import { Data, Effect, Queue, Result } from "effect";
@@ -252,6 +254,8 @@ interface Screen {
   readonly view: ReturnType<typeof buildView>;
   readonly events: Queue.Queue<ScreenEvent>;
   readonly state: ScreenState;
+  /** The invocation's program status: idle while the screen waits for a key. */
+  readonly status: StatusSession;
 }
 
 const faces = (screen: Screen) => screen.state.snapshot?.inventory.faces ?? [];
@@ -414,6 +418,7 @@ function publicPlatform(): "macos" | "windows" | undefined {
  */
 const loadPublic = Effect.fn(function* (screen: Screen) {
   const { state } = screen;
+  screen.status.phase("Loading fonts");
   const platform = publicPlatform();
   if (platform === undefined) {
     state.publicNote = "Only macOS and Windows profiles declare a fontget list.";
@@ -458,18 +463,27 @@ async function waitForEnter(): Promise<void> {
  * Runs `argv` on the plain terminal, where the command's own output and prompts decide what
  * happens, then brings the screen back and reloads both sections. `label` names it in the
  * status line. Resolves to the command's exit code.
+ *
+ * A command that `reportsStatus` owns the program status while it runs and leaves its outcome
+ * there until Enter; for any other, the screen reports it running, then at rest.
  */
 const runAttached = Effect.fn(function* (
   screen: Screen,
   argv: ReadonlyArray<string>,
   label: string,
+  reportsStatus = false,
 ) {
   yield* tryPromise(() => screen.renderer.suspend());
+  // Suspending clears the window title, so the report comes after it.
+  screen.status.phase(`Running ${label}`);
   const [command, ...args] = argv;
   const result = yield* tryPromise(() => runCommand(command!, args)).pipe(
     // A terminal that cannot be restored is a defect, not a command failure.
     Effect.ensuring(
       Effect.promise(async () => {
+        if (!reportsStatus) {
+          screen.status.idle("Press Enter to return to fonts");
+        }
         await waitForEnter();
         await screen.renderer.resume();
       }),
@@ -489,9 +503,12 @@ const runAttached = Effect.fn(function* (
 
 /** Runs `outfitting-manager <args>`, from the binary or from source as this run was started. */
 const runSelf = (screen: Screen, args: ReadonlyArray<string>) =>
-  runAttached(screen, [...selfInvocation(), ...args], `outfitting-manager ${args.join(" ")}`).pipe(
-    Effect.as(false),
-  );
+  runAttached(
+    screen,
+    [...selfInvocation(), ...args],
+    `outfitting-manager ${args.join(" ")}`,
+    true,
+  ).pipe(Effect.as(false));
 
 const stay = (change?: () => void) =>
   Effect.sync(() => {
@@ -690,6 +707,7 @@ export const fontsScreen = Effect.gen(function* () {
     palette,
     view: buildView(tui, renderer, palette),
     events: yield* Queue.unbounded<ScreenEvent>(),
+    status: yield* ProgramStatus,
     state: {
       loaded: false,
       snapshot: undefined,
@@ -712,6 +730,7 @@ export const fontsScreen = Effect.gen(function* () {
   render(screen);
   let quit = false;
   while (!quit) {
+    screen.status.idle("Browsing fonts");
     const event = yield* Queue.take(screen.events);
     quit = yield* ScreenEvent.$match(event, {
       Key: ({ key }) => onKey(screen, key),

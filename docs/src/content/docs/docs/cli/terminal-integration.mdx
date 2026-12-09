@@ -17,6 +17,8 @@ Interactive setup questions, plan approvals, credential configuration, and Nix s
 
 The final status report is titled `Outfitting Manager: Done` on completion, `Outfitting Manager: Completed with errors` when a command finishes but some operations failed, and `Outfitting Manager: Failed` on failure. Cancellation reports an idle state titled `Outfitting Manager: Cancelled`, even when cleanup fails afterwards. When a command succeeds but leaves programs running old code, the report stays `done` and its message names them, such as `Done · 2 need a restart: Rex, amp`; see [programs to restart](/docs/cli/report/#programs-to-restart). Completed and failed records remain available to the terminal after the command exits. After the final report, Outfitting Manager sends an empty window title, giving the title back to the terminal so tabs stop showing the last phase.
 
+The full-screen [`tui fonts`](/docs/cli/fonts/) view reports an idle state titled `Outfitting Manager: Browsing fonts` while it waits for a key, and reports working only while it loads or runs a command. A command it runs reports its own status, and its outcome stays until you press Enter to return. Quitting the view clears its status instead of reporting `done`, so the terminal does not call you back to a view you just left.
+
 ## Disable status reporting
 
 To disable both status reports and window-title updates:
