@@ -69,9 +69,23 @@ async function postscriptNames(paths: ReadonlyArray<string>): Promise<Array<stri
 }
 
 /**
- * The `fonts` section on macOS: the PostScript names of the fonts installed for all users and for
- * this user. `fleet` compares them with the published inventory's, which holds whatever file
- * names and folders an installer used.
+ * The PostScript names of the fonts in `directories`, sorted and without repeats, and how many
+ * font files had no readable name. Installed fonts match the inventory by PostScript name, since
+ * installers used whatever file names and folders they liked.
+ */
+export async function installedFonts(directories: ReadonlyArray<string>) {
+  const files = (await Promise.all(directories.map(fontFiles))).flat();
+  const names = await postscriptNames(files);
+  const readable = names.filter((name) => name !== undefined);
+  return {
+    postscriptNames: [...new Set(readable)].toSorted(),
+    unreadable: names.length - readable.length,
+  };
+}
+
+/**
+ * The `fonts` section on macOS: the fonts installed for all users and for this user. `fleet`
+ * compares them with the published inventory.
  */
 export async function measureFonts(
   context: MeasureContext,
@@ -80,12 +94,6 @@ export async function measureFonts(
   if (context.platform !== "macos") {
     return undefined;
   }
-  const files = (await Promise.all(directories.map(fontFiles))).flat();
-  const names = await postscriptNames(files);
-  const readable = names.filter((name) => name !== undefined);
-  return {
-    directories,
-    postscript_names: [...new Set(readable)].toSorted(),
-    unreadable: names.length - readable.length,
-  };
+  const { postscriptNames: names, unreadable } = await installedFonts(directories);
+  return { directories, postscript_names: names, unreadable };
 }

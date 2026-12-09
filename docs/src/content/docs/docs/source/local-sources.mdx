@@ -5,14 +5,14 @@ sidebar:
   order: 10
 ---
 
-Use a local folder or checkout when your setup files are already on this machine. Point Outfitting to it in `config.toml`:
+Use a local folder or checkout when your setup files are already on this machine. Point Outfitting Manager to it in `config.toml`:
 
 ```toml
 [source]
 path = "../dotfiles"
 ```
 
-Relative paths start from the directory containing `config.toml`. The folder must already exist. Outfitting reads files from it directly, so local edits are available to the next command.
+Relative paths start from the directory containing `config.toml`. The folder must already exist. Outfitting Manager reads files from it directly, so local edits are available to the next command.
 
 To use a different folder for one `init` command without changing `config.toml`, pass `--repo`:
 

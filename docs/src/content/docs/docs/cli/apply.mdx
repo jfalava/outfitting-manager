@@ -80,14 +80,14 @@ outfitting-manager apply --profile work,personal
 outfitting-manager apply --winget-only --profile work
 ```
 
-| Option                 | Description                                                                   |
-| ---------------------- | ----------------------------------------------------------------------------- |
-| `--profile <profiles>` | Select comma-separated Windows profiles.                                      |
-| `--repo <path>`        | Use a local source directory for this command.                                |
-| `--winget-only`        | Skip Scoop packages.                                                          |
-| `--prune`              | Remove packages recorded as Outfitting-installed that are no longer declared. |
-| `--yes`                | Apply the plan without asking for confirmation.                               |
-| `--strict`             | Stop at the first installation failure.                                       |
+| Option                 | Description                                                                              |
+| ---------------------- | ---------------------------------------------------------------------------------------- |
+| `--profile <profiles>` | Select comma-separated Windows profiles.                                                 |
+| `--repo <path>`        | Use a local source directory for this command.                                           |
+| `--winget-only`        | Skip Scoop packages.                                                                     |
+| `--prune`              | Remove packages recorded as installed by Outfitting Manager that are no longer declared. |
+| `--yes`                | Apply the plan without asking for confirmation.                                          |
+| `--strict`             | Stop at the first installation failure.                                                  |
 
 A WinGet package counts as installed when `winget export` lists it under its exact ID, the same test [`diff`](/docs/cli/diff/) uses. Another build of the same app, such as `Mozilla.Firefox.es-MX` for a declared `Mozilla.Firefox`, does not count. WinGet refuses to install over it, so apply fails for that package and asks you to uninstall the other build first.
 

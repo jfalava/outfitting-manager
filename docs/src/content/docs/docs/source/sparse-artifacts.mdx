@@ -13,11 +13,11 @@ repository = "https://github.com/your-account/dotfiles"
 ref = "main"
 ```
 
-Outfitting retrieves the files needed for the selected platform and profile, rather than copying the whole repository. To use files from a folder on this machine, see [Local setup files](/docs/source/local-sources/).
+Outfitting Manager retrieves the files needed for the selected platform and profile, rather than copying the whole repository. To use files from a folder on this machine, see [Local setup files](/docs/source/local-sources/).
 
 ## Refresh setup files
 
-Whether Outfitting refreshes files from the repository depends on the command:
+Whether Outfitting Manager refreshes files from the repository depends on the command:
 
 - `init`, Linux/macOS `apply`, and Linux/macOS `nix` refresh the local copy by default. Use `--no-refresh` where available to reuse it.
 - Linux `diff` uses the saved copy by default. Pass `--refresh` to fetch it again.
@@ -31,7 +31,7 @@ outfitting-manager init
 outfitting-manager init --no-refresh
 ```
 
-`--no-refresh` controls only whether Outfitting refreshes its local copy of setup files; it does not prevent package managers or Nix from using the network.
+`--no-refresh` controls only whether Outfitting Manager refreshes its local copy of setup files; it does not prevent package managers or Nix from using the network.
 
 ## Access and requirements
 

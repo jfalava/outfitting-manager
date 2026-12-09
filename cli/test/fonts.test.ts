@@ -11,7 +11,9 @@ import { inventoriesEqual, inventoryFromFaces, pullInventory, quotedHash } from 
 import { normalizeR2Endpoint, parseR2Location, r2StoredBucket } from "@/fonts/keychain";
 import { archivePathFor, keepNamePath, readFontNames, slugifyName } from "@/fonts/names";
 import { collectIncomingFonts, planPublish, planRemove } from "@/fonts/plan";
+import { parseFontgetList } from "@/fonts/public";
 import { measureFonts } from "@/report/fonts";
+import { chosenKeys, toggleFamily, visibleFaces, visiblePublicFonts } from "@/tui/fonts";
 
 function writeUint16(view: DataView, offset: number, value: number): void {
   view.setUint16(offset, value, false);
@@ -335,6 +337,67 @@ describe("fonts helpers", () => {
     const incoming = await collectIncomingFonts(directory);
     expect(incoming).toHaveLength(1);
     expect(incoming[0]?.relativePath).toBe("regular.otf");
+  });
+});
+
+describe("fonts screen", () => {
+  const face = (family: string, style: string) => ({
+    family,
+    style,
+    postscriptName: `${family.replaceAll(" ", "")}-${style}`,
+    path: `fonts/${slugifyName(family)}/${slugifyName(family)}-${slugifyName(style)}.otf`,
+  });
+  const plexRegular = face("IBM Plex Sans", "Regular");
+  const plexBold = face("IBM Plex Sans", "Bold");
+  const inter = face("Inter", "Regular");
+  const faces = [plexRegular, plexBold, inter];
+
+  test("removes every marked face, including ones the filter hides, else the face under the cursor", () => {
+    const shown = visibleFaces(faces, "inter");
+    expect(shown).toEqual([inter]);
+    // The cursor sits on Inter, but the marked Plex faces are what the user chose.
+    expect(chosenKeys(new Set([plexBold.path, plexRegular.path]), shown[0]?.path)).toEqual([
+      plexBold.path,
+      plexRegular.path,
+    ]);
+    expect(chosenKeys(new Set(), shown[0]?.path)).toEqual([inter.path]);
+    expect(chosenKeys(new Set(), undefined)).toEqual([]);
+  });
+
+  test("shows installed or missing faces by PostScript name, and everything when unchecked", () => {
+    // Installers wrote other file names, so only the PostScript name says a face is installed.
+    const installed = new Set([plexBold.postscriptName, "Unrelated-Regular"]);
+    expect(visibleFaces(faces, "", "installed", installed)).toEqual([plexBold]);
+    expect(visibleFaces(faces, "", "missing", installed)).toEqual([plexRegular, inter]);
+    expect(visibleFaces(faces, "plex", "missing", installed)).toEqual([plexRegular]);
+    expect(visibleFaces(faces, "", "missing", undefined)).toEqual(faces);
+  });
+
+  test("reads a fontget list as the post-install scripts do", () => {
+    expect(
+      parseFontgetList(
+        "# public fonts\r\n google.inter \n\nnerd.blex-mono\n#nerd.old\ngoogle.inter\n",
+      ),
+    ).toEqual(["google.inter", "nerd.blex-mono"]);
+  });
+
+  test("shows public fonts by FontGet ID, finding installed ones by family name too", () => {
+    const ids = ["google.inter", "nerd.blex-mono", "google.zilla-slab"];
+    const installed = new Map([["nerd.blex-mono", ["BlexMono Nerd Font"]]]);
+    expect(visiblePublicFonts(ids, "", "missing", installed)).toEqual([
+      "google.inter",
+      "google.zilla-slab",
+    ]);
+    expect(visiblePublicFonts(ids, "", "installed", installed)).toEqual(["nerd.blex-mono"]);
+    // The family name is only known once FontGet reports the font installed.
+    expect(visiblePublicFonts(ids, "blexmono", "all", installed)).toEqual(["nerd.blex-mono"]);
+    expect(visiblePublicFonts(ids, "", "missing", undefined)).toEqual(ids);
+  });
+
+  test("toggles a whole family, completing a partial mark before clearing it", () => {
+    const partial = toggleFamily(faces, new Set([plexBold.path]), plexBold);
+    expect([...partial].toSorted()).toEqual([plexBold.path, plexRegular.path].toSorted());
+    expect([...toggleFamily(faces, partial, plexRegular)]).toEqual([]);
   });
 });
 

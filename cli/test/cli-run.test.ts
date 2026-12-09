@@ -81,7 +81,7 @@ test("canonical command titles precede the handler and preserve grouped aliases 
     Effect.gen(function* () {
       const parent = yield* family;
       values.push(`${parent.profile}:${token}`);
-      expect(captured.titles()).toContain("Outfitting: Working");
+      expect(captured.titles()).toContain("Outfitting Manager: Working");
     }),
   ).pipe(Command.withAlias("s"));
   const root = Command.make("outfitting-manager").pipe(
@@ -178,7 +178,7 @@ test.each(["failure", "defect"])("%s retains the error and preserves exit code",
 
   expect(process.exitCode).toBe(1);
   expect(captured.records().at(-1)).toContain("state=error");
-  expect(captured.titles()).toContain("Outfitting: Failed");
+  expect(captured.titles()).toContain("Outfitting Manager: Failed");
   expect(captured.titles().at(-1)).toBe("");
   expect(captured.chunks.join("")).not.toContain("SECRET");
   expect(captured.chunks.join("")).not.toContain("state=clear");
@@ -227,9 +227,9 @@ test("shared activity progress updates the title without inventing a percentage"
 
   // The activity hands the previous phase back when it ends.
   expect(captured.titles()).toEqual([
-    "Outfitting: Working",
-    "Outfitting: Installing packages",
-    "Outfitting: Working",
+    "Outfitting Manager: Working",
+    "Outfitting Manager: Installing packages",
+    "Outfitting Manager: Working",
     "",
   ]);
   expect(captured.chunks.join("")).not.toContain("progress=");
@@ -291,7 +291,7 @@ test.each(["SIGINT", "SIGTERM"])("runMain installs %s handling before titles sta
   expect(result.status).toBe(130);
   expect(result.stdout).toContain("state=idle");
   expect(result.stdout).not.toContain("state=error");
-  expect(result.stdout).toContain(Buffer.from("Outfitting: Cancelled").toString("base64"));
+  expect(result.stdout).toContain(Buffer.from("Outfitting Manager: Cancelled").toString("base64"));
   expect(result.stdout.endsWith("\u001b]2;\u001b\\")).toBe(true);
   expect(result.stdout).not.toContain("state=done");
 });
@@ -515,12 +515,12 @@ test("tracked operations are named in status, count attempts, and the next activ
   );
   await Effect.runPromise(run(root, ["apply"], captured.status));
   expect(observed[0]).toContain("progress=0");
-  expect(field(observed[0], "title")).toBe("Outfitting: First 0%");
+  expect(field(observed[0], "title")).toBe("Outfitting Manager: First 0%");
   expect(field(observed[0], "msg")).toBe("apply: Apply · First");
   expect(observed[1]).toContain("progress=66");
-  expect(field(observed[1], "title")).toBe("Outfitting: Third 66%");
+  expect(field(observed[1], "title")).toBe("Outfitting Manager: Third 66%");
   expect(observed[2]).not.toContain("progress=");
-  expect(field(observed[2], "title")).toBe("Outfitting: Publishing");
+  expect(field(observed[2], "title")).toBe("Outfitting Manager: Publishing");
   expect(field(observed[2], "msg")).toBe("apply: Publishing");
   expect(captured.chunks.some((chunk) => chunk.includes("progress=100"))).toBe(true);
   expect(captured.records().at(-1)).toContain("state=done");

@@ -1,13 +1,13 @@
 ---
 title: report
-description: Measure this machine's status and send it to the Outfitting API.
+description: Measure this machine's status and send it to the Outfitting Manager API.
 sidebar:
   order: 135
 ---
 
 **Syntax:** `outfitting-manager report [--push] [--json] [--no-refresh] [--take-over]`
 
-Measure this machine's status and print it. With `--push`, also send it to the [Outfitting API](/docs/api/), where [`fleet`](/docs/cli/fleet/) reads it on any machine. Available on macOS, Linux (including NixOS) and Windows.
+Measure this machine's status and print it. With `--push`, also send it to the [Outfitting Manager API](/docs/api/), where [`fleet`](/docs/cli/fleet/) reads it on any machine. Available on macOS, Linux (including NixOS) and Windows.
 
 ```sh
 outfitting-manager report --push

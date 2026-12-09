@@ -103,7 +103,7 @@ outfitting-manager backups check --read-data
 
 Preview or apply snapshot retention and pruning. By default, previews planned snapshot deletions while protecting accepted recovery anchors. Use `--apply` to apply retention and run two-phase pruning. A failed `--apply` sends an alert; a failed preview does not.
 
-Retention inherits Rustic `[forget]` with optional per-job Outfitting counter overrides. Overlapping job-identity tags block retention. Receipts for removed jobs block `--apply` until reconciled; `--acknowledge-history` does not bypass these safeguards.
+Retention inherits Rustic `[forget]` with optional per-job Outfitting Manager counter overrides. Overlapping job-identity tags block retention. Receipts for removed jobs block `--apply` until reconciled; `--acknowledge-history` does not bypass these safeguards.
 
 ```sh
 # Preview retention changes (dry run)

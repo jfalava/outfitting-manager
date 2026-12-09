@@ -16,6 +16,7 @@ import { macosInitCommand } from "@/commands/setup/macos";
 import { sourceCommand } from "@/commands/source";
 import { makeStatusCommand } from "@/commands/status";
 import { syncCommand } from "@/commands/sync";
+import { tuiCommand } from "@/commands/tui";
 import { makeMacosUpdateCommand } from "@/commands/update";
 import { validateCommand } from "@/commands/validate";
 
@@ -26,7 +27,7 @@ import { validateCommand } from "@/commands/validate";
 export const makeMacosRootCommand = (currentVersion: string) =>
   Command.make("outfitting-manager").pipe(
     Command.withDescription(
-      "Portable maintenance tools for Outfitting-managed machines. Use --config <path> to select a config.toml file.",
+      "Portable maintenance tools for machines managed by Outfitting Manager. Use --config <path> to select a config.toml file.",
     ),
     Command.withSubcommands([
       macosInitCommand,
@@ -45,6 +46,7 @@ export const makeMacosRootCommand = (currentVersion: string) =>
       fleetCommand,
       makeStatusCommand("macos"),
       fontsCommand,
+      tuiCommand,
       provisionCommand,
       makeSelfUpdateCommand(currentVersion),
       makeDebugCommand("macos"),

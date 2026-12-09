@@ -119,3 +119,33 @@ outfitting-manager fonts remove example-sans --family --dry-run
 | `--family`  | Remove every face in each named family.        |
 | `--dry-run` | Preview changes without modifying the archive. |
 | `--yes`     | Remove faces without asking for confirmation.  |
+
+## `tui fonts`
+
+**Syntax:** `outfitting-manager tui fonts`
+
+Browse the inventory in a full-screen view and run the commands above from the keyboard. The view reads the same inventory as `fonts list`. Commands that write run as the normal command, in your terminal, so you still review the plan table and answer its confirmation prompt; press Enter afterwards to return to the list, which reloads.
+
+| Key              | Action                                                                                                                        |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `Tab`            | Switch between private fonts and public fonts.                                                                                |
+| `↑` `↓` `j` `k`  | Move through the faces.                                                                                                       |
+| `Space`, `Enter` | Mark or unmark the face.                                                                                                      |
+| `f`              | Mark the whole family, or unmark it when every face is marked.                                                                |
+| `/`              | Filter by family, style, PostScript name, or path. `Esc` clears the filter.                                                   |
+| `i`              | Show only installed fonts, then only missing ones, then all again. Private fonts: macOS only.                                 |
+| `a`              | Public fonts: run `fontget add` on the marked fonts, or on the one under the cursor.                                          |
+| `p`              | Private fonts: ask for a directory and run `fonts publish` on it.                                                             |
+| `d`              | Run `fonts remove` on the marked faces, including ones the filter hides, or on the face under the cursor when none is marked. |
+| `r`              | Run `fonts repopulate`.                                                                                                       |
+| `e`, `c`         | Run `fonts configure-endpoint` or `fonts configure-credentials`.                                                              |
+| `g`              | Reload both sections.                                                                                                         |
+| `q`, `Esc`       | Quit.                                                                                                                         |
+
+The view needs the sync Worker URL and token already stored; it does not prompt for them. Run `outfitting-manager sync configure worker` and `sync configure token` first. NixOS builds leave out `fonts`, so they leave out `tui fonts` too.
+
+On macOS, a ✓ marks each face installed on this Mac, and the header counts installed and missing faces. Like `report`, the view looks in `/Library/Fonts` and `~/Library/Fonts` and matches by PostScript name, so a face installed under another file name still counts. Other platforms do not check installed private fonts.
+
+### Public fonts
+
+The public section lists the [FontGet](https://github.com/Graphixa/FontGet) IDs in the fontget list your source declares: the selected macOS profile's `fonts.manifest`, or `[windows].fonts.manifest`. It reads the list as the post-install scripts do, one ID per line, skipping blank lines and `#` comments, from the local source cache without fetching. A ✓ marks the IDs that `fontget export` reports installed, with their family names. FontGet must be on `PATH`; `p`, `d`, `r`, `e`, `c`, and `f` work only on private fonts.

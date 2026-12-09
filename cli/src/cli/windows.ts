@@ -12,6 +12,7 @@ import { windowsInitCommand } from "@/commands/setup/windows";
 import { sourceCommand } from "@/commands/source";
 import { makeStatusCommand } from "@/commands/status";
 import { syncCommand } from "@/commands/sync";
+import { tuiCommand } from "@/commands/tui";
 import { makeWindowsUpdateCommand } from "@/commands/update/windows";
 import { validateCommand } from "@/commands/validate";
 import { windowsApplyCommand } from "@/commands/windows-apply";
@@ -21,7 +22,7 @@ import { windowsPackageCommands } from "@/commands/windows-packages";
 export const makeWindowsRootCommand = (currentVersion: string) =>
   Command.make("outfitting-manager").pipe(
     Command.withDescription(
-      "Portable maintenance tools for Outfitting-managed machines. Use --config <path> to select a config.toml file.",
+      "Portable maintenance tools for machines managed by Outfitting Manager. Use --config <path> to select a config.toml file.",
     ),
     Command.withSubcommands([
       windowsInitCommand,
@@ -38,6 +39,7 @@ export const makeWindowsRootCommand = (currentVersion: string) =>
       fleetCommand,
       makeStatusCommand("windows"),
       fontsCommand,
+      tuiCommand,
       provisionCommand,
       makeSelfUpdateCommand(currentVersion),
       makeDebugCommand("windows"),

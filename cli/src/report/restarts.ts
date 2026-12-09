@@ -991,6 +991,7 @@ function recordingSummary(session: StatusSession) {
     report: session.report,
     blocked: session.blocked,
     resume: session.resume,
+    idle: session.idle,
     cancel: session.cancel,
     alert: session.alert,
     close: session.close,

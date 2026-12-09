@@ -103,7 +103,7 @@ export const runCli = <Name extends string, Input, ContextInput, E, R>(
     Effect.provideService(Style, ui),
     withProgramStatus({
       app: "outfitting-manager",
-      titlePrefix: "Outfitting",
+      titlePrefix: "Outfitting Manager",
       disableEnv: "OUTFITTING_PROGRAM_STATUS",
       output: statusOutput,
     }),

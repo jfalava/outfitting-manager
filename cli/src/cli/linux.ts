@@ -15,6 +15,7 @@ import { linuxInitCommand } from "@/commands/setup/linux";
 import { sourceCommand } from "@/commands/source";
 import { makeStatusCommand } from "@/commands/status";
 import { syncCommand } from "@/commands/sync";
+import { tuiCommand } from "@/commands/tui";
 import { makeLinuxUpdateCommand } from "@/commands/update/linux";
 import { validateCommand } from "@/commands/validate";
 
@@ -22,7 +23,7 @@ import { validateCommand } from "@/commands/validate";
 export const makeLinuxRootCommand = (currentVersion: string) =>
   Command.make("outfitting-manager").pipe(
     Command.withDescription(
-      "Portable maintenance tools for Outfitting-managed machines. Use --config <path> to select a config.toml file.",
+      "Portable maintenance tools for machines managed by Outfitting Manager. Use --config <path> to select a config.toml file.",
     ),
     Command.withSubcommands([
       linuxInitCommand,
@@ -40,6 +41,7 @@ export const makeLinuxRootCommand = (currentVersion: string) =>
       fleetCommand,
       makeStatusCommand("linux"),
       fontsCommand,
+      tuiCommand,
       provisionCommand,
       makeSelfUpdateCommand(currentVersion),
       makeDebugCommand("linux"),

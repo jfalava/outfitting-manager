@@ -1,6 +1,6 @@
 # Outfitting Manager
 
-Outfitting is a cross-platform bootstrap and maintenance system for personal development machines.
+Outfitting Manager is a cross-platform bootstrap and maintenance system for personal development machines.
 
 [Official documentation](https://outfitting.jfa.dev/)
 

@@ -46,7 +46,7 @@ const API = "https://outfitting.example.test/api";
 const architectures = { macos: "arm64", linux: "arm64", nixos: "arm64", windows: "x64" };
 const nixLabels = { linux: "Home Manager", nixos: "NixOS system", macos: "nix-darwin" };
 /** Commands the NixOS command tree leaves out: the system flake owns packages and fonts. */
-const NIXOS_EXCLUDED = /^(apply|update|diff|fonts)\b/;
+const NIXOS_EXCLUDED = /^(apply|update|diff|fonts|tui)\b/;
 const faces: PlannedFace[] = [
   {
     family: "Example Sans",
@@ -412,6 +412,9 @@ export function outputPreviews(platform: HostPlatform): OutputPreview[] {
       "fonts repopulate",
       (empty) => printRepopulateResult({ inventory, wrote: !empty }, false),
       { empty: true },
+    ),
+    sample("tui fonts", () =>
+      lines(ui.muted("Full-screen view of the fonts inventory; it prints nothing when it exits.")),
     ),
     ...["publish", "remove"].map((action) =>
       sample(

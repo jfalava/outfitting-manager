@@ -7,7 +7,7 @@ import { defineConfig } from "astro/config";
 const nimbusConfig = defineNimbusConfig({
   site: "https://outfitting.jfa.dev",
   title: "Outfitting Manager by JFA",
-  description: "Command reference, setup files, and platform operations for Outfitting.",
+  description: "Command reference, setup files, and platform operations for Outfitting Manager.",
   locale: "en",
   github: "https://github.com/jfalava/outfitting-manager",
   socialImageAlt: "Outfitting Manager by JFA",
