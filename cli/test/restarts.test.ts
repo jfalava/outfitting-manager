@@ -238,6 +238,7 @@ test("reads every process through sudo on Linux and names system services by the
     "./700/exe:/memfd:runc (deleted)",
     "./800/exe:/opt/tool/bin/tool (deleted)",
     "./900/exe:/home/me/.local/bin/outfitting-manager (deleted)",
+    "./950/exe:/usr/lib/systemd/systemd-executor (deleted)",
     "410/maps:/usr/lib/aarch64-linux-gnu/libssl.so.3 (deleted)",
     "500/maps:/usr/lib/aarch64-linux-gnu/libssl.so.3 (deleted)",
     // Deleted caches and shared memory are not code.
@@ -248,6 +249,8 @@ test("reads every process through sudo on Linux and names system services by the
     "500/cgroup:0::/user.slice/user-1000.slice/session-3.scope",
     "600/cgroup:0::/system.slice/systemd-journald.service",
     "800/cgroup:0::/system.slice/system-tool.slice/tool@main.service/worker",
+    // The user session's (sd-pam) helper runs systemd-executor.
+    "950/cgroup:0::/user.slice/user-1000.slice/user@1000.service/init.scope",
   ].join("\n");
   const run = vi.fn<typeof runCommand>(async () => ({ code: 0, stdout: dump, stderr: "" }));
   const root = await fixtureRoot(
@@ -293,6 +296,12 @@ test("reads every process through sudo on Linux and names system services by the
         path: "/opt/tool/bin/tool",
         reason: "program file removed since start",
       },
+      {
+        name: "user@1000.service",
+        pid: 950,
+        path: "/usr/lib/systemd/systemd-executor",
+        reason: "program file removed since start",
+      },
     ],
   });
   expect(run.mock.calls.map(([command, args]) => [command, ...args.slice(0, 2)])).toEqual([
@@ -307,6 +316,9 @@ test("reads only this user's processes without sudo, and compares the booted Nix
   const NEW_SSH = store("b", "openssh-10.0p2");
   const OLD_GLIBC = store("c", "glibc-2.40-36");
   const NEW_GLIBC = store("d", "glibc-2.40-66");
+  // The booted kernel-modules link is an aggregate whose closure holds the modules udevd maps.
+  const BOOTED_MODULES = store("m", "linux-6.18.60-modules");
+  const MAPPED_MODULES = store("o", "linux-6.18.60-modules");
   const dump = [
     `./300/exe:${OLD_SSH}/bin/sshd`,
     "./301/exe:/home/me/.local/bin/amp",
@@ -316,6 +328,9 @@ test("reads only this user's processes without sudo, and compares the booted Nix
     `301/maps:${OLD_GLIBC}`,
     `302/maps:${NEW_GLIBC}`,
     `302/maps:${NEW_SSH}`,
+    `./303/exe:${store("e", "systemd-262.2")}/lib/systemd/systemd-udevd`,
+    `303/maps:${MAPPED_MODULES}`,
+    "303/cgroup:0::/system.slice/systemd-udevd.service",
     "300/cgroup:0::/user.slice/user-1000.slice/user@1000.service/app.slice/ssh-agent.service",
   ].join("\n");
   const run = vi.fn<typeof runCommand>(async (command, args) => {
@@ -328,8 +343,8 @@ test("reads only this user's processes without sudo, and compares the booted Nix
         command === "sh"
           ? dump
           : (args.includes("/nix/store/current-system")
-              ? [NEW_SSH, NEW_GLIBC]
-              : [OLD_SSH, OLD_GLIBC]
+              ? [NEW_SSH, NEW_GLIBC, ...(args.includes(BOOTED_MODULES) ? [MAPPED_MODULES] : [])]
+              : [OLD_SSH, OLD_GLIBC, MAPPED_MODULES]
             ).join("\n"),
       stderr: "",
     };
@@ -338,7 +353,7 @@ test("reads only this user's processes without sudo, and compares the booted Nix
   const links: Record<string, string> = {
     [join(root, "run/booted-system/kernel")]: `${store("k", "linux-6.18.60")}/Image`,
     [join(root, "run/booted-system/initrd")]: `${store("i", "initrd-linux-6.18.60")}/initrd`,
-    [join(root, "run/booted-system/kernel-modules")]: store("m", "linux-6.18.60-modules"),
+    [join(root, "run/booted-system/kernel-modules")]: BOOTED_MODULES,
     [join(root, "run/current-system/kernel")]: `${store("l", "linux-6.18.66")}/Image`,
     [join(root, "run/current-system/initrd")]: `${store("j", "initrd-linux-6.18.66")}/initrd`,
     [join(root, "run/current-system/kernel-modules")]: store("n", "linux-6.18.66-modules"),
@@ -382,7 +397,8 @@ test("reads only this user's processes without sudo, and compares the booted Nix
         path: "/home/me/.local/bin/amp",
         reason: "uses glibc-2.40-36 from an older Nix generation",
       },
-      // A user service is named by its program: its cgroup is not a system service's.
+      // A user service is named by its program: its cgroup is not a system service's. udevd keeps
+      // the running kernel's modules until the reboot the kernel row asks for, so it has no row.
       {
         name: "sshd",
         pid: 300,

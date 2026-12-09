@@ -386,6 +386,11 @@ const DELETED = " (deleted)";
 const NOT_A_FILE = /^\/(?:memfd:|SYSV|dev\/|dev$|\[)/;
 /** `cgroup` of a system service, possibly in a sub-slice such as `system-getty.slice`. */
 const SYSTEM_UNIT = /:\/system\.slice\/(?:[^/]+\.slice\/)*([^/]+\.service)(?:\/|$)/;
+/**
+ * `cgroup` of a user's service manager and its `(sd-pam)` helper, whose executable is
+ * `systemd-executor`: the user session, which only logging out and back in restarts.
+ */
+const USER_MANAGER = /:\/user\.slice\/user-\d+\.slice\/(user@\d+\.service)\/init\.scope$/;
 
 interface LinuxProcess extends StoreProcess {
   /** The executable's inode is gone: deleted, or replaced by a new file at the same path. */
@@ -428,7 +433,7 @@ function parseProcDump(stdout: string, ownPid: number): LinuxProcess[] {
     } else if (kind === "maps") {
       entry.maps.push(value.trim());
     } else {
-      entry.unit ??= SYSTEM_UNIT.exec(value)?.[1];
+      entry.unit ??= (SYSTEM_UNIT.exec(value) ?? USER_MANAGER.exec(value))?.[1];
     }
   }
   const processes = [...byPid].flatMap(([pid, { exe, maps, unit }]): LinuxProcess[] => {
@@ -577,6 +582,25 @@ async function linuxReboot(
 }
 
 /**
+ * `generations` with NixOS's booted kernel modules counted as current. udevd and modprobe read the
+ * running kernel's modules until a reboot, which the kernel row already asks for, so restarting
+ * them changes nothing.
+ */
+const withBootedModules =
+  (
+    generations: () => Promise<NixGenerations>,
+    root: string,
+    resolve: (path: string) => Promise<string>,
+  ) =>
+  async (): Promise<NixGenerations> => {
+    const [found, modules] = await Promise.all([
+      generations(),
+      resolve(join(root, "run/booted-system/kernel-modules")).catch(() => undefined),
+    ]);
+    return modules === undefined ? found : { current: [...found.current, modules], old: found.old };
+  };
+
+/**
  * Linux programs still running code an update replaced, system services included when `/proc` is
  * readable as root: executables and shared libraries deleted since start, which is how package
  * managers replace them, and programs or libraries from a Nix generation a switch replaced. Also
@@ -585,13 +609,19 @@ async function linuxReboot(
 async function findLinuxRestarts(options: FindRestartsOptions): Promise<RestartsSection> {
   const run = options.run ?? runCommand;
   const resolve = options.realpath ?? realpath;
+  const root = options.root ?? "/";
   const [{ allUsers, processes }, reboot] = await Promise.all([
     linuxProcesses(run, options.uid ?? process.getuid?.() ?? -1, options.pid ?? process.pid),
-    linuxReboot(options.root ?? "/", options.kernelRelease ?? release(), resolve),
+    linuxReboot(root, options.kernelRelease ?? release(), resolve),
   ]);
+  const nixGenerations = withBootedModules(
+    options.nixGenerations ?? nixGenerationsOnDisk,
+    root,
+    resolve,
+  );
   const findings = [
     ...(await deletedFileFindings(processes, options.changedAt ?? changedAtOnDisk)),
-    ...(await staleNixFindings(processes, run, resolve, options)),
+    ...(await staleNixFindings(processes, run, resolve, { ...options, nixGenerations })),
   ];
   const section = { all_users: allUsers, programs: [...reboot.rows, ...programs(findings, [])] };
   return reboot.required === undefined ? section : { reboot_required: reboot.required, ...section };
