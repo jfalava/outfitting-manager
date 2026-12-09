@@ -130,6 +130,78 @@ test("finds this user's stale programs on macOS and merges an app with its helpe
   expect(run.mock.calls.find(([command]) => command === "ps")?.[2]?.env?.LC_ALL).toBe("C");
 });
 
+test("flags programs from a Nix generation a switch replaced, not dev shells or current builds", async () => {
+  const store = (name: string) => `/nix/store/${name.slice(0, 1).repeat(32)}-${name}`;
+  const OLD_BASH = store("bash-5.3p9");
+  const NEW_BASH = store("bash-interactive-5.3p20");
+  const OLD_LESS = store("less-692");
+  const NEW_LESS = `/nix/store/${"m".repeat(32)}-less-692`;
+  const OLD_GREP = store("gnugrep-3.12");
+  const SHELL_SLEEP = store("coreutils-9.12");
+  const kernelPaths: Record<number, string> = {
+    1: `${OLD_BASH}/bin/bash`,
+    2: `${OLD_LESS}/bin/less`,
+    3: `${OLD_GREP}/bin/grep`,
+    4: `${SHELL_SLEEP}/bin/sleep`,
+    5: `${NEW_BASH}/bin/bash`,
+  };
+  const ps = Object.keys(kernelPaths)
+    .map((pid) => psLine(Number(pid), 501, 40, 0, "argv0"))
+    .join("\n");
+  const run = vi.fn<typeof runCommand>(async (command, args) => ({
+    code: 0,
+    stdout:
+      command === "ps"
+        ? ps
+        : command === "nix-store"
+          ? // The current generation needs the new builds; the old one, the old builds.
+            (args.includes("/nix/store/current-system")
+              ? [NEW_BASH, NEW_LESS]
+              : [OLD_BASH, OLD_LESS, OLD_GREP]
+            ).join("\n")
+          : "",
+    stderr: "",
+  }));
+  const linked: Record<string, string> = {
+    "/profile/bin/bash": `${NEW_BASH}/bin/bash`,
+    "/profile/bin/less": `${NEW_LESS}/bin/less`,
+  };
+
+  const section = await findRestarts({
+    platform: "macos",
+    run,
+    uid: 501,
+    executablePath: (pid) => kernelPaths[pid],
+    changedAt: async () => at(1, 0),
+    realpath: async (path) => {
+      const target = linked[path];
+      if (target === undefined) {
+        throw new Error(`ENOENT: ${path}`);
+      }
+      return target;
+    },
+    nixGenerations: async () => ({
+      current: ["/nix/store/current-system"],
+      old: ["/nix/store/old-system"],
+    }),
+    nixProfileRoots: ["/missing-profile", "/profile"],
+  });
+
+  expect(section?.programs).toEqual([
+    {
+      name: "bash",
+      pid: 1,
+      path: `${OLD_BASH}/bin/bash`,
+      running: "5.3p9",
+      installed: "5.3p20",
+      reason: "newer Nix build installed",
+    },
+    { name: "grep", pid: 3, path: `${OLD_GREP}/bin/grep`, reason: "removed from the Nix profile" },
+    // A rebuild of the same version has no version pair to show.
+    { name: "less", pid: 2, path: `${OLD_LESS}/bin/less`, reason: "newer Nix build installed" },
+  ]);
+});
+
 test("checks nothing outside macOS", async () => {
   const run = vi.fn<typeof runCommand>();
   await expect(findRestarts({ platform: "linux", run })).resolves.toBeUndefined();

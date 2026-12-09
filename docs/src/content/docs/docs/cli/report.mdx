@@ -50,8 +50,9 @@ On macOS, `apply`, `update`, `nix switch`, `nix update`, and `self-update` check
 
 - `app version differs from Info.plist`: a running app's build, as recorded when it launched, differs from the build installed now.
 - `newer Homebrew version linked`: a running Homebrew formula's version is no longer the linked one.
+- `newer Nix build installed` or `removed from the Nix profile`: a program runs from a store path an older generation of a Nix profile installed and the current generations no longer use, such as after `nix switch`. The installed build is the same file in a current profile: the nix-darwin system, the per-user profile, `~/.nix-profile`, or Home Manager's.
 - `program file replaced since start` or `program file removed since start`: the executable changed or disappeared after the process started.
 
-Only this user's processes outside macOS itself are checked, and an app and its helpers count as one program. A program launched by bare name whose executable was then deleted cannot be found, because macOS keeps no path for it. A program running from the Nix store is only found once its store path is deleted. A failed check prints a warning and never changes how the command ends.
+Only this user's processes outside macOS itself are checked, and an app and its helpers count as one program. A program launched by bare name whose executable was then deleted cannot be found, because macOS keeps no path for it. A program from a store path that no profile generation installed, such as one from a dev shell or `nix run`, is never flagged. A failed check prints a warning and never changes how the command ends.
 
 Every report is also saved in `status.json` in this machine's state directory: `~/.local/state/outfitting`, `%LOCALAPPDATA%\outfitting\state` on Windows, or `outfitting` under `$XDG_STATE_HOME` when it is set. A report that could not be sent goes out with the next one.

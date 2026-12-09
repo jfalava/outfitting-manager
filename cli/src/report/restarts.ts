@@ -1,5 +1,6 @@
-import { realpath, stat } from "node:fs/promises";
-import { basename } from "node:path";
+import { readdir, realpath, stat } from "node:fs/promises";
+import { homedir, userInfo } from "node:os";
+import { basename, join } from "node:path";
 
 import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
 import type { StatusSession } from "@jfalava/ui-effect-cli/status";
@@ -25,6 +26,16 @@ export interface FindRestartsOptions {
   /** This process, which `upgrade` replaces while it runs. */
   readonly pid?: number;
   readonly uid?: number;
+  /** Nix profile generations; see `NixGenerations`. */
+  readonly nixGenerations?: () => Promise<NixGenerations>;
+  /** Where the current Nix profiles keep their `bin` and other directories. */
+  readonly nixProfileRoots?: ReadonlyArray<string>;
+}
+
+/** Store paths the Nix profiles point at now, and those of every older generation. */
+export interface NixGenerations {
+  readonly current: ReadonlyArray<string>;
+  readonly old: ReadonlyArray<string>;
 }
 
 /** One of the user's processes: when it started and the executable it runs. */
@@ -212,10 +223,115 @@ function programs(
   return [...byPath.values()].toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
+/** The store path a file belongs to: `/nix/store/<hash>-<name>`. */
+const STORE_PATH = /^\/nix\/store\/[0-9a-z]{32}-[^/]+/;
+
+/** `/nix/store/<hash>-openssh-10.6p2` → `10.6p2`: the name's first part that starts with a digit. */
+const storeVersion = (storePath: string) => /-(\d[^-]*)/.exec(basename(storePath).slice(32))?.[1];
+
+/** Nix's profile directories, where each profile is a link to its current `<name>-<N>-link`. */
+async function nixGenerationsOnDisk(): Promise<NixGenerations> {
+  const directories = [
+    "/nix/var/nix/profiles",
+    `/nix/var/nix/profiles/per-user/${userInfo().username}`,
+    join(homedir(), ".local/state/nix/profiles"),
+  ];
+  const target = (path: string) => realpath(path).catch(() => undefined);
+  const found = await Promise.all(
+    directories.map(async (directory) => {
+      const entries = await readdir(directory).catch(() => []);
+      const generations = entries.filter((entry) => /-\d+-link$/.test(entry));
+      const profiles = [...new Set(generations.map((entry) => entry.replace(/-\d+-link$/, "")))];
+      return {
+        all: await Promise.all(generations.map((entry) => target(join(directory, entry)))),
+        current: await Promise.all(profiles.map((profile) => target(join(directory, profile)))),
+      };
+    }),
+  );
+  // The running nix-darwin system counts as current even before the profile points at it.
+  const current = new Set([
+    ...found.flatMap((directory) => directory.current),
+    await target("/run/current-system"),
+  ]);
+  current.delete(undefined);
+  return {
+    current: [...current].filter((path) => path !== undefined),
+    old: [
+      ...new Set(found.flatMap((directory) => directory.all).filter((path) => path !== undefined)),
+    ].filter((path) => !current.has(path)),
+  };
+}
+
+/** Every store path `roots` need at run time. */
+async function closure(run: typeof runCommand, roots: ReadonlyArray<string>) {
+  if (roots.length === 0) {
+    return new Set<string>();
+  }
+  const result = await run("nix-store", ["--query", "--requisites", ...roots], { inherit: false });
+  if (result.code !== 0) {
+    throw new Error(`nix-store exited ${result.code}: ${result.stderr.trim()}`);
+  }
+  return new Set(result.stdout.split("\n").filter(Boolean));
+}
+
+const NIX_PROFILE_ROOTS = [
+  "/run/current-system/sw",
+  `/etc/profiles/per-user/${userInfo().username}`,
+  join(homedir(), ".nix-profile"),
+  join(homedir(), ".local/state/nix/profiles/home-manager/home-path"),
+];
+
+/**
+ * Programs running from a store path an older profile generation installed and the current ones
+ * no longer do: a switch replaced or removed them. A store path no generation installed, such as a
+ * dev shell's, is left alone. The installed build is the same file in a current profile.
+ */
+async function staleNixFindings(
+  processes: ReadonlyArray<RunningProcess>,
+  run: typeof runCommand,
+  resolve: (path: string) => Promise<string>,
+  options: Pick<FindRestartsOptions, "nixGenerations" | "nixProfileRoots">,
+): Promise<Finding[]> {
+  const fromStore = processes.flatMap((entry) => {
+    const store = STORE_PATH.exec(entry.path)?.[0];
+    return store === undefined ? [] : [{ entry, store }];
+  });
+  if (fromStore.length === 0) {
+    return [];
+  }
+  const { current, old } = await (options.nixGenerations ?? nixGenerationsOnDisk)();
+  const [now, before] = await Promise.all([closure(run, current), closure(run, old)]);
+  const stale = fromStore.filter(({ store }) => before.has(store) && !now.has(store));
+  return Promise.all(
+    stale.map(async ({ entry, store }) => {
+      const file = entry.path.slice(store.length);
+      const builds = await Promise.all(
+        (options.nixProfileRoots ?? NIX_PROFILE_ROOTS).map((root) =>
+          resolve(`${root}${file}`).catch(() => undefined),
+        ),
+      );
+      const installed = STORE_PATH.exec(builds.find((build) => build !== undefined) ?? "")?.[0];
+      const finding: Finding = {
+        pid: entry.pid,
+        path: entry.path,
+        reason:
+          installed === undefined ? "removed from the Nix profile" : "newer Nix build installed",
+      };
+      const running = storeVersion(store);
+      const linked = installed === undefined ? undefined : storeVersion(installed);
+      // A rebuild of the same version says nothing a version pair would add.
+      return running === undefined || linked === undefined || running === linked
+        ? finding
+        : { ...finding, running, installed: linked };
+    }),
+  );
+}
+
 /**
  * macOS programs of this user still running code an update replaced: apps whose bundle version
- * changed since launch, Homebrew formulae whose linked version moved on, and executables removed
- * or rewritten after their process started. `undefined` on other platforms.
+ * changed since launch, Homebrew formulae whose linked version moved on, programs from a Nix
+ * generation a switch replaced, and executables removed or rewritten after their process started.
+ * `undefined` on other platforms.
  */
 export async function findRestarts(
   options: FindRestartsOptions = {},
@@ -256,6 +372,7 @@ export async function findRestarts(
   const findings = [
     ...(await appVersionFindings(apps, run)),
     ...fileFindings.filter((finding) => finding !== undefined),
+    ...(await staleNixFindings(processes, run, resolve, options)),
   ];
   return { programs: programs(findings, apps) };
 }
