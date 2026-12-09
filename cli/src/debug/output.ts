@@ -1,6 +1,6 @@
 import { withActivity, withProgress } from "@jfalava/ui-effect-cli/progress";
 // oxlint-disable anti-slop-effect/prefer-effect-match -- each preview picks its per-platform sample text inline, where it is printed; Match pipes would bury the samples.
-import type { JsonValue } from "@outfitting/contract";
+import type { JsonValue, RestartsSection } from "@outfitting/contract";
 import { Console, DateTime, Effect, Schema } from "effect";
 import { stringify } from "smol-toml";
 
@@ -553,6 +553,47 @@ function platformPreviews(platform: HostPlatform): OutputPreview[] {
   return previews;
 }
 
+/** What the restart check could find after an update: Rex and amp, or a kernel on Linux. */
+export function restartSample(platform: HostPlatform): RestartsSection {
+  const amp = {
+    name: "amp",
+    pid: 48_213,
+    path: `${previewPaths(platform).home}/.local/bin/amp`,
+    reason: "program file replaced since start",
+  };
+  if (platform === "windows") {
+    return { reboot_required: false, programs: [amp] };
+  }
+  if (platform === "macos") {
+    return {
+      reboot_required: false,
+      programs: [
+        {
+          name: "Rex",
+          pid: 3149,
+          path: "/Applications/Rex.app/Contents/MacOS/Rex",
+          running: "2274",
+          installed: "2275",
+          reason: "app version differs from Info.plist",
+        },
+        amp,
+      ],
+    };
+  }
+  return {
+    reboot_required: true,
+    programs: [
+      {
+        name: "kernel",
+        running: "6.12.4",
+        installed: "6.12.6",
+        reason: "running kernel differs from the installed one",
+      },
+      amp,
+    ],
+  };
+}
+
 /** `report` and `fleet`: this machine and another, an hour after both reported. */
 function statusPreviews(platform: HostPlatform, machine: string): OutputPreview[] {
   const reported = Date.parse(TIME);
@@ -606,6 +647,7 @@ function statusPreviews(platform: HostPlatform, machine: string): OutputPreview[
             machine,
             sections: {
               machine: section(machineData("preview")),
+              restarts: section(restartSample(platform)),
               backups: section(backups("accepted-changed")),
             },
             cliVersion: "0.21.0",
@@ -622,7 +664,11 @@ function statusPreviews(platform: HostPlatform, machine: string): OutputPreview[
             machines: [
               {
                 machine: "preview-server",
-                sections: { machine: section(serverData), backups: section(backups("failed")) },
+                sections: {
+                  machine: section(serverData),
+                  restarts: section(restartSample("nixos")),
+                  backups: section(backups("failed")),
+                },
                 comparison_errors: {},
               },
             ],
@@ -644,6 +690,7 @@ function statusPreviews(platform: HostPlatform, machine: string): OutputPreview[
                       machine: "preview-server",
                       sections: {
                         machine: section(serverData),
+                        restarts: section(restartSample("nixos")),
                         backups: section(backups("failed")),
                       },
                       comparison_errors: {},
@@ -652,6 +699,7 @@ function statusPreviews(platform: HostPlatform, machine: string): OutputPreview[
                       machine,
                       sections: {
                         machine: section(machineData("preview")),
+                        restarts: section(restartSample(platform)),
                         backups: section(backups("accepted-changed")),
                       },
                       comparison_errors: {},

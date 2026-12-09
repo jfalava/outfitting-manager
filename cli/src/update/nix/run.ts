@@ -15,6 +15,7 @@ import { CliFailure, toCliFailure } from "@/errors";
 import type { ManifestFetcher } from "@/fetch/github";
 import { hostPlatform } from "@/platform";
 import { which } from "@/process";
+import { promoteToNewestLock } from "@/report/nix";
 import { resolveSetupSource } from "@/setup/run";
 import { syncByorSparseSource } from "@/setup/source";
 import { validateMacosByorSource } from "@/source/contract";
@@ -335,6 +336,7 @@ function runNixUpdate(
         ifMatch: lock.baseHash,
         credentials,
       });
+      yield* promoteToNewestLock(checkpoint.lockPath, credentials);
       yield* tryPromise(() => clearNixRecovery(checkpoint.dir));
       yield* Console.log(ui.success(`Updated and switched ${nixTargetLabel(repo)}.`));
     }).pipe(

@@ -17,7 +17,7 @@ Show the last status each machine sent with [`report`](/docs/cli/report/), and h
 
 Two comparisons are made when `fleet show` reads, so they stay current for a machine that has not reported since:
 
-- **Nix:** each Nix machine's stored lock against the newest lock a `report --push` built, input by input. When a machine's lock lacks inputs the newest lock has, it builds from a different flake and is shown as such.
+- **Nix:** each Nix machine's stored lock against the fleet's newest lock, input by input. A `report --push` builds the newest lock, and a successful `nix update` replaces it with its own lock when that lock is newer on some input and older on none. An input counts as behind only when the newest lock pins a later revision; one this machine pins later is shown as newer. When a machine's lock lacks inputs the newest lock has, it builds from a different flake and is shown as such.
 - **Fonts:** each Mac's installed private fonts against the published [private-fonts inventory](/docs/cli/fonts/).
 
 ```sh

@@ -239,6 +239,36 @@ export const FontsSection = Schema.Struct({
 });
 export type FontsSection = Schema.Schema.Type<typeof FontsSection>;
 
+/** One program still running code that an update replaced. */
+export const RestartProgram = Schema.Struct({
+  /** The app's name, such as `Rex`, or the executable's file name. */
+  name: Schema.String,
+  /** Absent for something no process restart fixes, such as the running kernel. */
+  pid: Schema.optionalKey(Schema.Int),
+  /** The app bundle or executable. */
+  path: Schema.optionalKey(Schema.String),
+  /** The version or build the process started with, and the one installed now, when known. */
+  running: Schema.optionalKey(Schema.String),
+  installed: Schema.optionalKey(Schema.String),
+  /** Why it needs a restart, such as `program file replaced since start`. */
+  reason: Schema.String,
+});
+export type RestartProgram = Schema.Schema.Type<typeof RestartProgram>;
+
+/** `restarts`: programs to restart after an update, and whether the machine needs a reboot. */
+export const RestartsSection = Schema.Struct({
+  /** Absent on platforms with no reliable reboot signal, such as macOS. */
+  reboot_required: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Linux and Windows: whether every user's processes, system services included, were checked,
+   * which needs root or `sudo` without a password on Linux and an elevated administrator on
+   * Windows. Absent where only this user's can be, such as macOS.
+   */
+  all_users: Schema.optionalKey(Schema.Boolean),
+  programs: Schema.Array(RestartProgram),
+});
+export type RestartsSection = Schema.Schema.Type<typeof RestartsSection>;
+
 /** Body of `GET /status`: every machine that has pushed a section, sorted by machine ID. */
 export const StatusResponse = Schema.Struct({
   machines: Schema.Array(MachineStatus),
@@ -261,7 +291,10 @@ export type NixInputBehind = Schema.Schema.Type<typeof NixInputBehind>;
 export const NixComparison = Schema.Struct({
   /** Root inputs in the newest lock. */
   inputs: Schema.Int,
+  /** Inputs whose newest pin is later, or whose pins differ with no dates to tell which is. */
   behind: Schema.Array(NixInputBehind),
+  /** Inputs pinned later than in the newest lock: this machine updated after it was built. */
+  ahead: Schema.Array(Schema.String),
   /** Root inputs the newest lock has and the machine's lock lacks, a sign of a different flake. */
   missing: Schema.Array(Schema.String),
   /** Root inputs only the machine's lock has. */

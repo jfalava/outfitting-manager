@@ -6,6 +6,7 @@ import {
   FontsSection,
   MachineSection,
   NixSection,
+  RestartsSection,
   ScoopSection,
   WingetSection,
 } from "@outfitting/contract";
@@ -100,6 +101,42 @@ function backupProfileLine(profile: BackupProfileStatus, now: number): string {
 const backupsLines: SectionLines<BackupsSection> = (section, _view, now) =>
   section.profiles.map((profile) => backupProfileLine(profile, now));
 
+/** `2 need a restart: Rex, amp`, `reboot required`, both, or `undefined` for nothing to do. */
+export function restartsSummary(section: RestartsSection): string | undefined {
+  const names = section.programs.filter((program) => program.pid !== undefined);
+  const parts = [
+    section.reboot_required ? "reboot required" : undefined,
+    names.length === 0
+      ? undefined
+      : `${names.length} need${names.length === 1 ? "s" : ""} a restart: ${someNames(names.map((program) => program.name))}`,
+  ].filter((part) => part !== undefined);
+  return parts.length === 0 ? undefined : parts.join(" · ");
+}
+
+/** The `restarts` lines, also printed after a command that left programs on old code. */
+export function formatRestarts(section: RestartsSection): string[] {
+  const summary = restartsSummary(section);
+  // Without root or an elevated administrator, other users' processes and services stay unread.
+  const scope =
+    section.all_users === false
+      ? " (your processes only; system services need sudo or an elevated administrator)"
+      : "";
+  if (summary === undefined) {
+    return [ui.muted(`  Restarts: none needed${scope}`)];
+  }
+  return [
+    ui.warning(`Restarts: ${summary}${scope}`),
+    ...section.programs.map((program) => {
+      const pid = program.pid === undefined ? "" : ` (pid ${program.pid})`;
+      const versions =
+        program.running === undefined || program.installed === undefined
+          ? ""
+          : `${program.running} running, ${program.installed} installed · `;
+      return ui.muted(`    ${program.name}${pid}: ${versions}${program.reason}`);
+    }),
+  ];
+}
+
 /** `nixpkgs 3d`: how much older the locked revision is than the newest one. */
 function inputLag(input: NixInputBehind): string {
   if (input.locked_modified === undefined || input.newest_modified === undefined) {
@@ -115,12 +152,19 @@ function nixComparisonLine(comparison: NixComparison): string {
       `Nix: different flake; its lock lacks ${someNames(comparison.missing)} from the newest lock`,
     );
   }
+  const ahead =
+    comparison.ahead.length === 0
+      ? ""
+      : `${comparison.ahead.length} newer than the newest lock (${someNames(comparison.ahead)})`;
   if (comparison.behind.length === 0) {
-    return ui.muted(`  Nix: all ${comparison.inputs} inputs match the newest lock`);
+    return ui.muted(
+      ahead === ""
+        ? `  Nix: all ${comparison.inputs} inputs match the newest lock`
+        : `  Nix: ${ahead}; none behind`,
+    );
   }
-  return ui.warning(
-    `Nix: ${comparison.behind.length} of ${comparison.inputs} inputs behind the newest lock (${someNames(comparison.behind.map(inputLag))})`,
-  );
+  const behind = `Nix: ${comparison.behind.length} of ${comparison.inputs} inputs behind the newest lock (${someNames(comparison.behind.map(inputLag))})`;
+  return ui.warning(ahead === "" ? behind : `${behind}; ${ahead}`);
 }
 
 const nixLines: SectionLines<NixSection> = (section, view) => {
@@ -217,6 +261,7 @@ const shown =
 /** Sections in the order they are shown; the machine section comes first, in the heading. */
 const SECTION_LINES = [
   ["machine", shown(MachineSection, machineLines)],
+  ["restarts", shown(RestartsSection, formatRestarts)],
   ["backups", shown(BackupsSection, backupsLines)],
   ["nix", shown(NixSection, nixLines)],
   ["config", shown(ConfigSection, configLines)],

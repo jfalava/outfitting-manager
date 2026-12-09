@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import type { RestartsSection } from "@outfitting/contract";
 import { Effect, Exit, Fiber } from "effect";
 import type { Schema } from "effect";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -13,7 +14,7 @@ import { runCommand, which } from "@/process";
 import { measureConfig, recordAppliedConfig } from "@/report/config";
 import { formatAge, formatMachineView } from "@/report/display";
 import { compareFonts } from "@/report/fleet";
-import { compareNixLocks } from "@/report/nix";
+import { compareNixLocks, promoteToNewestLock } from "@/report/nix";
 import {
   measureWinget,
   parseBrewOutdated,
@@ -22,7 +23,7 @@ import {
 } from "@/report/packages";
 import { mergeSections, pushStatus } from "@/report/push";
 import { planRefresh, refuseRefresh } from "@/report/refresh";
-import { reportAfterRun } from "@/report/report";
+import { reportAfterRun, restartsAndReportAfterRun } from "@/report/report";
 
 let root: string;
 let saved: string;
@@ -148,6 +149,23 @@ describe("reportAfterRun", () => {
     const fiber = Effect.runFork(Effect.never.pipe(reportAfterRun()));
     await Effect.runPromise(Fiber.interrupt(fiber));
     expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  test("a command that may replace programs checks them once and reports that check", async () => {
+    configureSync();
+    const { bodies } = worker();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const restarts: RestartsSection = {
+      programs: [{ name: "amp", pid: 200, reason: "program file replaced since start" }],
+    };
+    const find = vi.fn(async () => restarts);
+    try {
+      await Effect.runPromise(Effect.void.pipe(restartsAndReportAfterRun([], find)));
+    } finally {
+      log.mockRestore();
+    }
+    expect(find).toHaveBeenCalledOnce();
+    expect(bodies[0]?.sections["restarts"]).toMatchObject({ data: restarts });
   });
 
   test("says nothing on a machine without sync configured", async () => {
@@ -318,7 +336,11 @@ describe("stage 4 parsers and comparisons", () => {
     });
   });
 
-  const lock = (pins: Record<string, string>, follows: Record<string, string[]> = {}) =>
+  /** A flake.lock pinning each input to a revision, dated a day apart unless given a date. */
+  const lock = (
+    pins: Record<string, string | { rev: string; modified: number }>,
+    follows: Record<string, string[]> = {},
+  ) =>
     JSON.stringify({
       root: "root",
       version: 7,
@@ -330,9 +352,14 @@ describe("stage 4 parsers and comparisons", () => {
           },
         },
         ...Object.fromEntries(
-          Object.entries(pins).map(([name, rev], index) => [
+          Object.entries(pins).map(([name, pin], index) => [
             name,
-            { locked: { rev, lastModified: 1_000_000 + index * 86_400 } },
+            {
+              locked:
+                typeof pin === "string"
+                  ? { rev: pin, lastModified: 1_000_000 + index * 86_400 }
+                  : { rev: pin.rev, lastModified: pin.modified },
+            },
           ]),
         ),
       },
@@ -348,6 +375,82 @@ describe("stage 4 parsers and comparisons", () => {
     ]);
     expect(comparison.missing).toEqual(["darwin"]);
     expect(comparison.extra).toEqual(["tangled"]);
+  });
+
+  test("an input pinned later than the newest lock is ahead, not behind", () => {
+    const day = 86_400;
+    const newest = lock({
+      nixpkgs: { rev: "n4", modified: 4 * day },
+      home: { rev: "h1", modified: 1 * day },
+      rex: { rev: "r6", modified: 6 * day },
+    });
+    const machine = lock({
+      // Updated after the newest lock was built.
+      nixpkgs: { rev: "n8", modified: 8 * day },
+      home: { rev: "h9", modified: 9 * day },
+      // Still on an older pin.
+      rex: { rev: "r2", modified: 2 * day },
+    });
+    const comparison = compareNixLocks(machine, newest);
+    expect(comparison.behind.map((input) => input.input)).toEqual(["rex"]);
+    expect(comparison.ahead).toEqual(["home", "nixpkgs"]);
+  });
+
+  test("nix update stores its lock as the fleet's newest only when it is newer", async () => {
+    configureSync();
+    const day = 86_400;
+    const updated = lock({
+      nixpkgs: { rev: "n8", modified: 8 * day },
+      rex: { rev: "r9", modified: 9 * day },
+    });
+    const path = join(root, "flake.lock");
+    await writeFile(path, updated);
+    /** A Worker storing the fleet's newest lock as `stored`, recording what is written. */
+    const fleetLock = (stored: string | undefined) => {
+      const writes: string[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string | URL, init?: RequestInit) => {
+          expect(String(input)).toBe("https://worker.example/lockfiles/outfitting/nix");
+          if (init?.method === "PUT") {
+            const body = init.body;
+            writes.push(new TextDecoder().decode(body instanceof Uint8Array ? body : undefined));
+            return new Response(null, { status: 204 });
+          }
+          return stored === undefined
+            ? new Response(JSON.stringify({ error: "not found" }), { status: 404 })
+            : new Response(stored);
+        }),
+      );
+      return writes;
+    };
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const older = fleetLock(
+        lock({ nixpkgs: { rev: "n4", modified: 4 * day }, rex: { rev: "r9", modified: 9 * day } }),
+      );
+      await Effect.runPromise(promoteToNewestLock(path));
+      expect(older).toEqual([updated]);
+
+      // The stored lock is later on one input: another machine updated since.
+      const later = fleetLock(
+        lock({
+          nixpkgs: { rev: "n4", modified: 4 * day },
+          rex: { rev: "r10", modified: 10 * day },
+        }),
+      );
+      await Effect.runPromise(promoteToNewestLock(path));
+      expect(later).toEqual([]);
+
+      const none = fleetLock(undefined);
+      await Effect.runPromise(promoteToNewestLock(path));
+      expect(none).toEqual([updated]);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+      warn.mockRestore();
+    }
   });
 
   test("installed fonts are matched to the inventory by PostScript name, not path", () => {
@@ -388,13 +491,16 @@ describe("stage 4 parsers and comparisons", () => {
               newest_modified: 3 * 86_400,
             },
           ],
+          ahead: ["rex"],
           missing: [],
           extra: [],
         },
       },
       0,
     ).join("\n");
-    expect(text).toContain("Nix: 1 of 5 inputs behind the newest lock (nixpkgs 3d)");
+    expect(text).toContain(
+      "Nix: 1 of 5 inputs behind the newest lock (nixpkgs 3d); 1 newer than the newest lock (rex)",
+    );
   });
 });
 

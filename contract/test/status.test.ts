@@ -11,6 +11,7 @@ import {
   FontsSection,
   MachineSection,
   NixSection,
+  RestartsSection,
   ScoopSection,
   StatusResponse,
   WingetSection,
@@ -30,6 +31,7 @@ describe("status schemas", () => {
     ["winget-section", WingetSection],
     ["scoop-section", ScoopSection],
     ["fonts-section", FontsSection],
+    ["restarts-section", RestartsSection],
     ["fleet-response", FleetResponse],
   ] as const)("the %s JSON Schema apps read matches the committed copy", async (name, schema) => {
     const document = JsonSchema.toDocumentDraft07(Schema.toJsonSchemaDocument(schema));

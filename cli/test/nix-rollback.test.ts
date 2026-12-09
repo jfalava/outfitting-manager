@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -14,7 +14,8 @@ afterEach(async () => {
 
 /** Lay out a fake profiles dir: generation number -> store name, `current` the generation `system` points at. */
 async function layout(generations: Record<number, string>, current: number, running: string) {
-  root = await mkdtemp(join(tmpdir(), "outfitting-rollback-"));
+  // selectRollback returns resolved paths; macOS's tmpdir is under the /var -> /private/var link.
+  root = await realpath(await mkdtemp(join(tmpdir(), "outfitting-rollback-")));
   const store = join(root, "store");
   const profiles = join(root, "profiles");
   await mkdir(profiles, { recursive: true });

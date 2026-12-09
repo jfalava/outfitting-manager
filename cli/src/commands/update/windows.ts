@@ -1,6 +1,6 @@
 import { Command, Flag } from "effect/cli";
 
-import { reportAfterRun } from "@/report/report";
+import { restartsAndReportAfterRun } from "@/report/report";
 import { updateScoop } from "@/update/scoop";
 import { updateWinget } from "@/update/winget";
 
@@ -20,8 +20,8 @@ export const makeWindowsUpdateCommand = () =>
     { packageManager: packageManagerFlag, noPush: noPushFlag },
     ({ packageManager, noPush }) =>
       packageManager === "winget"
-        ? updateWinget({ noPush }).pipe(reportAfterRun(["machine", "winget"]))
-        : updateScoop({ noPush }).pipe(reportAfterRun(["machine", "scoop"])),
+        ? updateWinget({ noPush }).pipe(restartsAndReportAfterRun(["machine", "winget"]))
+        : updateScoop({ noPush }).pipe(restartsAndReportAfterRun(["machine", "scoop"])),
   ).pipe(
     Command.withDescription(
       "Upgrade installed packages through one manager: --package-manager winget|scoop.",

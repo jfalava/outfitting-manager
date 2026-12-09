@@ -104,7 +104,7 @@ export const reportCommand = Command.make(
   }),
 ).pipe(
   Command.withDescription(
-    "Measure this machine's status: source checkout, NixOS system, backups, Nix inputs, config commits not applied, outdated Homebrew and Bun packages, and private fonts. --push sends it to the sync Worker.",
+    "Measure this machine's status: source checkout, NixOS system, programs to restart, backups, Nix inputs, config commits not applied, outdated Homebrew and Bun packages, and private fonts. --push sends it to the sync Worker.",
   ),
 );
 

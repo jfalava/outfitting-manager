@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -36,6 +36,8 @@ vi.mock("@/sync", () => ({
   resolveLockfileCredentials: Effect.suspend(() => credentialsMock()),
 }));
 vi.mock("@/update/nix/update-lock", () => ({ updateNixLock: vi.fn(async () => undefined) }));
+// Promoting the fleet's newest lock talks to the Worker; report.test.ts covers it.
+vi.mock("@/report/nix", () => ({ promoteToNewestLock: () => Effect.void }));
 
 const temporaryRoots: string[] = [];
 const linuxTest = test.skipIf(process.platform === "darwin");
@@ -125,11 +127,15 @@ linuxTest("Linux Nix action skips profiles without a Nix declaration when reques
 test.skipIf(process.platform !== "darwin")(
   "publishes a lock generated during a macOS bootstrap",
   async () => {
-    const root = await mkdtemp(join(tmpdir(), "outfitting-macos-nix-push-"));
+    // The source root is resolved, and macOS's tmpdir is under the /var -> /private/var link.
+    const root = await realpath(await mkdtemp(join(tmpdir(), "outfitting-macos-nix-push-")));
     temporaryRoots.push(root);
     const flake = join(root, "system", "macos");
     await mkdir(flake, { recursive: true });
-    await writeFile(join(flake, "flake.nix"), "flake\n");
+    await writeFile(
+      join(flake, "flake.nix"),
+      "{ outputs = _: { darwinConfigurations = { }; }; }\n",
+    );
     await writeFile(join(flake, "darwin.nix"), "darwin\n");
     await mkdir(join(root, "state"));
     await writeFile(

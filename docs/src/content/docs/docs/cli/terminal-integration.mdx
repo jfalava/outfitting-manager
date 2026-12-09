@@ -15,7 +15,7 @@ Window titles follow the current phase, such as `Outfitting: Building`, `Outfitt
 
 Interactive setup questions, plan approvals, credential configuration, and Nix sudo authentication report that they are waiting for input. Answers and credential values are never included in status reports. Prompts draw on stderr, so stdout keeps only command output; without an interactive terminal they fail at once with a message instead of waiting.
 
-The final status report is titled `Outfitting: Done` on completion, `Outfitting: Completed with errors` when a command finishes but some operations failed, and `Outfitting: Failed` on failure. Cancellation reports an idle state titled `Outfitting: Cancelled`, even when cleanup fails afterwards. Completed and failed records remain available to the terminal after the command exits. After the final report, Outfitting sends an empty window title, giving the title back to the terminal so tabs stop showing the last phase.
+The final status report is titled `Outfitting: Done` on completion, `Outfitting: Completed with errors` when a command finishes but some operations failed, and `Outfitting: Failed` on failure. Cancellation reports an idle state titled `Outfitting: Cancelled`, even when cleanup fails afterwards. When a command succeeds but leaves programs running old code, the report stays `done` and its message names them, such as `Done · 2 need a restart: Rex, amp`; see [programs to restart](/docs/cli/report/#programs-to-restart). Completed and failed records remain available to the terminal after the command exits. After the final report, Outfitting sends an empty window title, giving the title back to the terminal so tabs stop showing the last phase.
 
 ## Disable status reporting
 
@@ -69,4 +69,4 @@ outfitting-manager debug output update --delay-ms 3000
 outfitting-manager debug output apply --delay-ms 3000
 ```
 
-The `nix switch` and `nix update` previews show build or flake-update activity followed by activation. Update previews show platform-specific package-manager stages. Apply previews show a package plan, counted operations, and sample package-manager logs. These are timed simulations; they never invoke Nix or a package manager. Password waits and failures are separate `--state blocked` and `--state error` previews, not automatic steps in a success preview.
+The `nix switch` and `nix update` previews show build or flake-update activity followed by activation. Update previews show platform-specific package-manager stages. Apply previews show a package plan, counted operations, and sample package-manager logs. These are timed simulations; they never invoke Nix or a package manager. Password waits and failures are separate `--state blocked` and `--state error` previews, not automatic steps in a success preview. Add `--restarts` to an `update`, `apply`, `nix switch`, or `self-update` preview to end it with sample programs that need a restart.
