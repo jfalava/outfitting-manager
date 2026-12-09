@@ -47,6 +47,11 @@ export function releaseAssetFor(
   return asset;
 }
 
+/** The command that runs this CLI again: the compiled binary, or Bun with the entry script. */
+export function selfInvocation(main = Bun.main, execPath = process.execPath): string[] {
+  return isCompiledBinaryPath(normalizePath(main)) ? [execPath] : [execPath, main];
+}
+
 export function executablePath(main = Bun.main, execPath = process.execPath): string {
   const normalizedMain = normalizePath(main);
   const isCompiledBinary = isCompiledBinaryPath(normalizedMain);

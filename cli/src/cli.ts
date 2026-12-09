@@ -16,6 +16,7 @@ import { macosInitCommand } from "@/commands/setup/macos";
 import { sourceCommand } from "@/commands/source";
 import { makeStatusCommand } from "@/commands/status";
 import { syncCommand } from "@/commands/sync";
+import { tuiCommand } from "@/commands/tui";
 import { makeMacosUpdateCommand } from "@/commands/update";
 import { validateCommand } from "@/commands/validate";
 
@@ -45,6 +46,7 @@ export const makeMacosRootCommand = (currentVersion: string) =>
       fleetCommand,
       makeStatusCommand("macos"),
       fontsCommand,
+      tuiCommand,
       provisionCommand,
       makeSelfUpdateCommand(currentVersion),
       makeDebugCommand("macos"),
