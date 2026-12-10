@@ -1,3 +1,6 @@
+import { open } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
+
 import { errorMessage } from "@/errors";
 import { FONT_EXTENSIONS } from "@/fonts/constants";
 import type { FontExtension } from "@/fonts/constants";
@@ -202,6 +205,8 @@ function parseCollection(bytes: Uint8Array): FontNameRecord {
   return parseNameTable(nameTableBytes(bytes, sfntOffset));
 }
 
+const SFNT_TAGS = new Set(["OTTO", "true", "\0\u0001\0\0"]);
+
 export function readFontNames(bytes: Uint8Array, sourcePath: string): FontNameRecord {
   if (bytes.byteLength < 12) {
     throw new Error(`Unable to read OpenType names from ${sourcePath}.`);
@@ -211,7 +216,7 @@ export function readFontNames(bytes: Uint8Array, sourcePath: string): FontNameRe
     if (tag === "ttcf") {
       return parseCollection(bytes);
     }
-    if (tag === "OTTO" || tag === "true" || tag === "\0\u0001\0\0") {
+    if (SFNT_TAGS.has(tag)) {
       return parseNameTable(nameTableBytes(bytes, 0));
     }
   } catch (error) {
@@ -221,4 +226,49 @@ export function readFontNames(bytes: Uint8Array, sourcePath: string): FontNameRe
     });
   }
   throw new Error(`Unsupported font sfnt tag in ${sourcePath}.`);
+}
+
+/** `length` bytes of `file` from `position`; a shorter file is a truncated font. */
+async function readAt(file: FileHandle, position: number, length: number): Promise<Uint8Array> {
+  const bytes = new Uint8Array(length);
+  const { bytesRead } = await file.read(bytes, 0, length, position);
+  if (bytesRead < length) {
+    throw new Error("Truncated OpenType table.");
+  }
+  return bytes;
+}
+
+/**
+ * The names in the font file at `path`, as `readFontNames` reads them, from only its header,
+ * table directory and name table: a few kilobytes instead of the whole file.
+ */
+export async function readFontFileNames(path: string): Promise<FontNameRecord> {
+  const file = await open(path, "r");
+  try {
+    const header = await readAt(file, 0, 12);
+    const tag = tagAt(header, 0);
+    let sfntOffset = 0;
+    if (tag === "ttcf") {
+      const collection = new DataView((await readAt(file, 8, 8)).buffer);
+      if (readUint32(collection, 0) < 1) {
+        throw new Error("TrueType Collection contains no fonts.");
+      }
+      sfntOffset = readUint32(collection, 4);
+    } else if (!SFNT_TAGS.has(tag)) {
+      throw new Error("Unsupported font sfnt tag.");
+    }
+    const sfnt = new DataView((await readAt(file, sfntOffset, 12)).buffer);
+    const directory = await readAt(file, sfntOffset, 12 + readUint16(sfnt, 4) * 16);
+    const name = tableDirectory(directory, 0).get("name");
+    if (name === undefined) {
+      throw new Error("Font is missing an OpenType name table.");
+    }
+    return parseNameTable(await readAt(file, name.offset, name.length));
+  } catch (error) {
+    throw new Error(`Unable to read OpenType names from ${path}: ${errorMessage(error)}`, {
+      cause: error,
+    });
+  } finally {
+    await file.close();
+  }
 }

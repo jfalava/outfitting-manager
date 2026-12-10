@@ -1,4 +1,4 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -6,7 +6,7 @@ import type { FontsSection } from "@outfitting/contract";
 
 import { isNotFound } from "@/errors";
 import { FONT_EXTENSIONS } from "@/fonts/constants";
-import { readFontNames } from "@/fonts/names";
+import { readFontFileNames } from "@/fonts/names";
 import type { MeasureContext } from "@/report/context";
 
 /** Where macOS looks for fonts for all users and for this user. */
@@ -51,7 +51,7 @@ async function fontFiles(directory: string): Promise<string[]> {
 /** A font file's PostScript name, or undefined when its name table cannot be read. */
 async function postscriptName(path: string): Promise<string | undefined> {
   try {
-    return readFontNames(new Uint8Array(await readFile(path)), path).postscriptName;
+    return (await readFontFileNames(path)).postscriptName;
   } catch {
     return undefined;
   }
