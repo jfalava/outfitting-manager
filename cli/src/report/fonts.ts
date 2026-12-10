@@ -16,7 +16,7 @@ export function macosFontDirectories(home = homedir()): string[] {
 
 /** Where Windows installs fonts for all users and, since Windows 10 1809, for this user. */
 export function windowsFontDirectories(
-  systemRoot = process.env.SystemRoot ?? "C:\\Windows",
+  systemRoot = process.env.SystemRoot ?? String.raw`C:\Windows`,
   localAppData = process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"),
 ): string[] {
   return [join(systemRoot, "Fonts"), join(localAppData, "Microsoft", "Windows", "Fonts")];
