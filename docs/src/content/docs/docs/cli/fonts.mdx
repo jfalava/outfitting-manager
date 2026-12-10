@@ -133,7 +133,7 @@ Browse the inventory in a full-screen view and run the commands above from the k
 | `Space`, `Enter` | Mark or unmark the face.                                                                                                      |
 | `f`              | Mark the whole family, or unmark it when every face is marked.                                                                |
 | `/`              | Filter by family, style, PostScript name, or path. `Esc` clears the filter.                                                   |
-| `i`              | Show only installed fonts, then only missing ones, then all again. Private fonts: macOS only.                                 |
+| `i`              | Show only installed fonts, then only missing ones, then all again. Private fonts: macOS and Windows only.                     |
 | `a`              | Public fonts: run `fontget add` on the marked fonts, or on the one under the cursor.                                          |
 | `p`              | Private fonts: ask for a directory and run `fonts publish` on it.                                                             |
 | `d`              | Run `fonts remove` on the marked faces, including ones the filter hides, or on the face under the cursor when none is marked. |
@@ -144,7 +144,7 @@ Browse the inventory in a full-screen view and run the commands above from the k
 
 The view needs the sync Worker URL and token already stored; it does not prompt for them. Run `outfitting-manager sync configure worker` and `sync configure token` first. NixOS builds leave out `fonts`, so they leave out `tui fonts` too.
 
-On macOS, a ✓ marks each face installed on this Mac, and the header counts installed and missing faces. Like `report`, the view looks in `/Library/Fonts` and `~/Library/Fonts` and matches by PostScript name, so a face installed under another file name still counts. Other platforms do not check installed private fonts.
+On macOS and Windows, a ✓ marks each face installed on this machine, and the header counts installed and missing faces. The view matches by PostScript name, so a face installed under another file name still counts. On macOS it looks in `/Library/Fonts` and `~/Library/Fonts`, like `report`; on Windows, in `C:\Windows\Fonts` and `%LOCALAPPDATA%\Microsoft\Windows\Fonts`. Linux does not check installed private fonts.
 
 ### Public fonts
 

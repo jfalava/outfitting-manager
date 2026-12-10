@@ -15,7 +15,7 @@ import type { FontFace } from "@/fonts/names";
 import { declaredFontgetList, installedFontgetFonts } from "@/fonts/public";
 import type { FontgetList } from "@/fonts/public";
 import { runCommand } from "@/process/run";
-import { installedFonts, macosFontDirectories } from "@/report/fonts";
+import { installedFonts, macosFontDirectories, windowsFontDirectories } from "@/report/fonts";
 import { configuredCredentials } from "@/sync/keychain";
 import { selfInvocation } from "@/upgrade/platform";
 
@@ -227,7 +227,7 @@ interface ScreenState {
   /** False until the inventory has been read once; then `snapshot` undefined means none is stored. */
   loaded: boolean;
   snapshot: InventorySnapshot | undefined;
-  /** PostScript names installed on this Mac; undefined elsewhere, or when the scan failed. */
+  /** PostScript names installed on this Mac or PC; undefined elsewhere, or when the scan failed. */
   installed: Set<string> | undefined;
   view: InstallView;
   /** Archive paths of marked private faces. */
@@ -363,16 +363,25 @@ function report(screen: Screen, message: string, failed = false) {
   screen.state.failed = failed;
 }
 
+/** The folders installed fonts live in on this platform; undefined where none are checked. */
+function fontDirectories(): string[] | undefined {
+  if (process.platform === "darwin") {
+    return macosFontDirectories();
+  }
+  return process.platform === "win32" ? windowsFontDirectories() : undefined;
+}
+
 /**
- * Reads which faces this Mac has installed, as `report` does. Other platforms are not checked:
- * `report` measures installed fonts only on macOS.
+ * Reads which faces this machine has installed, by PostScript name as `report` does on macOS.
+ * Linux is not checked.
  */
 const scanInstalled = Effect.fn(function* (screen: Screen) {
   report(screen, "");
-  if (process.platform !== "darwin") {
+  const directories = fontDirectories();
+  if (directories === undefined) {
     return true;
   }
-  const scanned = yield* Effect.result(tryPromise(() => installedFonts(macosFontDirectories())));
+  const scanned = yield* Effect.result(tryPromise(() => installedFonts(directories)));
   if (Result.isFailure(scanned)) {
     screen.state.installed = undefined;
     report(screen, `Could not check installed fonts: ${errorMessage(scanned.failure)}`, true);
@@ -602,9 +611,9 @@ function cycleView(screen: Screen) {
     if (state.section === "private" && state.installed === undefined) {
       report(
         screen,
-        process.platform === "darwin"
-          ? "Installed fonts could not be read; press g to try again."
-          : "Installed private fonts are only checked on macOS.",
+        fontDirectories() === undefined
+          ? "Installed private fonts are only checked on macOS and Windows."
+          : "Installed fonts could not be read; press g to try again.",
         true,
       );
       return;

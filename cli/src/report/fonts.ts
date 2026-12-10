@@ -14,6 +14,14 @@ export function macosFontDirectories(home = homedir()): string[] {
   return ["/Library/Fonts", join(home, "Library", "Fonts")];
 }
 
+/** Where Windows installs fonts for all users and, since Windows 10 1809, for this user. */
+export function windowsFontDirectories(
+  systemRoot = process.env.SystemRoot ?? "C:\\Windows",
+  localAppData = process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"),
+): string[] {
+  return [join(systemRoot, "Fonts"), join(localAppData, "Microsoft", "Windows", "Fonts")];
+}
+
 /** Fonts read at once, well under macOS's default limit of 256 open files. */
 const READ_BATCH = 32;
 
