@@ -15,21 +15,21 @@
       },
       "build": {
         "@cloudflare/oxlint-config": "0.2.0",
-        "@effect/tsgo": "0.76.0",
+        "@effect/tsgo": "0.76.2",
         "@jfalava/ts-standard": "0.3.12",
         "@oxlint/plugins": "1.97.0",
         "bun-types": "1.4.5",
         "oxfmt": "0.82.0",
-        "oxlint": "1.96.0",
-        "tsrs": "7.1.0-beta.tsrs9",
+        "oxlint": "1.97.0",
+        "tsrs": "7.1.0-rc.2",
         "vitest": "5.1.2",
         "wrangler": "4.171.0"
       },
       "backend": {
-        "hono": "4.13.23"
+        "hono": "5.0.0"
       },
       "cloudflare": {
-        "@cloudflare/workers-types": "5.20261207.1"
+        "@cloudflare/workers-types": "5.20261208.1"
       },
       "effect": {
         "effect": "4.2.1",
