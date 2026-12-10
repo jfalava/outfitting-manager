@@ -1,4 +1,4 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -6,12 +6,20 @@ import type { FontsSection } from "@outfitting/contract";
 
 import { isNotFound } from "@/errors";
 import { FONT_EXTENSIONS } from "@/fonts/constants";
-import { readFontNames } from "@/fonts/names";
+import { readFontFileNames } from "@/fonts/names";
 import type { MeasureContext } from "@/report/context";
 
 /** Where macOS looks for fonts for all users and for this user. */
 export function macosFontDirectories(home = homedir()): string[] {
   return ["/Library/Fonts", join(home, "Library", "Fonts")];
+}
+
+/** Where Windows installs fonts for all users and, since Windows 10 1809, for this user. */
+export function windowsFontDirectories(
+  systemRoot = process.env.SystemRoot ?? String.raw`C:\Windows`,
+  localAppData = process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"),
+): string[] {
+  return [join(systemRoot, "Fonts"), join(localAppData, "Microsoft", "Windows", "Fonts")];
 }
 
 /** Fonts read at once, well under macOS's default limit of 256 open files. */
@@ -51,7 +59,7 @@ async function fontFiles(directory: string): Promise<string[]> {
 /** A font file's PostScript name, or undefined when its name table cannot be read. */
 async function postscriptName(path: string): Promise<string | undefined> {
   try {
-    return readFontNames(new Uint8Array(await readFile(path)), path).postscriptName;
+    return (await readFontFileNames(path)).postscriptName;
   } catch {
     return undefined;
   }
