@@ -130,7 +130,6 @@ const PALETTES = {
     text: "#d0d0d0",
     muted: "#8a8a8a",
     accent: "#7aa2f7",
-    marked: "#e0af68",
     error: "#f7768e",
     cursorBg: "#2c3650",
   },
@@ -138,7 +137,6 @@ const PALETTES = {
     text: "#24292f",
     muted: "#6e7781",
     accent: "#0969da",
-    marked: "#9a6700",
     error: "#cf222e",
     cursorBg: "#dbe7fb",
   },
@@ -148,11 +146,12 @@ type Palette = (typeof PALETTES)[keyof typeof PALETTES];
 
 type Section = "private" | "public";
 
+// Browsing keys, then the keys that run a command; each line fits a 100-column terminal.
 const HINTS = {
   private:
-    "tab public · space mark · f family · / filter · i installed/missing · p publish · d remove · r repopulate · e endpoint · c credentials · g reload · q quit",
+    "tab public · space mark · f family · / filter · i installed/missing · g reload · q quit\np publish · d remove · r repopulate · e endpoint · c credentials",
   public:
-    "tab private · space mark · / filter · i installed/missing · a add with fontget · g reload · q quit",
+    "tab private · space mark · / filter · i installed/missing · g reload · q quit\na add with fontget",
 } as const satisfies Record<Section, string>;
 
 type ScreenEvent = Data.TaggedEnum<{
@@ -276,15 +275,14 @@ function privateSummary(state: ScreenState): string {
   if (inventory === undefined) {
     return "No private-fonts inventory is stored yet.";
   }
-  return `${inventory.faces.length} faces · ${inventory.archive.key} · ${inventory.archive.sha256.slice(0, 12)} · ${(inventory.archive.size / 1024 / 1024).toFixed(1)} MiB${installCounts(
+  return `${inventory.faces.length} faces · ${(inventory.archive.size / 1024 / 1024).toFixed(1)} MiB${installCounts(
     inventory.faces.map((face) => face.postscriptName),
     state.installed,
   )}`;
 }
 
 function publicSummary({ publicList, fontget, publicNote }: ScreenState): string {
-  const list =
-    publicList === undefined ? "" : `${publicList.ids.length} fonts in ${publicList.manifest}`;
+  const list = publicList === undefined ? "" : `${publicList.ids.length} fonts`;
   const detail =
     publicNote === "" ? installCounts(publicList?.ids ?? [], fontget) : ` · ${publicNote}`;
   return `${list}${detail}`.replace(/^ · /, "");
@@ -306,15 +304,21 @@ function headerContent({ tui, palette, state }: Screen) {
     section === state.section
       ? tui.bold(tui.fg(palette.accent)(`[${label}]`))
       : tui.fg(palette.muted)(` ${label} `);
+  const summary = state.section === "public" ? publicSummary(state) : privateSummary(state);
+  return tui.t`${tui.bold(tui.fg(palette.accent)("Outfitting Manager fonts"))} ${tab("private", "Private")}${tab("public", "Public")} ${tui.fg(palette.muted)(summary)}`;
+}
+
+/** The list's name and what marks or narrows it, kept on the border so the header stays short. */
+function panelTitle(state: ScreenState): string {
   const isPublic = state.section === "public";
   const marks = isPublic ? state.publicMarked : state.marked;
-  const marked = marks.size > 0 ? ` · ${marks.size} marked` : "";
-  const filter = [
-    state.view === "all" ? "" : ` · showing ${state.view}`,
-    state.filter === "" ? "" : ` · filter "${state.filter}"`,
-  ].join("");
-  const summary = isPublic ? publicSummary(state) : privateSummary(state);
-  return tui.t`${tui.bold(tui.fg(palette.accent)("Outfitting Manager fonts"))} ${tab("private", "Private")}${tab("public", "Public")} ${tui.fg(palette.muted)(summary)}${tui.fg(palette.marked)(marked)}${tui.fg(palette.accent)(filter)}`;
+  const parts = [
+    isPublic ? `Public fonts (${state.publicList?.manifest ?? "fontget"})` : "Private fonts",
+    marks.size > 0 ? `${marks.size} marked` : "",
+    state.view === "all" ? "" : `showing ${state.view}`,
+    state.filter === "" ? "" : `filter "${state.filter}"`,
+  ];
+  return ` ${parts.filter((part) => part !== "").join(" · ")} `;
 }
 
 function listRows(screen: Screen): string[] {
@@ -334,7 +338,7 @@ function render(screen: Screen) {
   view.header.content = headerContent(screen);
   const index = view.list.getSelectedIndex();
   const isPublic = state.section === "public";
-  view.panel.title = isPublic ? " Public fonts (fontget) " : " Private fonts ";
+  view.panel.title = panelTitle(state);
   view.columns.content = isPublic ? PUBLIC_HEADER_ROW : HEADER_ROW;
   view.hints.content = HINTS[state.section];
   view.list.options = listRows(screen).map((name) => ({ name, description: "" }));
