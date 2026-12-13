@@ -1046,12 +1046,18 @@ test("Rustic's missing-cache-file warning alone does not reject an operation", a
     f.inventory.push(saved);
     return {
       ...ok(saved),
-      stderr: job === "documents" ? cacheWarning : `${cacheWarning}\n[WARN] permission denied`,
+      // The tolerated warnings after the rejected one fill more than the reported 3000 characters.
+      stderr:
+        job === "documents"
+          ? cacheWarning
+          : [cacheWarning, "[WARN] permission denied", ...Array(20).fill(cacheWarning)].join("\n"),
     };
   });
   const [documents, images] = await f.backup();
   expect(documents?.outcome).toBe("accepted-changed");
   expect(images?.outcome).toBe("failed");
+  expect(images?.error).toContain("[WARN] permission denied");
+  expect(images?.error).not.toContain("cache backend removing");
 });
 
 test("a lock held by a live process never alerts; a stale lock alerts once per local day", async () => {

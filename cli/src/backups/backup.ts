@@ -354,9 +354,14 @@ export class Backup extends Context.Service<
             output.stderr,
           );
           yield* successful({ ...output, stderr }, `rustic ${args[0] ?? "operation"}`);
-          if (/\[(WARN|ERROR)\]/.test(stderr.replaceAll(missingCacheFile, ""))) {
+          // Report the rejected lines themselves: tolerated warnings can fill stderr's tail.
+          const rejected = stderr
+            .replaceAll(missingCacheFile, "")
+            .split("\n")
+            .filter((line) => /\[(WARN|ERROR)\]/.test(line));
+          if (rejected.length > 0) {
             return yield* localFailure(
-              `Rustic reported warnings/errors; operation was not accepted. ${stderr.slice(-3000)}`,
+              `Rustic reported warnings/errors; operation was not accepted. ${rejected.join("\n").slice(0, 3000)}`,
             );
           }
           return { ...output, stderr };
