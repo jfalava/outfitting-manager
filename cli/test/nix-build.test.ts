@@ -6,7 +6,7 @@ import { Writable } from "node:stream";
 import { describe, expect, test } from "vitest";
 
 import type { RunCommandOptions, RunCommandResult } from "@/process";
-import { buildNixSystem, flakeRef } from "@/update/nix/build";
+import { buildNixSystem, flakeRef, verifyOutputLock } from "@/update/nix/build";
 import { createNixBuildProgress } from "@/update/nix/progress";
 
 function captureStream() {
@@ -122,7 +122,7 @@ describe("buildNixSystem", () => {
     expect(path).toBe("/nix/store/hm-activation");
   });
 
-  test("writes and verifies a separate lock for an update build", async () => {
+  test("writes the evaluated lock to the output path, not the source flake", async () => {
     const root = await mkdtemp(join(tmpdir(), "outfitting-nix-build-lock-"));
     const referenceLockPath = join(root, "candidate.lock");
     const outputLockPath = join(root, "build.lock");
@@ -159,27 +159,19 @@ describe("buildNixSystem", () => {
     }
   });
 
-  test("refuses to return a build whose evaluated lock differs from its reference", async () => {
+  test("verifyOutputLock refuses an evaluated lock that differs from the candidate", async () => {
     const root = await mkdtemp(join(tmpdir(), "outfitting-nix-build-lock-mismatch-"));
-    const referenceLockPath = join(root, "candidate.lock");
+    const candidateLockPath = join(root, "candidate.lock");
     const outputLockPath = join(root, "build.lock");
     try {
-      await writeFile(referenceLockPath, '{"version":7,"inputs":{}}\n');
-      const run = async (): Promise<RunCommandResult> => {
-        await writeFile(outputLockPath, '{"version":7,"inputs":{"nixpkgs":{}}}\n');
-        return { code: 0, stdout: "/nix/store/updated-profile\n", stderr: "" };
-      };
+      await writeFile(candidateLockPath, '{"version":7,"inputs":{}}\n');
+      await writeFile(outputLockPath, '{"version":7,"inputs":{}}\n');
+      await expect(verifyOutputLock(candidateLockPath, outputLockPath)).resolves.toBeUndefined();
 
-      await expect(
-        buildNixSystem({
-          repo: fakeHomeManagerRepo,
-          lockPath: referenceLockPath,
-          outputLockPath,
-          mode: "build",
-          run,
-          stream: captureStream().stream,
-        }),
-      ).rejects.toThrow(/refusing to activate or publish the update/);
+      await writeFile(outputLockPath, '{"version":7,"inputs":{"nixpkgs":{}}}\n');
+      await expect(verifyOutputLock(candidateLockPath, outputLockPath)).rejects.toThrow(
+        /refusing to activate or publish the update/,
+      );
     } finally {
       await rm(root, { force: true, recursive: true });
     }

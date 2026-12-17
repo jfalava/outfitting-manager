@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
 import type { TerminalOutput } from "@jfalava/ui-effect-cli/output";
@@ -60,36 +60,30 @@ function baseArgs(
     args.push("--print-out-paths", "--log-format", "internal-json");
   }
   if (mode === "dry") {
-    args.push("--dry-run", "--no-write-lock-file");
+    args.push("--dry-run");
   }
   if (lockPath !== undefined) {
     args.push("--reference-lock-file", lockPath);
   }
+  // Nix re-locks any input whose flake.nix pin no longer matches the reference lock and
+  // builds that, so the output lock, not the reference, describes what was built.
   if (outputLockPath !== undefined) {
     args.push("--output-lock-file", outputLockPath);
-  } else if (lockPath !== undefined && mode !== "dry") {
+  } else if (lockPath !== undefined || mode === "dry") {
     args.push("--no-write-lock-file");
   }
   return args;
 }
 
-async function verifyOutputLock(options: NixBuildOptions): Promise<void> {
-  if (options.outputLockPath === undefined || options.lockPath === undefined) {
-    return;
-  }
-
-  let referenceLock: Buffer;
-  let buildLock: Buffer;
-  try {
-    [referenceLock, buildLock] = await Promise.all([
-      readFile(options.lockPath),
-      readFile(options.outputLockPath),
-    ]);
-  } catch (error) {
-    throw new Error("Nix build succeeded but did not produce its evaluated flake.lock.", {
-      cause: error,
-    });
-  }
+/**
+ * `nix update` activates exactly the candidate lock it checkpointed, so it refuses a build
+ * that resolved anything else.
+ */
+export async function verifyOutputLock(lockPath: string, outputLockPath: string): Promise<void> {
+  const [referenceLock, buildLock] = await Promise.all([
+    readFile(lockPath),
+    readFile(outputLockPath),
+  ]);
   if (!referenceLock.equals(buildLock)) {
     throw new Error(
       "Nix resolved a different flake.lock while building; refusing to activate or publish the update.",
@@ -140,7 +134,15 @@ export async function buildNixSystem(options: NixBuildOptions): Promise<string> 
     throw new Error(`nix build failed (exit ${result.code})${detail ? `: ${detail}` : ""}`);
   }
 
-  await verifyOutputLock(options);
+  if (options.outputLockPath !== undefined) {
+    try {
+      await access(options.outputLockPath);
+    } catch (error) {
+      throw new Error("Nix build succeeded but did not produce its evaluated flake.lock.", {
+        cause: error,
+      });
+    }
+  }
 
   const outPath = result.stdout
     .trim()

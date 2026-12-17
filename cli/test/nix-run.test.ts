@@ -23,7 +23,8 @@ vi.mock("@/update/nix/recovery", async (importOriginal) => ({
   readNixRecovery: vi.fn(async () => undefined),
 }));
 vi.mock("@/update/nix/symlinks", () => ({ ensureNixSymlinks: vi.fn(async () => undefined) }));
-vi.mock("@/update/nix/build", () => ({
+vi.mock("@/update/nix/build", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/update/nix/build")>()),
   buildNixSystem: vi.fn(async () => "/nix/store/test-system"),
   rootNixBuild: vi.fn(async () => undefined),
 }));
@@ -152,11 +153,18 @@ test.skipIf(process.platform !== "darwin")(
         "",
       ].join("\n"),
     );
-    const lockPath = join(flake, "flake.lock");
-    vi.mocked(buildNixSystem).mockImplementation(async ({ repo }) => {
-      await writeFile(join(repo.flakePath, "flake.lock"), '{ "version": 7 }\n');
+    const generated = '{ "version": 7 }\n';
+    let pushedBody: string | undefined;
+    vi.mocked(buildNixSystem).mockImplementation(async ({ outputLockPath }) => {
+      await writeFile(outputLockPath!, generated);
       return "/nix/store/system";
     });
+    vi.mocked(pushLockfile).mockImplementation((options) =>
+      Effect.promise(async () => {
+        pushedBody = await readFile(options.path!, "utf8");
+        return undefined;
+      }),
+    );
     const config = await loadConfig({
       stateRoot: join(root, "state"),
       machineId: "test:aarch64-darwin",
@@ -164,21 +172,26 @@ test.skipIf(process.platform !== "darwin")(
 
     await Effect.runPromise(updateNix({ action: "build", config }));
 
-    expect(pushLockfile).toHaveBeenCalledWith({
-      machine: config.machineId,
-      kind: "nix",
-      path: lockPath,
-    });
+    expect(pushedBody).toBe(generated);
+    expect(await readdir(flake)).not.toContain("flake.lock");
   },
 );
 
 linuxTest(
-  "publishes the local Home Manager flake lock after a Linux action without fetching",
+  "publishes the lock a Linux switch resolved, not the local lock it started from",
   async () => {
     const { config, repo } = await makeLinuxSource("hm-lock", true);
     const lockPath = join(repo, "system", "home", "flake.lock");
     const fetcher = vi.fn(async () => new Response("unexpected remote refresh"));
     const localLock = await readFile(lockPath, "utf8");
+    // flake.nix moved an input's pin since the lock was written, so Nix re-locked it.
+    const resolvedLock = '{"version":7,"nodes":{"tangled":{"rev":"new"}}}\n';
+    let referenceLock: string | undefined;
+    vi.mocked(buildNixSystem).mockImplementation(async (options) => {
+      referenceLock = await readFile(options.lockPath!, "utf8");
+      await writeFile(options.outputLockPath!, resolvedLock);
+      return "/nix/store/switched-home";
+    });
     let pushed: { machine?: string; kind?: string; body?: string } | undefined;
     vi.mocked(pushLockfile).mockImplementation((options) =>
       Effect.promise(async () => {
@@ -191,10 +204,11 @@ linuxTest(
       }),
     );
 
-    await Effect.runPromise(updateNix({ action: "build", config, sourceFetcher: fetcher }));
+    await Effect.runPromise(updateNix({ action: "switch", config, sourceFetcher: fetcher }));
 
     expect(fetcher).not.toHaveBeenCalled();
-    expect(pushed).toEqual({ machine: config.machineId, kind: "nix", body: localLock });
+    expect(referenceLock).toBe(localLock);
+    expect(pushed).toEqual({ machine: config.machineId, kind: "nix", body: resolvedLock });
     expect(await readFile(lockPath, "utf8")).toBe(localLock);
   },
 );
@@ -285,6 +299,33 @@ linuxTest(
     expect(await readFile(localLockPath, "utf8")).toBe(localLock);
   },
 );
+
+linuxTest("Nix update refuses to activate a build that resolved a different lock", async () => {
+  const { config, stateRoot } = await makeLinuxSource("hm-update-drift", true);
+  vi.stubEnv("XDG_STATE_HOME", stateRoot);
+  vi.mocked(pullLockfile).mockImplementation((options) =>
+    Effect.promise(async () => {
+      await writeFile(options.outPath!, '{"version":7}\n');
+      return undefined;
+    }),
+  );
+  vi.mocked(updateNixLock).mockImplementation(async (options) => {
+    await writeFile(options.outputLockPath, '{"version":7,"inputs":{"nixpkgs":{"rev":"new"}}}\n');
+  });
+  vi.mocked(buildNixSystem).mockImplementation(async (options) => {
+    await writeFile(
+      options.outputLockPath!,
+      '{"version":7,"inputs":{"nixpkgs":{"rev":"other"}}}\n',
+    );
+    return "/nix/store/drifted-home";
+  });
+
+  await expect(
+    Effect.runPromise(updateNix({ action: "update", config, noRefresh: true })),
+  ).rejects.toThrow(/refusing to activate or publish the update/);
+  expect(activateHomeManager).not.toHaveBeenCalled();
+  expect(pushLockfile).not.toHaveBeenCalled();
+});
 
 linuxTest.each(["switch", "update"] as const)(
   "a failed Nix %s removes its temporary lock directories",
