@@ -1,4 +1,6 @@
+import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
+import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 
 import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
@@ -11,7 +13,9 @@ import { tryPromise } from "@/effect";
 import { errorMessage } from "@/errors";
 import { pullInventory } from "@/fonts/inventory";
 import type { InventorySnapshot } from "@/fonts/inventory";
+import { readFontFileNames } from "@/fonts/names";
 import type { FontFace } from "@/fonts/names";
+import { describeFiles, findFontFiles } from "@/fonts/plan";
 import { declaredFontgetList, installedFontgetFonts } from "@/fonts/public";
 import type { FontgetList } from "@/fonts/public";
 import { runCommand } from "@/process/run";
@@ -144,7 +148,8 @@ const PALETTES = {
 
 type Palette = (typeof PALETTES)[keyof typeof PALETTES];
 
-type Section = "private" | "public";
+/** The private archive, the public fontget list, or the fonts of a folder to publish from. */
+type Section = "private" | "public" | "pick";
 
 // Browsing keys, then the keys that run a command; each line fits a 100-column terminal.
 const HINTS = {
@@ -152,6 +157,7 @@ const HINTS = {
     "tab public · space mark · f family · / filter · i installed/missing · g reload · q quit\np publish · d remove · r repopulate · e endpoint · c credentials",
   public:
     "tab private · space mark · / filter · i installed/missing · g reload · q quit\na add with fontget",
+  pick: "space mark · f family · a all shown · / filter · esc back · ✓ already in the archive\np publish the marked fonts, or the one under the cursor",
 } as const satisfies Record<Section, string>;
 
 type ScreenEvent = Data.TaggedEnum<{
@@ -223,6 +229,15 @@ function buildView(tui: Tui, renderer: CliRenderer, palette: Palette) {
   return { header, panel, columns, list, status, hints, promptLabel, input, promptRow };
 }
 
+/** A folder's fonts, each with its path relative to the folder, and the ones marked to publish. */
+interface PickedFolder {
+  readonly directory: string;
+  readonly fonts: ReadonlyArray<FontFace>;
+  /** Source file of each font, by its relative path. */
+  readonly sources: ReadonlyMap<string, string>;
+  marked: Set<string>;
+}
+
 interface ScreenState {
   /** False until the inventory has been read once; then `snapshot` undefined means none is stored. */
   loaded: boolean;
@@ -240,6 +255,8 @@ interface ScreenState {
   publicNote: string;
   /** FontGet IDs of marked public fonts, kept apart so no ID reaches `fonts remove`. */
   publicMarked: Set<string>;
+  /** The folder the pick section lists; undefined outside it. */
+  pick: PickedFolder | undefined;
   filter: string;
   prompt: "filter" | "publish" | undefined;
   message: string;
@@ -266,6 +283,18 @@ const shownPublic = ({ state }: Screen) =>
   visiblePublicFonts(state.publicList?.ids ?? [], state.filter, state.view, state.fontget);
 const currentPublic = (screen: Screen): string | undefined =>
   shownPublic(screen)[screen.view.list.getSelectedIndex()];
+const shownPicked = ({ state }: Screen) => visibleFaces(state.pick?.fonts ?? [], state.filter);
+const currentPicked = (screen: Screen): FontFace | undefined =>
+  shownPicked(screen)[screen.view.list.getSelectedIndex()];
+/** PostScript names the archive holds, which the pick section marks with ✓. */
+const archived = (screen: Screen) => new Set(faces(screen).map((face) => face.postscriptName));
+
+function pickSummary(screen: Screen): string {
+  const fonts = screen.state.pick?.fonts ?? [];
+  const names = archived(screen);
+  const held = fonts.filter((face) => names.has(face.postscriptName)).length;
+  return `${fonts.length} fonts · ${held} already in the archive`;
+}
 
 function privateSummary(state: ScreenState): string {
   const inventory = state.snapshot?.inventory;
@@ -299,23 +328,34 @@ function installCounts(
   return ` · ${count} installed · ${keys.length - count} missing`;
 }
 
-function headerContent({ tui, palette, state }: Screen) {
+function headerContent(screen: Screen) {
+  const { tui, palette, state } = screen;
   const tab = (section: Section, label: string) =>
     section === state.section
       ? tui.bold(tui.fg(palette.accent)(`[${label}]`))
       : tui.fg(palette.muted)(` ${label} `);
-  const summary = state.section === "public" ? publicSummary(state) : privateSummary(state);
+  const summary =
+    state.section === "public"
+      ? publicSummary(state)
+      : state.section === "pick"
+        ? pickSummary(screen)
+        : privateSummary(state);
   return tui.t`${tui.bold(tui.fg(palette.accent)("Outfitting Manager fonts"))} ${tab("private", "Private")}${tab("public", "Public")} ${tui.fg(palette.muted)(summary)}`;
 }
 
 /** The list's name and what marks or narrows it, kept on the border so the header stays short. */
 function panelTitle(state: ScreenState): string {
   const isPublic = state.section === "public";
-  const marks = isPublic ? state.publicMarked : state.marked;
+  const marks =
+    state.pick !== undefined ? state.pick.marked : isPublic ? state.publicMarked : state.marked;
   const parts = [
-    isPublic ? `Public fonts (${state.publicList?.manifest ?? "fontget"})` : "Private fonts",
+    state.pick !== undefined
+      ? `Publish from ${state.pick.directory}`
+      : isPublic
+        ? `Public fonts (${state.publicList?.manifest ?? "fontget"})`
+        : "Private fonts",
     marks.size > 0 ? `${marks.size} marked` : "",
-    state.view === "all" ? "" : `showing ${state.view}`,
+    state.view === "all" || state.pick !== undefined ? "" : `showing ${state.view}`,
     state.filter === "" ? "" : `filter "${state.filter}"`,
   ];
   return ` ${parts.filter((part) => part !== "").join(" · ")} `;
@@ -326,6 +366,13 @@ function listRows(screen: Screen): string[] {
   if (state.section === "public") {
     return shownPublic(screen).map((id) =>
       publicRow(id, state.publicMarked.has(id), state.fontget?.get(id)),
+    );
+  }
+  if (state.pick !== undefined) {
+    const { marked } = state.pick;
+    const names = archived(screen);
+    return shownPicked(screen).map((face) =>
+      faceRow(face, marked.has(face.path), names.has(face.postscriptName)),
     );
   }
   return shown(screen).map((face) =>
@@ -600,6 +647,13 @@ function openFilter(screen: Screen) {
   });
 }
 
+function openPublish(screen: Screen) {
+  return stay(() => {
+    screen.state.prompt = "publish";
+    report(screen, "tab completes a folder · enter lists its fonts to pick · esc cancels");
+  });
+}
+
 /** Shows all faces, then the installed ones, then the missing ones. */
 function cycleView(screen: Screen) {
   return stay(() => {
@@ -628,6 +682,138 @@ function removeMarked(screen: Screen) {
   return paths.length === 0 ? stay() : runSelf(screen, ["fonts", "remove", ...paths]);
 }
 
+/**
+ * Lists the fonts in `path`, a folder or one font file, to pick from; stays in the private list
+ * with the reason when it holds none. Each face is read from the file's header only.
+ */
+const openPicker = Effect.fn(function* (screen: Screen, path: string) {
+  report(screen, `Reading fonts in ${path}…`);
+  render(screen);
+  const found = yield* Effect.result(tryPromise(() => findFontFiles([path])));
+  if (Result.isFailure(found)) {
+    report(screen, `Could not read ${path}: ${errorMessage(found.failure)}`, true);
+    return false;
+  }
+  const { fonts, skipped } = found.success;
+  const read = yield* tryPromise(() =>
+    Promise.all(
+      fonts.map((font) =>
+        readFontFileNames(font.sourcePath).then(
+          (names): FontFace => ({ ...names, path: font.relativePath }),
+          () => undefined,
+        ),
+      ),
+    ),
+  );
+  const listed = read.filter((face) => face !== undefined);
+  if (listed.length === 0) {
+    const holds = skipped.length === 0 ? "" : ` It holds ${describeFiles(skipped)}.`;
+    report(screen, `No OpenType fonts in ${path}.${holds}`, true);
+    return false;
+  }
+  screen.state.pick = {
+    directory: path,
+    fonts: listed.toSorted(
+      (left, right) =>
+        left.family.localeCompare(right.family) ||
+        left.style.localeCompare(right.style) ||
+        left.path.localeCompare(right.path),
+    ),
+    sources: new Map(fonts.map((font) => [font.relativePath, font.sourcePath])),
+    marked: new Set(),
+  };
+  screen.state.section = "pick";
+  screen.state.filter = "";
+  screen.view.list.setSelectedIndex(0);
+  const unreadable = fonts.length - listed.length;
+  report(
+    screen,
+    unreadable === 0 ? "" : `${unreadable} font files could not be read and are not listed.`,
+    unreadable > 0,
+  );
+  return false;
+});
+
+function leavePicker(screen: Screen) {
+  return stay(() => {
+    screen.state.pick = undefined;
+    screen.state.section = "private";
+    screen.state.filter = "";
+    screen.view.list.setSelectedIndex(0);
+    report(screen, "");
+  });
+}
+
+function pickMarks(screen: Screen, change: (pick: PickedFolder) => Set<string>) {
+  return stay(() => {
+    const { pick } = screen.state;
+    if (pick !== undefined) {
+      pick.marked = change(pick);
+    }
+  });
+}
+
+const markPicked = (screen: Screen) =>
+  pickMarks(screen, (pick) => toggled(pick.marked, currentPicked(screen)?.path));
+
+/** Marks every font the filter shows, or clears them when all are marked already. */
+function toggleShown(screen: Screen, pick: PickedFolder): Set<string> {
+  const paths = shownPicked(screen).map((face) => face.path);
+  const next = new Set(pick.marked);
+  const allMarked = paths.every((path) => next.has(path));
+  for (const path of paths) {
+    if (allMarked) {
+      next.delete(path);
+    } else {
+      next.add(path);
+    }
+  }
+  return next;
+}
+
+/** Runs `fonts publish` on the marked fonts, or the one under the cursor, and clears the marks. */
+const publishPicked = Effect.fn(function* (screen: Screen) {
+  const { pick } = screen.state;
+  const chosen = pick === undefined ? [] : chosenKeys(pick.marked, currentPicked(screen)?.path);
+  if (pick === undefined || chosen.length === 0) {
+    return false;
+  }
+  const files = chosen.map((path) => pick.sources.get(path) ?? path);
+  const label = `outfitting-manager fonts publish (${files.length === 1 ? chosen[0] : `${files.length} fonts`} from ${pick.directory})`;
+  const code = yield* runAttached(
+    screen,
+    [...selfInvocation(), "fonts", "publish", ...files],
+    label,
+    true,
+  );
+  if (code === 0) {
+    pick.marked = new Set();
+  }
+  return false;
+});
+
+/** What each key does while picking fonts to publish. */
+const PICK_ACTIONS = new Map<string, (screen: Screen) => ReturnType<typeof runSelf>>([
+  ["q", leavePicker],
+  ["escape", leavePicker],
+  ["space", markPicked],
+  ["return", markPicked],
+  ["linefeed", markPicked],
+  [
+    "f",
+    (screen) =>
+      pickMarks(screen, (pick) => {
+        const face = currentPicked(screen);
+        return face === undefined ? pick.marked : toggleFamily(pick.fonts, pick.marked, face);
+      }),
+  ],
+  ["a", (screen) => pickMarks(screen, (pick) => toggleShown(screen, pick))],
+  ["/", openFilter],
+  ["slash", openFilter],
+  ["p", publishPicked],
+  ["g", reload],
+]);
+
 /** What each key does in list mode. Each action yields true to leave the screen. */
 const LIST_ACTIONS = new Map<string, (screen: Screen) => ReturnType<typeof runSelf>>([
   ["q", () => Effect.succeed(true)],
@@ -641,7 +827,7 @@ const LIST_ACTIONS = new Map<string, (screen: Screen) => ReturnType<typeof runSe
   ["slash", openFilter],
   ["i", cycleView],
   ["a", addPublic],
-  ["p", privateOnly((screen) => stay(() => (screen.state.prompt = "publish")))],
+  ["p", privateOnly(openPublish)],
   ["d", privateOnly(removeMarked)],
   ["r", privateOnly((screen) => runSelf(screen, ["fonts", "repopulate"]))],
   ["e", privateOnly((screen) => runSelf(screen, ["fonts", "configure-endpoint"]))],
@@ -653,6 +839,8 @@ const LIST_ACTIONS = new Map<string, (screen: Screen) => ReturnType<typeof runSe
 function closePrompt(screen: Screen) {
   if (screen.state.prompt === "filter") {
     screen.state.filter = "";
+  } else {
+    report(screen, "");
   }
   screen.state.prompt = undefined;
   screen.view.input.value = "";
@@ -662,10 +850,14 @@ function onKey(screen: Screen, key: KeyEvent) {
   if (key.ctrl && key.name === "c") {
     return Effect.succeed(true);
   }
+  if (screen.state.prompt === "publish" && key.name === "tab") {
+    return completePrompt(screen);
+  }
   if (screen.state.prompt !== undefined) {
     return stay(() => closePrompt(screen));
   }
-  return LIST_ACTIONS.get(key.name)?.(screen) ?? stay();
+  const actions = screen.state.section === "pick" ? PICK_ACTIONS : LIST_ACTIONS;
+  return actions.get(key.name)?.(screen) ?? stay();
 }
 
 function onSubmit(screen: Screen, value: string) {
@@ -678,8 +870,9 @@ function onSubmit(screen: Screen, value: string) {
       screen.view.list.setSelectedIndex(0);
     });
   }
+  report(screen, "");
   const directory = typedDirectory(value, process.platform === "win32");
-  return directory === "" ? stay() : runSelf(screen, ["fonts", "publish", directory]);
+  return directory === "" ? stay() : openPicker(screen, directory);
 }
 
 /**
@@ -695,6 +888,104 @@ export function typedDirectory(value: string, windows: boolean): string {
   return path.replace(/^~(?=$|[/\\])/, homedir());
 }
 
+/** The folders in `directory`, following links to folders; none when it cannot be read. */
+async function folderNames(directory: string): Promise<string[]> {
+  const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
+  const names: string[] = [];
+  for (const entry of entries) {
+    const linked =
+      entry.isSymbolicLink() &&
+      (await stat(join(directory, entry.name)).then(
+        (target) => target.isDirectory(),
+        () => false,
+      ));
+    if (entry.isDirectory() || linked) {
+      names.push(entry.name);
+    }
+  }
+  return names.toSorted((left, right) => left.localeCompare(right));
+}
+
+/**
+ * Completes the last folder of a typed path, as a shell's Tab does: one match completes with a
+ * separator, several extend to their common start. `folders` lists the matches, or every folder
+ * when the path ends in a separator. An empty prompt starts at the home folder; hidden folders
+ * match only a name that starts with a dot. macOS and Windows match without case.
+ */
+export async function completeDirectory(
+  value: string,
+  windows: boolean,
+): Promise<{ readonly value: string; readonly folders: ReadonlyArray<string> }> {
+  const separator = windows ? "\\" : "/";
+  const typed = value.trim() === "" ? `~${separator}` : value.trim();
+  const path = typedDirectory(typed, windows);
+  const partial = /[^/\\]*$/.exec(path)![0];
+  let prefix = path.slice(0, path.length - partial.length);
+  const fold = (name: string) => (process.platform === "linux" ? name : name.toLowerCase());
+  const folders = (await folderNames(prefix === "" ? "." : prefix)).filter(
+    (name) =>
+      fold(name).startsWith(fold(partial)) && (partial.startsWith(".") || !name.startsWith(".")),
+  );
+  if (typed.startsWith("~") && prefix.startsWith(homedir())) {
+    prefix = `~${prefix.slice(homedir().length)}`;
+  }
+  const [first] = folders;
+  if (first === undefined) {
+    return { value, folders };
+  }
+  if (folders.length === 1) {
+    return { value: `${prefix}${first}${separator}`, folders };
+  }
+  let common = first.length;
+  for (const name of folders) {
+    while (fold(name.slice(0, common)) !== fold(first.slice(0, common))) {
+      common -= 1;
+    }
+  }
+  return {
+    value: `${prefix}${common > partial.length ? first.slice(0, common) : partial}`,
+    folders,
+  };
+}
+
+/** The prompt's path completed in place, with the matching folders in the status line. */
+const completePrompt = Effect.fn(function* (screen: Screen) {
+  const { input } = screen.view;
+  const completion = yield* tryPromise(() =>
+    completeDirectory(input.value, process.platform === "win32"),
+  );
+  if (completion.value !== input.value) {
+    input.value = completion.value;
+    input.cursorOffset = completion.value.length;
+  }
+  const { folders } = completion;
+  report(
+    screen,
+    folders.length === 0
+      ? "No folder matches."
+      : folders.length === 1
+        ? ""
+        : fitLine(folders, (process.stdout.columns ?? 100) - 2),
+    folders.length === 0,
+  );
+  return false;
+});
+
+/** `names` joined on one line of `width` columns, ending in how many did not fit. */
+function fitLine(names: ReadonlyArray<string>, width: number): string {
+  let line = "";
+  for (const [index, name] of names.entries()) {
+    const rest = names.length - index - 1;
+    const next = line === "" ? name : `${line}  ${name}`;
+    const more = rest === 0 ? "" : `  … ${rest} more`;
+    if (next.length + more.length > width && line !== "") {
+      return `${line}  … ${names.length - index} more`;
+    }
+    line = next;
+  }
+  return line;
+}
+
 /**
  * Sends the screen's keys to the event queue: in list mode every key but navigation, and in a
  * prompt only Escape and Ctrl+C. The focused list or input gets the rest.
@@ -705,7 +996,9 @@ function routeInput(screen: Screen) {
     const owned =
       screen.state.prompt === undefined
         ? !LIST_KEYS.has(key.name) || key.ctrl
-        : key.name === "escape" || (key.ctrl && key.name === "c");
+        : key.name === "escape" ||
+          (key.ctrl && key.name === "c") ||
+          (screen.state.prompt === "publish" && key.name === "tab");
     if (owned) {
       key.preventDefault();
       Queue.offerUnsafe(events, ScreenEvent.Key({ key }));
@@ -745,6 +1038,7 @@ export const fontsScreen = Effect.gen(function* () {
       fontget: undefined,
       publicNote: "",
       publicMarked: new Set(),
+      pick: undefined,
       filter: "",
       prompt: undefined,
       message: "",

@@ -1,3 +1,4 @@
+import { withActivity } from "@jfalava/ui-effect-cli/progress";
 import { Console, Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
@@ -11,8 +12,11 @@ import { ui } from "@/ui";
 export const publishCommand = Command.make(
   "publish",
   {
-    directory: Argument.Directory("dir", { mustExist: true }).pipe(
-      Argument.withDescription("Directory of OpenType fonts to merge into the remote archive."),
+    paths: Argument.Path("path", { pathType: "either", mustExist: true }).pipe(
+      Argument.variadic({ min: 1 }),
+      Argument.withDescription(
+        "OpenType font files, or folders of them, to merge into the remote archive.",
+      ),
     ),
     dryRun: Flag.Boolean("dry-run").pipe(
       Flag.withDefault(false),
@@ -35,15 +39,22 @@ export const publishCommand = Command.make(
       Flag.withDescription("Allow reserved system families such as Helvetica or Arial."),
     ),
   },
-  ({ directory, dryRun, yes, replace, keepNames, allowSystemNames }) =>
+  ({ paths, dryRun, yes, replace, keepNames, allowSystemNames }) =>
     Effect.gen(function* () {
-      const folder = yield* tryPromise(() => collectIncomingFonts(directory));
+      const folder = yield* withActivity(
+        paths.length === 1 ? `Reading fonts in ${paths[0]}` : `Reading ${paths.length} paths`,
+        tryPromise(() => collectIncomingFonts(paths)),
+      );
       const store = yield* createR2ObjectStore();
       yield* printFontTarget(store.bucket);
-      const remote = yield* tryPromise(() => loadRemoteArchiveState(store));
+      const remote = yield* loadRemoteArchiveState(store);
       const plan = planPublish(remote.archive, folder.fonts, { keepNames, allowSystemNames });
       const notes = [
         ...plan.duplicates.map(({ skipped, kept }) => `Skipped ${skipped}: same face as ${kept}.`),
+        ...plan.skippedVariables.map(
+          ({ skipped, kept }) =>
+            `Skipped variable ${skipped}: static ${kept} has its PostScript name.`,
+        ),
         ...(folder.skipped.length === 0
           ? []
           : [`Skipped files that are not OpenType fonts: ${describeFiles(folder.skipped)}.`]),

@@ -1,3 +1,4 @@
+import { withActivity } from "@jfalava/ui-effect-cli/progress";
 import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
 import { Console, Effect } from "effect";
 
@@ -90,14 +91,23 @@ export function applyFontPlan(
       return;
     }
 
-    const snapshot = yield* checkBaseline(store, remote);
-    const packed = yield* tryPromise(() => packFontArchive(plan.files));
+    const snapshot = yield* withActivity(
+      "Checking the archive against the inventory",
+      checkBaseline(store, remote),
+    );
+    const packed = yield* withActivity(
+      `Packing ${plan.files.length} fonts`,
+      tryPromise(() => packFontArchive(plan.files)),
+    );
     const checksum = checksumSidecar(packed);
-    yield* tryPromise(() => store.putArchive(packed, checksum, remote.etag));
+    yield* withActivity(
+      "Uploading the font archive",
+      tryPromise(() => store.putArchive(packed, checksum, remote.etag)),
+    );
 
     const kept = plan.faces.filter((face) => face.change !== "removed");
     const inventory = inventoryFromFaces(kept, sha256Hex(packed), packed.byteLength);
-    yield* pushInventory(inventory, snapshot?.hash);
+    yield* withActivity("Updating the inventory", pushInventory(inventory, snapshot?.hash));
     yield* Console.log(
       ui.success(
         `Published ${ui.key(`${kept.length} faces`)} ${ui.hash(inventory.archive.sha256)} ${ui.muted(`(${inventory.archive.size} bytes)`)}`,

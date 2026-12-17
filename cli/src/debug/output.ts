@@ -433,6 +433,9 @@ export function outputPreviews(platform: HostPlatform): OutputPreview[] {
                 ui.muted(
                   "Skipped TTF/ExampleSans-Regular.ttf: same face as OTF/ExampleSans-Regular.otf.",
                 ),
+                ui.muted(
+                  "Skipped variable variable/ExampleSans[wght].ttf: static OTF/ExampleSans-Regular.otf has its PostScript name.",
+                ),
                 ui.muted("Skipped files that are not OpenType fonts: 4 .woff2, 1 .txt."),
               );
             }

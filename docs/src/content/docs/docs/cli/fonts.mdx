@@ -78,17 +78,19 @@ outfitting-manager fonts repopulate --dry-run
 
 ## `publish`
 
-**Syntax:** `outfitting-manager fonts publish <dir> [flags]`
+**Syntax:** `outfitting-manager fonts publish <path>... [flags]`
 
-Add OpenType fonts from a directory to the private archive. Review the planned changes before confirming the upload, or use `--dry-run` to preview them.
+Add OpenType fonts to the private archive, from font files, folders of them, or both. Review the planned changes before confirming the upload, or use `--dry-run` to preview them.
 
 ```sh
 outfitting-manager fonts publish ~/fonts
 outfitting-manager fonts publish ~/fonts --dry-run
+outfitting-manager fonts publish ~/Downloads/Inter.ttf ~/Downloads/paper-mono
 ```
 
-Publish reads every `.otf`, `.ttf`, and `.ttc` file in the directory and its subdirectories, and names each one in the archive by the family and style inside the font, as `fonts/<family>/<family>-<style>.otf`. It never changes the source directory, so a font download can be published as it unpacked.
+Publish reads each font file it is given, and every `.otf`, `.ttf`, and `.ttc` file in each folder and its subfolders, and names each one in the archive by the family and style inside the font, as `fonts/<family>/<family>-<style>.otf`. It never changes the source directory, so a font download can be published as it unpacked.
 
+- A variable font, one with an `fvar` table, holds every weight in one file, so its style is `Variable`, or `Variable Italic` when its default instance is italic, and it keeps its file name without the axis tags in brackets: `Inter[opsz,wght].ttf` becomes `fonts/inter/Inter.ttf`. A variable font that shares a PostScript name with a static face in the directory or the archive, as `PaperMono[wght].ttf` does with `PaperMono-Regular.otf`, is skipped and listed under the plan table; remove the static face first to publish the variable font instead.
 - When the directory holds a face in more than one format, such as the `OTF/` and `TTF/` folders a vendor ships, publish keeps the `.otf` and lists the others as skipped. Two different files of one face in the same format are refused, because publish cannot tell which one is newer.
 - Files that are not OpenType fonts, such as web fonts, licenses, and zip archives, are skipped and counted under the plan table. Unzip an archive before publishing it.
 - A font that matches an archive face by PostScript name, or by family and style, replaces it, even in another format: the plan table lists it as `replaced`, and the old file as `removed` when its path changes. The confirmation prompt says how many faces it replaces. A file identical to the one in the archive changes nothing.
@@ -132,21 +134,21 @@ outfitting-manager fonts remove example-sans --family --dry-run
 
 Browse the inventory in a full-screen view and run the commands above from the keyboard. The view reads the same inventory as `fonts list`. Commands that write run as the normal command, in your terminal, so you still review the plan table and answer its confirmation prompt; press Enter afterwards to return to the list, which reloads.
 
-| Key              | Action                                                                                                                        |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `Tab`            | Switch between private fonts and public fonts.                                                                                |
-| `↑` `↓` `j` `k`  | Move through the faces.                                                                                                       |
-| `Space`, `Enter` | Mark or unmark the face.                                                                                                      |
-| `f`              | Mark the whole family, or unmark it when every face is marked.                                                                |
-| `/`              | Filter by family, style, PostScript name, or path. `Esc` clears the filter.                                                   |
-| `i`              | Show only installed fonts, then only missing ones, then all again. Private fonts: macOS and Windows only.                     |
-| `a`              | Public fonts: run `fontget add` on the marked fonts, or on the one under the cursor.                                          |
-| `p`              | Private fonts: ask for a directory and run `fonts publish` on it. A folder dragged into the terminal works, quotes and all.   |
-| `d`              | Run `fonts remove` on the marked faces, including ones the filter hides, or on the face under the cursor when none is marked. |
-| `r`              | Run `fonts repopulate`.                                                                                                       |
-| `e`, `c`         | Run `fonts configure-endpoint` or `fonts configure-credentials`.                                                              |
-| `g`              | Reload both sections.                                                                                                         |
-| `q`, `Esc`       | Quit.                                                                                                                         |
+| Key              | Action                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Tab`            | Switch between private fonts and public fonts.                                                                                                                                                                                                                                                                                                                                                               |
+| `↑` `↓` `j` `k`  | Move through the faces.                                                                                                                                                                                                                                                                                                                                                                                      |
+| `Space`, `Enter` | Mark or unmark the face.                                                                                                                                                                                                                                                                                                                                                                                     |
+| `f`              | Mark the whole family, or unmark it when every face is marked.                                                                                                                                                                                                                                                                                                                                               |
+| `/`              | Filter by family, style, PostScript name, or path. `Esc` clears the filter.                                                                                                                                                                                                                                                                                                                                  |
+| `i`              | Show only installed fonts, then only missing ones, then all again. Private fonts: macOS and Windows only.                                                                                                                                                                                                                                                                                                    |
+| `a`              | Public fonts: run `fontget add` on the marked fonts, or on the one under the cursor.                                                                                                                                                                                                                                                                                                                         |
+| `p`              | Private fonts: ask for a folder, then list its fonts to pick from. `Tab` completes a folder and lists the ones that match; a folder dragged into the terminal works, quotes and all. In the list, ✓ marks fonts the archive already holds, `space`, `f` and `a` mark a font, its family, or every font shown, `p` runs `fonts publish` on the marked fonts or the one under the cursor, and `Esc` goes back. |
+| `d`              | Run `fonts remove` on the marked faces, including ones the filter hides, or on the face under the cursor when none is marked.                                                                                                                                                                                                                                                                                |
+| `r`              | Run `fonts repopulate`.                                                                                                                                                                                                                                                                                                                                                                                      |
+| `e`, `c`         | Run `fonts configure-endpoint` or `fonts configure-credentials`.                                                                                                                                                                                                                                                                                                                                             |
+| `g`              | Reload both sections.                                                                                                                                                                                                                                                                                                                                                                                        |
+| `q`, `Esc`       | Quit.                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 The view needs the sync Worker URL and token already stored; it does not prompt for them. Run `outfitting-manager sync configure worker` and `sync configure token` first. NixOS builds leave out `fonts`, so they leave out `tui fonts` too.
 

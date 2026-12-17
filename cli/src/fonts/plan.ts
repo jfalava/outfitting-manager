@@ -1,14 +1,16 @@
-import { readFile, readdir } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { readFile, readdir, stat } from "node:fs/promises";
+import { basename, join, relative } from "node:path";
 
 import type { ArchiveFile, FontArchive } from "@/fonts/archive";
 import { FONT_EXTENSIONS, RESERVED_FAMILIES } from "@/fonts/constants";
 import {
   archivePathFor,
   fontExtension,
+  isVariableFont,
   keepNamePath,
   readFontNames,
   slugifyName,
+  variableArchivePath,
 } from "@/fonts/names";
 import type { FontFace } from "@/fonts/names";
 
@@ -31,6 +33,8 @@ export interface DuplicateFont {
 
 export interface PublishPlan extends FontPlan {
   readonly duplicates: ReadonlyArray<DuplicateFont>;
+  /** Variable fonts left out because a static face, in the folder or archive, has their PostScript name. */
+  readonly skippedVariables: ReadonlyArray<DuplicateFont>;
 }
 
 export interface IncomingFont {
@@ -49,6 +53,7 @@ interface IncomingFace {
   readonly source: IncomingFont;
   readonly file: ArchiveFile;
   readonly face: FontFace;
+  readonly variable: boolean;
 }
 
 export interface PublishOptions {
@@ -91,44 +96,61 @@ export function describeFiles(paths: ReadonlyArray<string>): string {
     .join(", ");
 }
 
-export async function collectIncomingFonts(directory: string): Promise<IncomingFolder> {
-  const collected: IncomingFont[] = [];
-  const skipped: string[] = [];
+/** A font file found in a source path, named relative to the folder it was found in. */
+export type FoundFont = Omit<IncomingFont, "bytes">;
 
-  const walk = async (current: string): Promise<void> => {
-    const entries = await readdir(current, { withFileTypes: true });
-    for (const entry of entries) {
+/**
+ * The font files in `paths`: a folder with its subfolders, a file as itself. Hidden files and
+ * folders are left out, and other files that are not OpenType fonts are `skipped`.
+ */
+export async function findFontFiles(
+  paths: ReadonlyArray<string>,
+): Promise<{ fonts: FoundFont[]; skipped: string[] }> {
+  const fonts: FoundFont[] = [];
+  const skipped: string[] = [];
+  const consider = (sourcePath: string, relativePath: string) => {
+    if (isHidden(relativePath)) {
+      return;
+    }
+    if (isDocument(relativePath) || fontExtension(relativePath) === undefined) {
+      skipped.push(relativePath);
+      return;
+    }
+    fonts.push({ sourcePath, relativePath });
+  };
+  const walk = async (root: string, current: string): Promise<void> => {
+    for (const entry of await readdir(current, { withFileTypes: true })) {
       const fullPath = join(current, entry.name);
       if (entry.isDirectory()) {
-        if (entry.name.startsWith(".")) {
-          continue;
+        if (!entry.name.startsWith(".")) {
+          await walk(root, fullPath);
         }
-        await walk(fullPath);
-        continue;
+      } else if (entry.isFile()) {
+        consider(fullPath, relative(root, fullPath).replaceAll("\\", "/"));
       }
-      if (!entry.isFile()) {
-        continue;
-      }
-      const relativePath = relative(directory, fullPath).replaceAll("\\", "/");
-      if (isHidden(relativePath)) {
-        continue;
-      }
-      if (isDocument(relativePath) || fontExtension(relativePath) === undefined) {
-        skipped.push(relativePath);
-        continue;
-      }
-      collected.push({
-        sourcePath: fullPath,
-        relativePath,
-        bytes: new Uint8Array(await readFile(fullPath)),
-      });
     }
   };
 
-  await walk(directory);
-  if (collected.length === 0) {
+  for (const path of paths) {
+    if ((await stat(path)).isDirectory()) {
+      await walk(path, path);
+    } else {
+      consider(path, basename(path));
+    }
+  }
+  return { fonts, skipped };
+}
+
+/** The fonts in `paths`, as `findFontFiles` finds them, with their bytes. */
+export async function collectIncomingFonts(paths: ReadonlyArray<string>): Promise<IncomingFolder> {
+  const { fonts, skipped } = await findFontFiles(paths);
+  if (fonts.length === 0) {
     const holds = skipped.length === 0 ? "" : ` It holds ${describeFiles(skipped)}.`;
-    throw new Error(`No OpenType fonts found in ${directory}.${holds}`);
+    throw new Error(`No OpenType fonts found in ${paths.join(", ")}.${holds}`);
+  }
+  const collected: IncomingFont[] = [];
+  for (const font of fonts) {
+    collected.push({ ...font, bytes: new Uint8Array(await readFile(font.sourcePath)) });
   }
   return { fonts: collected, skipped };
 }
@@ -139,10 +161,18 @@ function incomingFace(incoming: IncomingFont, keepNames: boolean): IncomingFace 
   if (extension === undefined) {
     throw new Error(`Unsupported font extension: ${incoming.sourcePath}`);
   }
+  const variable = isVariableFont(incoming.bytes);
   const path = keepNames
     ? keepNamePath(incoming.relativePath)
-    : archivePathFor(names.family, names.style, extension);
-  return { source: incoming, file: { path, bytes: incoming.bytes }, face: { ...names, path } };
+    : variable
+      ? variableArchivePath(names.family, incoming.relativePath, extension)
+      : archivePathFor(names.family, names.style, extension);
+  return {
+    source: incoming,
+    file: { path, bytes: incoming.bytes },
+    face: { ...names, path },
+    variable,
+  };
 }
 
 const formatRank = (entry: IncomingFace) =>
@@ -179,6 +209,39 @@ function dropDuplicateFaces(incoming: ReadonlyArray<IncomingFace>) {
     }
   }
   return { kept, duplicates };
+}
+
+/**
+ * Leaves out variable fonts whose PostScript name a static face in the folder or archive has.
+ * A vendor often ships a variable font beside static ones, its default instance named like the
+ * static Regular; the static faces win, so the variable font neither collides nor replaces one.
+ */
+function dropShadowedVariables(
+  archive: FontArchive,
+  files: ReadonlyMap<string, ArchiveFile>,
+  kept: ReadonlyArray<IncomingFace>,
+) {
+  const staticNames = new Map<string, string>();
+  for (const face of archive.faces) {
+    const bytes = files.get(face.path)?.bytes;
+    if (bytes !== undefined && !isVariableFont(bytes)) {
+      staticNames.set(face.postscriptName, face.path);
+    }
+  }
+  for (const entry of kept) {
+    if (!entry.variable) {
+      staticNames.set(entry.face.postscriptName, entry.source.relativePath);
+    }
+  }
+  const skippedVariables: DuplicateFont[] = [];
+  const incoming = kept.filter((entry) => {
+    const shadow = entry.variable ? staticNames.get(entry.face.postscriptName) : undefined;
+    if (shadow !== undefined) {
+      skippedVariables.push({ skipped: entry.source.relativePath, kept: shadow });
+    }
+    return shadow === undefined;
+  });
+  return { incoming, skippedVariables };
 }
 
 function assertIncomingCollisions(faces: ReadonlyArray<FontFace>, allowSystemNames: boolean): void {
@@ -238,15 +301,16 @@ export function planPublish(
   incomingFonts: ReadonlyArray<IncomingFont>,
   options: PublishOptions,
 ): PublishPlan {
-  const { kept: incoming, duplicates } = dropDuplicateFaces(
+  const { kept, duplicates } = dropDuplicateFaces(
     incomingFonts.map((font) => incomingFace(font, options.keepNames)),
   );
+  const files = new Map(archive.files.map((file) => [file.path, file]));
+  const { incoming, skippedVariables } = dropShadowedVariables(archive, files, kept);
   assertIncomingCollisions(
     incoming.map((entry) => entry.face),
     options.allowSystemNames,
   );
 
-  const files = new Map(archive.files.map((file) => [file.path, file]));
   const faces = new Map(archive.faces.map((face) => [face.path, face]));
   const changes = new Map<string, FaceChange>(
     archive.faces.map((face) => [face.path, "unchanged"]),
@@ -295,6 +359,7 @@ export function planPublish(
     files: [...files.values()].toSorted((left, right) => left.path.localeCompare(right.path)),
     faces: plannedFaces,
     duplicates,
+    skippedVariables,
   };
 }
 
