@@ -1,3 +1,4 @@
+import { withActivity } from "@jfalava/ui-effect-cli/progress";
 import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
 import { Console, Effect } from "effect";
 
@@ -48,34 +49,65 @@ function checkBaseline(store: FontObjectStore, remote: RemoteArchiveState) {
   });
 }
 
+/** What a command adds to the face table and the confirmation for its plan. */
+export interface PlanReview {
+  /** Lines printed under the face table. */
+  readonly notes?: ReadonlyArray<string>;
+  readonly question?: string;
+  /** Set when `--yes` alone must not apply the plan; the failure says why. */
+  readonly yesRefusal?: string;
+}
+
 export function applyFontPlan(
   plan: FontPlan,
   dryRun: boolean,
   yes: boolean,
-  { store, remote }: { store: FontObjectStore; remote: RemoteArchiveState },
+  {
+    store,
+    remote,
+    review = {},
+  }: { store: FontObjectStore; remote: RemoteArchiveState; review?: PlanReview },
 ) {
   return Effect.gen(function* () {
     yield* printFaceTable(plan.faces);
+    for (const note of review.notes ?? []) {
+      yield* Console.log(ui.muted(note));
+    }
     if (dryRun) {
       yield* Console.log(ui.muted("Dry run: skipped R2 upload and lockfile inventory."));
       return;
     }
+    if (yes && review.yesRefusal !== undefined) {
+      return yield* new CliFailure({ message: review.yesRefusal });
+    }
 
-    const confirmed = yield* confirmPlan(yes, "Upload the packed archive and rewrite inventory?");
+    const confirmed = yield* confirmPlan(
+      yes,
+      review.question ?? "Upload the packed archive and rewrite inventory?",
+    );
     if (!confirmed) {
       (yield* ProgramStatus).cancel();
       yield* Console.log(ui.muted("Aborted."));
       return;
     }
 
-    const snapshot = yield* checkBaseline(store, remote);
-    const packed = yield* tryPromise(() => packFontArchive(plan.files));
+    const snapshot = yield* withActivity(
+      "Checking the archive against the inventory",
+      checkBaseline(store, remote),
+    );
+    const packed = yield* withActivity(
+      `Packing ${plan.files.length} fonts`,
+      tryPromise(() => packFontArchive(plan.files)),
+    );
     const checksum = checksumSidecar(packed);
-    yield* tryPromise(() => store.putArchive(packed, checksum, remote.etag));
+    yield* withActivity(
+      "Uploading the font archive",
+      tryPromise(() => store.putArchive(packed, checksum, remote.etag)),
+    );
 
     const kept = plan.faces.filter((face) => face.change !== "removed");
     const inventory = inventoryFromFaces(kept, sha256Hex(packed), packed.byteLength);
-    yield* pushInventory(inventory, snapshot?.hash);
+    yield* withActivity("Updating the inventory", pushInventory(inventory, snapshot?.hash));
     yield* Console.log(
       ui.success(
         `Published ${ui.key(`${kept.length} faces`)} ${ui.hash(inventory.archive.sha256)} ${ui.muted(`(${inventory.archive.size} bytes)`)}`,

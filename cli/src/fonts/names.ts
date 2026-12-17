@@ -183,7 +183,32 @@ function tableDirectory(
   return tables;
 }
 
-function nameTableBytes(bytes: Uint8Array, sfntOffset: number): Uint8Array {
+/** Offset of OS/2 fsSelection, whose bit 0 marks an italic face. */
+const OS2_FS_SELECTION = 62;
+
+/**
+ * The names of the face whose table directory is `tables`. A variable font (one with an `fvar`
+ * table) holds every instance, so its style is "Variable", or "Variable Italic" when OS/2 marks
+ * it italic, instead of the name of its default instance. `os2Selection` reads OS/2 fsSelection.
+ */
+function faceNames(
+  nameTable: Uint8Array,
+  tables: ReadonlyMap<string, { offset: number; length: number }>,
+  os2Selection: (offset: number) => number,
+): FontNameRecord {
+  const names = parseNameTable(nameTable);
+  if (!tables.has("fvar")) {
+    return names;
+  }
+  const os2 = tables.get("OS/2");
+  const italic =
+    os2 !== undefined &&
+    os2.length >= OS2_FS_SELECTION + 2 &&
+    (os2Selection(os2.offset + OS2_FS_SELECTION) & 1) === 1;
+  return { ...names, style: italic ? "Variable Italic" : "Variable" };
+}
+
+function sfntNames(bytes: Uint8Array, sfntOffset: number): FontNameRecord {
   const tables = tableDirectory(bytes, sfntOffset);
   const name = tables.get("name");
   if (name === undefined) {
@@ -192,17 +217,22 @@ function nameTableBytes(bytes: Uint8Array, sfntOffset: number): Uint8Array {
   if (name.offset + name.length > bytes.byteLength) {
     throw new Error("OpenType name table is truncated.");
   }
-  return bytes.subarray(name.offset, name.offset + name.length);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return faceNames(bytes.subarray(name.offset, name.offset + name.length), tables, (offset) =>
+    readUint16(view, offset),
+  );
 }
 
-function parseCollection(bytes: Uint8Array): FontNameRecord {
+/** Where the first face's table directory starts: 0, or the first offset of a collection. */
+function firstSfntOffset(bytes: Uint8Array): number {
+  if (tagAt(bytes, 0) !== "ttcf") {
+    return 0;
+  }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const numFonts = readUint32(view, 8);
-  if (numFonts < 1) {
+  if (readUint32(view, 8) < 1) {
     throw new Error("TrueType Collection contains no fonts.");
   }
-  const sfntOffset = readUint32(view, 12);
-  return parseNameTable(nameTableBytes(bytes, sfntOffset));
+  return readUint32(view, 12);
 }
 
 const SFNT_TAGS = new Set(["OTTO", "true", "\0\u0001\0\0"]);
@@ -212,20 +242,44 @@ export function readFontNames(bytes: Uint8Array, sourcePath: string): FontNameRe
     throw new Error(`Unable to read OpenType names from ${sourcePath}.`);
   }
   const tag = tagAt(bytes, 0);
+  if (tag !== "ttcf" && !SFNT_TAGS.has(tag)) {
+    throw new Error(`Unsupported font sfnt tag in ${sourcePath}.`);
+  }
   try {
-    if (tag === "ttcf") {
-      return parseCollection(bytes);
-    }
-    if (SFNT_TAGS.has(tag)) {
-      return parseNameTable(nameTableBytes(bytes, 0));
-    }
+    return sfntNames(bytes, firstSfntOffset(bytes));
   } catch (error) {
     const detail = errorMessage(error);
     throw new Error(`Unable to read OpenType names from ${sourcePath}: ${detail}`, {
       cause: error,
     });
   }
-  throw new Error(`Unsupported font sfnt tag in ${sourcePath}.`);
+}
+
+/** Whether the font in `bytes` (the first face of a collection) is a variable font. */
+export function isVariableFont(bytes: Uint8Array): boolean {
+  return tableDirectory(bytes, firstSfntOffset(bytes)).has("fvar");
+}
+
+/**
+ * The archive path of a variable font: its source file name, original casing kept, without the
+ * axis tags in brackets, in its family's folder. `Inter[opsz,wght].ttf` of family Inter becomes
+ * `fonts/inter/Inter.ttf`.
+ */
+export function variableArchivePath(
+  family: string,
+  relativePath: string,
+  extension: FontExtension,
+): string {
+  const fileName = relativePath.split("/").at(-1) ?? relativePath;
+  const stem = fileName
+    .slice(0, -extension.length)
+    .replaceAll(/\[[^\]]*\]/g, "")
+    .replace(/[\s_-]+$/, "")
+    .trim();
+  if (stem.length === 0 || stem === "." || stem === "..") {
+    throw new Error(`Unable to name variable font ${relativePath} from its file name.`);
+  }
+  return `fonts/${slugifyName(family)}/${stem}${extension}`;
 }
 
 /** `length` bytes of `file` from `position`; a shorter file is a truncated font. */
@@ -259,11 +313,17 @@ export async function readFontFileNames(path: string): Promise<FontNameRecord> {
     }
     const sfnt = new DataView((await readAt(file, sfntOffset, 12)).buffer);
     const directory = await readAt(file, sfntOffset, 12 + readUint16(sfnt, 4) * 16);
-    const name = tableDirectory(directory, 0).get("name");
+    const tables = tableDirectory(directory, 0);
+    const name = tables.get("name");
     if (name === undefined) {
       throw new Error("Font is missing an OpenType name table.");
     }
-    return parseNameTable(await readAt(file, name.offset, name.length));
+    const os2 = tables.get("OS/2");
+    const selection =
+      tables.has("fvar") && os2 !== undefined && os2.length >= OS2_FS_SELECTION + 2
+        ? readUint16(new DataView((await readAt(file, os2.offset + OS2_FS_SELECTION, 2)).buffer), 0)
+        : 0;
+    return faceNames(await readAt(file, name.offset, name.length), tables, () => selection);
   } catch (error) {
     throw new Error(`Unable to read OpenType names from ${path}: ${errorMessage(error)}`, {
       cause: error,

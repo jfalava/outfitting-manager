@@ -1,5 +1,4 @@
 import { withActivity, withProgress } from "@jfalava/ui-effect-cli/progress";
-// oxlint-disable anti-slop-effect/prefer-effect-match -- each preview picks its per-platform sample text inline, where it is printed; Match pipes would bury the samples.
 import type { JsonValue, RestartsSection } from "@outfitting/contract";
 import { Console, DateTime, Effect, Schema } from "effect";
 import { stringify } from "smol-toml";
@@ -429,6 +428,17 @@ export function outputPreviews(platform: HostPlatform): OutputPreview[] {
                     change: action === "remove" ? "removed" : face.change,
                   })),
             );
+            if (action === "publish" && !empty) {
+              yield* lines(
+                ui.muted(
+                  "Skipped TTF/ExampleSans-Regular.ttf: same face as OTF/ExampleSans-Regular.otf.",
+                ),
+                ui.muted(
+                  "Skipped variable variable/ExampleSans[wght].ttf: static OTF/ExampleSans-Regular.otf has its PostScript name.",
+                ),
+                ui.muted("Skipped files that are not OpenType fonts: 4 .woff2, 1 .txt."),
+              );
+            }
             yield* lines(ui.muted("Dry run: skipped R2 upload and lockfile inventory."));
           }),
         { empty: true, input: "permission" },

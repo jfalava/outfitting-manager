@@ -1,4 +1,5 @@
 import { GetObjectCommand, NoSuchKey, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { withActivity } from "@jfalava/ui-effect-cli/progress";
 import { Effect } from "effect";
 
 import { loadConfig } from "@/config/load";
@@ -113,17 +114,23 @@ export interface RemoteArchiveState {
   readonly archive: FontArchive;
 }
 
-export async function loadRemoteArchiveState(store: FontObjectStore): Promise<RemoteArchiveState> {
-  const current = await store.getArchive();
+/** Downloads and unpacks the archive, showing each step, since the archive runs to hundreds of MiB. */
+export const loadRemoteArchiveState = Effect.fnUntraced(function* (store: FontObjectStore) {
+  const current = yield* withActivity(
+    "Downloading the font archive",
+    tryPromise(() => store.getArchive()),
+  );
   if (current === undefined) {
     return { bytes: undefined, etag: undefined, archive: emptyFontArchive() };
   }
   if (current.bytes.byteLength === 0) {
-    throw new Error("R2 font archive is empty; refusing to treat it as a new archive.");
+    return yield* new CliFailure({
+      message: "R2 font archive is empty; refusing to treat it as a new archive.",
+    });
   }
-  return {
-    bytes: current.bytes,
-    etag: current.etag,
-    archive: await unpackFontArchive(current.bytes),
-  };
-}
+  const archive = yield* withActivity(
+    "Reading the font archive",
+    tryPromise(() => unpackFontArchive(current.bytes)),
+  );
+  return { bytes: current.bytes, etag: current.etag, archive } satisfies RemoteArchiveState;
+});

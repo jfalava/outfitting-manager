@@ -1,6 +1,5 @@
 import { Console, Effect } from "effect";
 
-import { tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
 import { sha256Hex } from "@/fonts/archive";
 import { printFontTarget, printInventoryFaces } from "@/fonts/display";
@@ -24,7 +23,7 @@ export function repopulateInventory(dryRun: boolean) {
   return Effect.gen(function* () {
     const store = yield* createR2ObjectStore();
     yield* printFontTarget(store.bucket);
-    const remote = yield* tryPromise(() => loadRemoteArchiveState(store));
+    const remote = yield* loadRemoteArchiveState(store);
     return yield* syncInventoryFromRemote(remote, dryRun);
   });
 }

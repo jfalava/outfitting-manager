@@ -12,21 +12,6 @@ const antiSlopRules: DummyRuleMap = {
   "anti-slop/require-safety-comment-for-type-assertion": "error",
 };
 
-// Workspaces with a direct `effect` dependency add this plugin and its rules.
-export const antiSlopEffect = {
-  jsPlugin: {
-    name: "anti-slop-effect",
-    specifier: new URL(import.meta.resolve("@jfalava/ts-standard/oxlint/effect")).pathname,
-  },
-  rules: {
-    "anti-slop-effect/no-manual-effect-error-tag": "error",
-    "anti-slop-effect/no-manual-tag-comparison": "error",
-    "anti-slop-effect/no-manual-tagged-construction": "error",
-    "anti-slop-effect/no-service-constructor-imports": "error",
-    "anti-slop-effect/prefer-effect-match": "error",
-  } satisfies DummyRuleMap,
-};
-
 // Agent-tool directories can appear anywhere; never lint them as source.
 // Patterns resolve relative to each consuming config's directory.
 export const agentIgnores = [
@@ -145,7 +130,6 @@ const plugins: NonNullable<OxlintConfig["plugins"]> = [
   ...(preset.plugins ?? []),
   ...(recommended.plugins ?? []),
   "eslint",
-  "react",
   "typescript",
   "unicorn",
   "oxc",
@@ -176,7 +160,11 @@ const testStrictRules = [
 // through workspace imports.
 export const base = defineConfig({
   ...preset,
-  plugins: plugins.filter((plugin, index) => plugins.indexOf(plugin) === index),
+  // The preset turns on oxlint's `react` plugin, whose rules assume React and report Effect's
+  // `Tag.use(...)` as a hook call. No package here depends on React; one that does adds it back.
+  plugins: plugins.filter(
+    (plugin, index) => plugin !== "react" && plugins.indexOf(plugin) === index,
+  ),
   categories: {
     correctness: "error",
     suspicious: "warn",

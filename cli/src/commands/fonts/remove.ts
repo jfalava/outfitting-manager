@@ -1,7 +1,6 @@
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
-import { tryPromise } from "@/effect";
 import { printFontTarget } from "@/fonts/display";
 import { planRemove } from "@/fonts/plan";
 import { applyFontPlan } from "@/fonts/publish";
@@ -33,7 +32,7 @@ export const removeCommand = Command.make(
     Effect.gen(function* () {
       const store = yield* createR2ObjectStore();
       yield* printFontTarget(store.bucket);
-      const remote = yield* tryPromise(() => loadRemoteArchiveState(store));
+      const remote = yield* loadRemoteArchiveState(store);
       const plan = planRemove(remote.archive, names, family);
       yield* applyFontPlan(plan, dryRun, yes, { store, remote });
     }),

@@ -103,7 +103,6 @@ export const pushStatus = (fresh: Sections, options: PushStatusOptions = {}) =>
       return { status: "unconfigured", machine } satisfies PushStatusResult;
     }
     type RequestHeaders = Record<string, string>;
-    // oxlint-disable-next-line quality/no-known-value-widening -- Take-Over is added below when set.
     const headers: RequestHeaders = { "Content-Type": "application/json" };
     if (options.takeOver === true) {
       headers[TAKE_OVER_HEADER] = "true";
