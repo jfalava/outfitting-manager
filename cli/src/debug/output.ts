@@ -428,6 +428,14 @@ export function outputPreviews(platform: HostPlatform): OutputPreview[] {
                     change: action === "remove" ? "removed" : face.change,
                   })),
             );
+            if (action === "publish" && !empty) {
+              yield* lines(
+                ui.muted(
+                  "Skipped TTF/ExampleSans-Regular.ttf: same face as OTF/ExampleSans-Regular.otf.",
+                ),
+                ui.muted("Skipped files that are not OpenType fonts: 4 .woff2, 1 .txt."),
+              );
+            }
             yield* lines(ui.muted("Dry run: skipped R2 upload and lockfile inventory."));
           }),
         { empty: true, input: "permission" },

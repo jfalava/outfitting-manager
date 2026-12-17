@@ -1,5 +1,5 @@
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Effect } from "effect";
@@ -13,7 +13,13 @@ import { archivePathFor, keepNamePath, readFontNames, slugifyName } from "@/font
 import { collectIncomingFonts, planPublish, planRemove } from "@/fonts/plan";
 import { parseFontgetList } from "@/fonts/public";
 import { measureFonts } from "@/report/fonts";
-import { chosenKeys, toggleFamily, visibleFaces, visiblePublicFonts } from "@/tui/fonts";
+import {
+  chosenKeys,
+  toggleFamily,
+  typedDirectory,
+  visibleFaces,
+  visiblePublicFonts,
+} from "@/tui/fonts";
 
 function writeUint16(view: DataView, offset: number, value: number): void {
   view.setUint16(offset, value, false);
@@ -213,38 +219,100 @@ describe("fonts helpers", () => {
     ).rejects.toThrow("outside fonts/");
   });
 
-  test("merges incoming fonts and refuses collisions unless replace is set", async () => {
+  test("plans a new version of an archive face as a replacement, even in another format", () => {
     const regular = makeOpenType("IBM Plex Sans", "Regular", "IBMPlexSans-Regular");
     const bold = makeOpenType("IBM Plex Sans", "Bold", "IBMPlexSans-Bold");
-    const archive = emptyFontArchive();
+    const options = { keepNames: false, allowSystemNames: false };
     const first = planPublish(
-      archive,
+      emptyFontArchive(),
       [{ sourcePath: "regular.otf", relativePath: "regular.otf", bytes: regular }],
-      { replace: false, keepNames: false, allowSystemNames: false },
+      options,
     );
     expect(first.faces[0]?.change).toBe("added");
+    const archive = { files: first.files, faces: first.faces };
 
-    expect(() =>
-      planPublish(
-        { files: first.files, faces: first.faces },
-        [{ sourcePath: "regular.otf", relativePath: "regular.otf", bytes: regular }],
-        { replace: false, keepNames: false, allowSystemNames: false },
-      ),
-    ).toThrow("--replace");
-
-    const replaced = planPublish(
-      { files: first.files, faces: first.faces },
+    const same = planPublish(
+      archive,
       [{ sourcePath: "regular.otf", relativePath: "regular.otf", bytes: regular }],
-      { replace: true, keepNames: false, allowSystemNames: false },
+      options,
     );
-    expect(replaced.faces[0]?.change).toBe("replaced");
+    expect(same.faces.map((face) => face.change)).toEqual(["unchanged"]);
+
+    const newer = new Uint8Array([...regular, 0]);
+    const sameFormat = planPublish(
+      archive,
+      [{ sourcePath: "regular.otf", relativePath: "regular.otf", bytes: newer }],
+      options,
+    );
+    expect(sameFormat.faces.map((face) => face.change)).toEqual(["replaced"]);
+    expect(sameFormat.files.map((file) => file.bytes)).toEqual([newer]);
+
+    // The archive path follows the extension, so the old .otf must leave the archive.
+    const otherFormat = planPublish(
+      archive,
+      [{ sourcePath: "regular.ttf", relativePath: "regular.ttf", bytes: newer }],
+      options,
+    );
+    expect(otherFormat.faces.map((face) => [face.path, face.change])).toEqual([
+      ["fonts/ibm-plex-sans/ibm-plex-sans-regular.otf", "removed"],
+      ["fonts/ibm-plex-sans/ibm-plex-sans-regular.ttf", "replaced"],
+    ]);
+    expect(otherFormat.files.map((file) => file.path)).toEqual([
+      "fonts/ibm-plex-sans/ibm-plex-sans-regular.ttf",
+    ]);
 
     const added = planPublish(
       { files: first.files, faces: first.faces },
       [{ sourcePath: "bold.otf", relativePath: "bold.otf", bytes: bold }],
-      { replace: false, keepNames: false, allowSystemNames: false },
+      { keepNames: false, allowSystemNames: false },
     );
     expect(added.faces.map((face) => face.change).sort()).toEqual(["added", "unchanged"]);
+  });
+
+  test("keeps the OTF of a face a folder also ships as TTF, and refuses real conflicts", () => {
+    const options = { keepNames: false, allowSystemNames: false };
+    const font = (relativePath: string, bytes: Uint8Array) => ({
+      sourcePath: relativePath,
+      relativePath,
+      bytes,
+    });
+    const regular = makeOpenType("Acme Sans", "Regular", "AcmeSans-Regular");
+    // The TTF comes first, so a keep-the-first rule would pick the wrong one.
+    const plan = planPublish(
+      emptyFontArchive(),
+      [
+        font("TTF/AcmeSans-Regular.ttf", new Uint8Array([...regular, 1])),
+        font("OTF/AcmeSans-Regular.otf", regular),
+        font("OTF/copy/AcmeSans-Regular.otf", regular),
+      ],
+      options,
+    );
+    expect(plan.files.map((file) => file.path)).toEqual(["fonts/acme-sans/acme-sans-regular.otf"]);
+    expect(plan.files[0]?.bytes).toEqual(regular);
+    expect(plan.duplicates).toEqual([
+      { skipped: "OTF/copy/AcmeSans-Regular.otf", kept: "OTF/AcmeSans-Regular.otf" },
+      { skipped: "TTF/AcmeSans-Regular.ttf", kept: "OTF/AcmeSans-Regular.otf" },
+    ]);
+
+    // Two different files in one format: the folder holds two versions, and neither is chosen.
+    expect(() =>
+      planPublish(
+        emptyFontArchive(),
+        [font("a/r.otf", regular), font("b/r.otf", new Uint8Array([...regular, 1]))],
+        options,
+      ),
+    ).toThrow("collide");
+    // One PostScript name on two different faces is a conflict, not a duplicate.
+    expect(() =>
+      planPublish(
+        emptyFontArchive(),
+        [
+          font("r.otf", regular),
+          font("r.ttf", makeOpenType("Acme Serif", "Regular", "AcmeSans-Regular")),
+        ],
+        options,
+      ),
+    ).toThrow("collide on PostScript name");
   });
 
   test("refuses reserved system families unless allow-system-names is set", () => {
@@ -253,14 +321,14 @@ describe("fonts helpers", () => {
       planPublish(
         emptyFontArchive(),
         [{ sourcePath: "helvetica.ttf", relativePath: "helvetica.ttf", bytes: helvetica }],
-        { replace: false, keepNames: false, allowSystemNames: false },
+        { keepNames: false, allowSystemNames: false },
       ),
     ).toThrow("reserved system family");
     expect(
       planPublish(
         emptyFontArchive(),
         [{ sourcePath: "helvetica.ttf", relativePath: "helvetica.ttf", bytes: helvetica }],
-        { replace: false, keepNames: false, allowSystemNames: true },
+        { keepNames: false, allowSystemNames: true },
       ).faces,
     ).toHaveLength(1);
   });
@@ -274,7 +342,7 @@ describe("fonts helpers", () => {
         { sourcePath: "regular.otf", relativePath: "regular.otf", bytes: regular },
         { sourcePath: "dank.otf", relativePath: "dank.otf", bytes: dank },
       ],
-      { replace: false, keepNames: false, allowSystemNames: false },
+      { keepNames: false, allowSystemNames: false },
     );
     const removed = planRemove(
       { files: published.files, faces: published.faces },
@@ -306,7 +374,7 @@ describe("fonts helpers", () => {
           bytes: makeOpenType("Dank Mono", "Italic", "DankMono-Italic"),
         },
       ],
-      { replace: false, keepNames: false, allowSystemNames: false },
+      { keepNames: false, allowSystemNames: false },
     );
     const archive = { files: published.files, faces: published.faces };
     expect(() => planRemove(archive, ["ibm-plex-sans"], false)).toThrow("No matching fonts");
@@ -334,9 +402,27 @@ describe("fonts helpers", () => {
       join(directory, "regular.otf"),
       makeOpenType("IBM Plex Sans", "Regular", "IBMPlexSans-Regular"),
     );
+    await mkdir(join(directory, "Web"));
+    await writeFile(join(directory, "Web", "regular.woff2"), "web font");
     const incoming = await collectIncomingFonts(directory);
-    expect(incoming).toHaveLength(1);
-    expect(incoming[0]?.relativePath).toBe("regular.otf");
+    expect(incoming.fonts.map((font) => font.relativePath)).toEqual(["regular.otf"]);
+    expect(incoming.skipped.toSorted()).toEqual(["LICENSE", "Web/regular.woff2"]);
+
+    const zipOnly = await mkdtemp(join(tmpdir(), "outfitting-fonts-"));
+    await writeFile(join(zipOnly, "AcmeSans.zip"), "zip");
+    await expect(collectIncomingFonts(zipOnly)).rejects.toThrow("It holds 1 .zip.");
+  });
+
+  test("reads a folder dragged into the publish prompt", () => {
+    expect(typedDirectory(String.raw` /Users/me/My\ Fonts\ \(new\) `, false)).toBe(
+      "/Users/me/My Fonts (new)",
+    );
+    expect(typedDirectory("'/Users/me/My Fonts'", false)).toBe("/Users/me/My Fonts");
+    expect(typedDirectory(String.raw`"C:\Users\me\My Fonts"`, true)).toBe(
+      String.raw`C:\Users\me\My Fonts`,
+    );
+    expect(typedDirectory(String.raw`C:\Users\me\Fonts`, true)).toBe(String.raw`C:\Users\me\Fonts`);
+    expect(typedDirectory("~/fonts", false)).toBe(join(homedir(), "fonts"));
   });
 });
 

@@ -678,8 +678,21 @@ function onSubmit(screen: Screen, value: string) {
       screen.view.list.setSelectedIndex(0);
     });
   }
-  const directory = value.trim().replace(/^~(?=$|[/\\])/, homedir());
+  const directory = typedDirectory(value, process.platform === "win32");
   return directory === "" ? stay() : runSelf(screen, ["fonts", "publish", directory]);
+}
+
+/**
+ * The directory in a typed or pasted path. A folder dragged into a terminal arrives quoted
+ * (`'/a b'`, `"C:\a b"`) or, on macOS and Linux, with backslash escapes (`/a\ b`); a leading
+ * `~` is the home directory. Windows paths keep their backslashes.
+ */
+export function typedDirectory(value: string, windows: boolean): string {
+  const trimmed = value.trim();
+  const quoted = /^(["'])(.*)\1$/s.exec(trimmed);
+  const path =
+    quoted !== null ? quoted[2]! : windows ? trimmed : trimmed.replaceAll(/\\(.)/g, "$1");
+  return path.replace(/^~(?=$|[/\\])/, homedir());
 }
 
 /**

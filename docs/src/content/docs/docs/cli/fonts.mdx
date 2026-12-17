@@ -87,13 +87,19 @@ outfitting-manager fonts publish ~/fonts
 outfitting-manager fonts publish ~/fonts --dry-run
 ```
 
-| Option                 | Description                                       |
-| ---------------------- | ------------------------------------------------- |
-| `--dry-run`            | Preview changes without uploading fonts.          |
-| `--yes`                | Upload without asking for confirmation.           |
-| `--replace`            | Replace an existing archive file.                 |
-| `--keep-names`         | Use sanitized source filenames for archive names. |
-| `--allow-system-names` | Allow reserved system font names.                 |
+Publish reads every `.otf`, `.ttf`, and `.ttc` file in the directory and its subdirectories, and names each one in the archive by the family and style inside the font, as `fonts/<family>/<family>-<style>.otf`. It never changes the source directory, so a font download can be published as it unpacked.
+
+- When the directory holds a face in more than one format, such as the `OTF/` and `TTF/` folders a vendor ships, publish keeps the `.otf` and lists the others as skipped. Two different files of one face in the same format are refused, because publish cannot tell which one is newer.
+- Files that are not OpenType fonts, such as web fonts, licenses, and zip archives, are skipped and counted under the plan table. Unzip an archive before publishing it.
+- A font that matches an archive face by PostScript name, or by family and style, replaces it, even in another format: the plan table lists it as `replaced`, and the old file as `removed` when its path changes. The confirmation prompt says how many faces it replaces. A file identical to the one in the archive changes nothing.
+
+| Option                 | Description                                                     |
+| ---------------------- | --------------------------------------------------------------- |
+| `--dry-run`            | Preview changes without uploading fonts.                        |
+| `--yes`                | Upload without asking for confirmation.                         |
+| `--replace`            | Let `--yes` replace existing faces; without it `--yes` refuses. |
+| `--keep-names`         | Use sanitized source filenames for archive names.               |
+| `--allow-system-names` | Allow reserved system font names.                               |
 
 Each archive upload includes lowercase SHA-256 hex in the R2 object's `sha256`
 custom metadata in the same PUT as the gzip bytes. The `machines` installer's
@@ -135,7 +141,7 @@ Browse the inventory in a full-screen view and run the commands above from the k
 | `/`              | Filter by family, style, PostScript name, or path. `Esc` clears the filter.                                                   |
 | `i`              | Show only installed fonts, then only missing ones, then all again. Private fonts: macOS and Windows only.                     |
 | `a`              | Public fonts: run `fontget add` on the marked fonts, or on the one under the cursor.                                          |
-| `p`              | Private fonts: ask for a directory and run `fonts publish` on it.                                                             |
+| `p`              | Private fonts: ask for a directory and run `fonts publish` on it. A folder dragged into the terminal works, quotes and all.   |
 | `d`              | Run `fonts remove` on the marked faces, including ones the filter hides, or on the face under the cursor when none is marked. |
 | `r`              | Run `fonts repopulate`.                                                                                                       |
 | `e`, `c`         | Run `fonts configure-endpoint` or `fonts configure-credentials`.                                                              |

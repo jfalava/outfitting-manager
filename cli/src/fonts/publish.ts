@@ -48,20 +48,42 @@ function checkBaseline(store: FontObjectStore, remote: RemoteArchiveState) {
   });
 }
 
+/** What a command adds to the face table and the confirmation for its plan. */
+export interface PlanReview {
+  /** Lines printed under the face table. */
+  readonly notes?: ReadonlyArray<string>;
+  readonly question?: string;
+  /** Set when `--yes` alone must not apply the plan; the failure says why. */
+  readonly yesRefusal?: string;
+}
+
 export function applyFontPlan(
   plan: FontPlan,
   dryRun: boolean,
   yes: boolean,
-  { store, remote }: { store: FontObjectStore; remote: RemoteArchiveState },
+  {
+    store,
+    remote,
+    review = {},
+  }: { store: FontObjectStore; remote: RemoteArchiveState; review?: PlanReview },
 ) {
   return Effect.gen(function* () {
     yield* printFaceTable(plan.faces);
+    for (const note of review.notes ?? []) {
+      yield* Console.log(ui.muted(note));
+    }
     if (dryRun) {
       yield* Console.log(ui.muted("Dry run: skipped R2 upload and lockfile inventory."));
       return;
     }
+    if (yes && review.yesRefusal !== undefined) {
+      return yield* new CliFailure({ message: review.yesRefusal });
+    }
 
-    const confirmed = yield* confirmPlan(yes, "Upload the packed archive and rewrite inventory?");
+    const confirmed = yield* confirmPlan(
+      yes,
+      review.question ?? "Upload the packed archive and rewrite inventory?",
+    );
     if (!confirmed) {
       (yield* ProgramStatus).cancel();
       yield* Console.log(ui.muted("Aborted."));
