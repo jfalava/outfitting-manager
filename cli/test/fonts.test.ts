@@ -525,15 +525,19 @@ describe("fonts helpers", () => {
 
   test("completes folders in the publish prompt as a shell's tab does", async () => {
     const root = await mkdtemp(join(tmpdir(), "complete-"));
-    for (const folder of ["Paper Mono", "paper-mono-v1", "Roslindale", ".cache"]) {
+    for (const folder of ["Paper Mono", "Paper-Mono-v1", "Roslindale", ".cache"]) {
       await mkdir(join(root, folder));
     }
     await writeFile(join(root, "Papers.txt"), "");
-    // Several matches extend to their common start, keeping the folders' own casing.
-    expect(await completeDirectory(`${root}/pap`, false)).toEqual({
+    // Several matches extend to their common start.
+    expect(await completeDirectory(`${root}/Pap`, false)).toEqual({
       value: `${root}/Paper`,
-      folders: ["Paper Mono", "paper-mono-v1"],
+      folders: ["Paper Mono", "Paper-Mono-v1"],
     });
+    // Linux file names differ by case, so only there does case decide a match.
+    expect((await completeDirectory(`${root}/roslin`, false)).value).toBe(
+      process.platform === "linux" ? `${root}/roslin` : `${root}/Roslindale/`,
+    );
     // A dragged, escaped path completes like a typed one; files never match.
     expect(await completeDirectory(String.raw`${root}/Paper\ M`, false)).toEqual({
       value: `${root}/Paper Mono/`,
@@ -542,7 +546,7 @@ describe("fonts helpers", () => {
     // A trailing separator lists every visible folder; a dot opts into hidden ones.
     expect((await completeDirectory(`${root}/`, false)).folders).toEqual([
       "Paper Mono",
-      "paper-mono-v1",
+      "Paper-Mono-v1",
       "Roslindale",
     ]);
     expect((await completeDirectory(`${root}/.`, false)).value).toBe(`${root}/.cache/`);
