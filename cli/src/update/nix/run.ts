@@ -1,4 +1,4 @@
-import { access, copyFile, mkdtemp, rm } from "node:fs/promises";
+import { access, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -20,11 +20,10 @@ import { resolveSetupSource } from "@/setup/run";
 import { syncByorSparseSource } from "@/setup/source";
 import { validateMacosByorSource } from "@/source/contract";
 import { pullLockfile, pushLockfile, resolveLockfileCredentials } from "@/sync";
-import { isGitTrackedFile } from "@/sync/files";
 import { ui } from "@/ui";
 import { prepareLinuxSource, resolveLinuxProfile } from "@/update/linux-source";
 import { activateHomeManager, activateNixos, activateNixSystem } from "@/update/nix/activate";
-import { buildNixSystem, rootNixBuild } from "@/update/nix/build";
+import { buildNixSystem, rootNixBuild, verifyOutputLock } from "@/update/nix/build";
 import type { NixBuildOptions } from "@/update/nix/build";
 import { closeNixLock, openNixLock } from "@/update/nix/lock";
 import type { NixLock } from "@/update/nix/lock";
@@ -156,25 +155,6 @@ async function localFlakeLockPath(repo: NixFlakeRepo): Promise<string | undefine
   }
 }
 
-async function stageNixLockForPush(lockPath: string): Promise<{
-  path: string;
-  directory?: string;
-}> {
-  if (!(await isGitTrackedFile(lockPath))) {
-    return { path: lockPath };
-  }
-
-  const directory = await mkdtemp(join(tmpdir(), "outfitting-nix-push-"));
-  const path = join(directory, "flake.lock");
-  try {
-    await copyFile(lockPath, path);
-    return { path, directory };
-  } catch (error) {
-    await rm(directory, { force: true, recursive: true });
-    throw error;
-  }
-}
-
 function activateNixProfile(repo: NixFlakeRepo, systemConfig: string) {
   return Effect.gen(function* () {
     (yield* ProgramStatus).phase("Activating");
@@ -220,6 +200,7 @@ function runNixAction(
   action: Exclude<NixAction, "update">,
   repo: NixFlakeRepo,
   lockPath: string | undefined,
+  outputLockPath: string | undefined,
 ) {
   return Effect.gen(function* () {
     const label = nixTargetLabel(repo);
@@ -227,28 +208,33 @@ function runNixAction(
       case "build": {
         (yield* ProgramStatus).phase("Building");
         yield* Console.log(ui.heading(`Building ${label}…`));
-        const path = yield* buildWithProgress({ repo, lockPath, mode: "build" });
+        const path = yield* buildWithProgress({ repo, lockPath, outputLockPath, mode: "build" });
         yield* Console.log(ui.success(`Built ${path}`));
         return;
       }
       case "test": {
         (yield* ProgramStatus).phase("Testing build");
         yield* Console.log(ui.heading(`Testing ${label} build…`));
-        yield* buildWithProgress({ repo, lockPath, mode: "test" });
+        yield* buildWithProgress({ repo, lockPath, outputLockPath, mode: "test" });
         yield* Console.log(ui.success("Build successful — ready to switch."));
         return;
       }
       case "dry-run": {
         (yield* ProgramStatus).phase("Dry-run build");
         yield* Console.log(ui.heading(`Dry-run ${label} build…`));
-        yield* tryPromise(() => buildNixSystem({ repo, lockPath, mode: "dry" }));
+        yield* tryPromise(() => buildNixSystem({ repo, lockPath, outputLockPath, mode: "dry" }));
         yield* Console.log(ui.success("Dry-run complete."));
         return;
       }
       case "switch": {
         (yield* ProgramStatus).phase("Building");
         yield* Console.log(ui.heading(`Building ${label}…`));
-        const systemConfig = yield* buildWithProgress({ repo, lockPath, mode: "build" });
+        const systemConfig = yield* buildWithProgress({
+          repo,
+          lockPath,
+          outputLockPath,
+          mode: "build",
+        });
         yield* activateNixProfile(repo, systemConfig);
         yield* Console.log(
           ui.success(
@@ -308,6 +294,7 @@ function runNixUpdate(
         outputLockPath: buildLockPath,
         mode: "build",
       });
+      yield* tryPromise(() => verifyOutputLock(candidateLockPath, buildLockPath));
 
       const credentials = yield* resolveLockfileCredentials;
       const checkpoint = yield* tryPromise(() =>
@@ -440,7 +427,7 @@ function runNixActionWithPublish(
         failOnRemoteError: options.action === "update",
       }),
     );
-    let stagedLockDir: string | undefined;
+    let resolvedLockDir: string | undefined;
     return yield* Effect.gen(function* () {
       if (lock.warning !== undefined) {
         yield* Console.log(ui.muted(lock.warning));
@@ -449,34 +436,38 @@ function runNixActionWithPublish(
         yield* runNixUpdate(config, selection, repo, lock);
         return;
       }
-      yield* runNixAction(options.action, repo, lock.lockPath);
 
       if (options.noPush === true) {
+        yield* runNixAction(options.action, repo, lock.lockPath, undefined);
         yield* Console.log(ui.muted("Skipped Nix lock upload (--no-push)."));
         return;
       }
 
-      const publishPath = lock.lockPath ?? (yield* tryPromise(() => localFlakeLockPath(repo)));
-      if (publishPath === undefined) {
-        return yield* new CliFailure({
-          message: "Nix action succeeded but no flake.lock was available to publish.",
-        });
-      }
-      const stagedLock = yield* tryPromise(() => stageNixLockForPush(publishPath));
-      stagedLockDir = stagedLock.directory;
+      // Publish the lock Nix resolved, not the one it started from: they differ when
+      // flake.nix moved an input's pin since the stored lock was written.
+      const displayDir = yield* tryPromise(() =>
+        mkdtemp(join(tmpdir(), "outfitting-nix-resolved-")),
+      );
+      resolvedLockDir = displayDir;
+      const resolvedLockPath = join(
+        yield* tryPromise(() => physicalPath(displayDir)),
+        "flake.lock",
+      );
+      yield* runNixAction(options.action, repo, lock.lockPath, resolvedLockPath);
+
       (yield* ProgramStatus).phase("Publishing Nix lock");
       yield* Console.log(ui.heading(`Publishing ${config.machineId}/${NIX_LOCK_KIND}…`));
       yield* pushLockfile({
         machine: config.machineId,
         kind: NIX_LOCK_KIND,
-        path: stagedLock.path,
+        path: resolvedLockPath,
       });
     }).pipe(
       Effect.ensuring(
         Effect.ignore(
           tryPromise(async () => {
-            if (stagedLockDir !== undefined) {
-              await rm(stagedLockDir, { force: true, recursive: true });
+            if (resolvedLockDir !== undefined) {
+              await rm(resolvedLockDir, { force: true, recursive: true });
             }
             if (lock.lockDir !== undefined) {
               await closeNixLock(lock.lockDir);
