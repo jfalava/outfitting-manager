@@ -1,5 +1,4 @@
 import { withActivity, withProgress } from "@jfalava/ui-effect-cli/progress";
-// oxlint-disable anti-slop-effect/prefer-effect-match -- each preview picks its per-platform sample text inline, where it is printed; Match pipes would bury the samples.
 import type { JsonValue, RestartsSection } from "@outfitting/contract";
 import { Console, DateTime, Effect, Schema } from "effect";
 import { stringify } from "smol-toml";

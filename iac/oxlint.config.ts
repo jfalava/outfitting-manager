@@ -1,15 +1,14 @@
 import { defineConfig } from "oxlint";
 
-import { agentIgnores, antiSlopEffect, base } from "../oxlint.config.ts";
+import { agentIgnores, base } from "../oxlint.config.ts";
 
 // Object spread instead of oxlint `extends`: extends-based inheritance drops
 // env/globals/overrides from the parent config.
 export default defineConfig({
   ...base,
-  jsPlugins: [...(base.jsPlugins ?? []), antiSlopEffect.jsPlugin],
   globals: {
     Bun: "readonly",
   },
   ignorePatterns: [...agentIgnores, "*.d.ts", "**/*.d.ts", "test/**"],
-  rules: { ...base.rules, ...antiSlopEffect.rules },
+  rules: base.rules,
 });
