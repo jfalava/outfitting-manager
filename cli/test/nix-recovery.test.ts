@@ -28,7 +28,6 @@ afterEach(async () => {
 
 const hostPlatform = process.platform === "darwin" ? "macos" : "linux";
 const checkpointContext = {
-  machine: "test:aarch64-linux",
   platform: "linux" as const,
   systemConfig: "/nix/store/built-system",
   repoRoot: "/repo",
@@ -64,7 +63,6 @@ describe("nix recovery checkpoint", () => {
     expect(loaded?.baseHash).toBe("c".repeat(64));
     expect(loaded?.phase).toBe("prepared");
     expect(loaded).toMatchObject({
-      machine: "test:aarch64-linux",
       platform: "linux",
       profile: "workstation",
     });
@@ -259,7 +257,7 @@ describe("recoverNix", () => {
     const config: ManagerConfig = {
       configPath: join(parent, "state", "config.toml"),
       stateRoot: join(parent, "state"),
-      machineId: checkpointContext.machine,
+      machineId: "test:aarch64-linux",
       machineIdOverridden: true,
     };
     let pushed: Parameters<NonNullable<RecoverNixOptions["push"]>>[0] | undefined;
@@ -280,6 +278,43 @@ describe("recoverNix", () => {
     expect(pushed).toMatchObject({ path: join(recoveryDir, "flake.lock"), ifMatch: undefined });
     expect(await hasNixRecovery(recoveryDir)).toBe(true);
     expect((await readNixRecovery(recoveryDir))?.phase).toBe("activated");
+  });
+
+  test("publishes an older checkpoint under the machine ID config.toml names now", async () => {
+    const parent = await tempDir();
+    const recoveryDir = join(parent, "nix-lock-recovery");
+    const lockSource = join(parent, "source.lock");
+    await writeFile(lockSource, '{ "lock": true }\n', "utf8");
+    await prepareNixRecovery({
+      ...checkpointContext,
+      platform: hostPlatform,
+      lockPath: lockSource,
+      baseHash: "d".repeat(64),
+      recoveryDir,
+    });
+    await setNixRecoveryPhase("activated", recoveryDir);
+    // An older outfitting-manager recorded the machine ID, which `sync rename` has changed since.
+    const contextPath = join(recoveryDir, "context.json");
+    const context: unknown = JSON.parse(await readFile(contextPath, "utf8"));
+    await writeFile(contextPath, JSON.stringify({ ...Object(context), machine: "oci-box-old" }));
+
+    const config: ManagerConfig = {
+      configPath: join(parent, "state", "config.toml"),
+      stateRoot: join(parent, "state"),
+      machineId: "oci-box",
+      machineIdOverridden: true,
+    };
+    let pushed: Parameters<NonNullable<RecoverNixOptions["push"]>>[0] | undefined;
+    const push: NonNullable<RecoverNixOptions["push"]> = (options) =>
+      Effect.sync(() => {
+        pushed = options;
+        return undefined;
+      });
+
+    await Effect.runPromise(recoverNix({ config, recoveryDir, push }));
+
+    expect(pushed).toMatchObject({ machine: "oci-box", ifMatch: "d".repeat(64) });
+    expect(await hasNixRecovery(recoveryDir)).toBe(false);
   });
 
   test.skipIf(process.platform === "darwin")(
@@ -356,7 +391,7 @@ describe("recoverNix", () => {
     const config: ManagerConfig = {
       configPath: join(parent, "state", "config.toml"),
       stateRoot: join(parent, "state"),
-      machineId: checkpointContext.machine,
+      machineId: "test:aarch64-linux",
       machineIdOverridden: true,
     };
     const calls: string[] = [];

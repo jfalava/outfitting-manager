@@ -4,7 +4,7 @@ export interface LockfileCredentials {
 }
 
 export interface PushLockfileOptions {
-  /** Defaults to the configured/auto machine id when omitted. */
+  /** Defaults to this machine's ID when omitted, read when pushing under the machine ID lock. */
   machine?: string;
   /** Lockfile kind, or `all` / omitted to push every known local kind path that exists. */
   kind?: string;

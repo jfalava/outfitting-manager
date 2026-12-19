@@ -1,7 +1,9 @@
-import { execFile } from "node:child_process";
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { tmpdir, uptime } from "node:os";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import { Clock, Effect, Fiber, Result } from "effect";
@@ -20,6 +22,7 @@ import {
   resolveKindSelection,
 } from "@/sync";
 import { machineFingerprint } from "@/sync/fingerprint";
+import { machineIdLockPath, withMachineIdLock } from "@/sync/machine";
 import { requestEffect, WorkerResponseError } from "@/sync/request";
 
 const execFileAsync = promisify(execFile);
@@ -331,3 +334,86 @@ describe("sync command helpers", () => {
     });
   });
 });
+
+describe("machine ID lock", () => {
+  /** A lock directory owned as `owner` describes, in a fresh state directory. */
+  async function heldLock(owner: { pid: number; boot: number } | undefined) {
+    const state = await mkdtemp(join(tmpdir(), "outfitting-machine-lock-"));
+    vi.stubEnv("XDG_STATE_HOME", state);
+    const dir = machineIdLockPath();
+    await mkdir(dir, { recursive: true });
+    if (owner !== undefined) {
+      await writeFile(join(dir, "owner.json"), JSON.stringify({ ...owner, token: "other" }));
+    }
+    return { state, dir };
+  }
+  const boot = () => Date.now() - uptime() * 1000;
+  const holding = () =>
+    Effect.runPromise(
+      withMachineIdLock(
+        Effect.promise(() => readFile(machineIdLockPath() + "/owner.json", "utf8")),
+      ),
+    );
+
+  test("waits for a running holder and takes the lock once it is released", async () => {
+    const { state, dir } = await heldLock({ pid: process.pid, boot: boot() });
+    try {
+      let acquired = false;
+      const waiting = holding().then((owner) => {
+        acquired = true;
+        return owner;
+      });
+      await setTimeout(300);
+      expect(acquired).toBe(false);
+      await rm(dir, { recursive: true });
+      expect(JSON.parse(await waiting)).toMatchObject({ pid: process.pid });
+      await expect(stat(dir)).rejects.toThrow("ENOENT");
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(state, { recursive: true, force: true });
+    }
+  });
+
+  test.each([
+    ["whose process ended", async () => ({ pid: await exitedPid(), boot: boot() })],
+    ["from before a reboot", async () => ({ pid: process.pid, boot: boot() - 3_600_000 })],
+  ])("breaks a lock %s", async (_, owner) => {
+    const { state } = await heldLock(await owner());
+    try {
+      expect(JSON.parse(await holding())).toMatchObject({
+        pid: process.pid,
+        token: expect.not.stringMatching(/^other$/),
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(state, { recursive: true, force: true });
+    }
+  });
+
+  test("breaks a lock its holder died taking, but not one it is still taking", async () => {
+    const { state, dir } = await heldLock(undefined);
+    try {
+      let acquired = false;
+      const waiting = holding().then(() => {
+        acquired = true;
+      });
+      await setTimeout(300);
+      expect(acquired).toBe(false);
+      const longAgo = new Date(Date.now() - 60_000);
+      await utimes(dir, longAgo, longAgo);
+      await waiting;
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(state, { recursive: true, force: true });
+    }
+  });
+});
+
+async function exitedPid(): Promise<number> {
+  const child = spawn(process.execPath, ["-e", ""]);
+  await once(child, "exit");
+  if (child.pid === undefined) {
+    throw new Error("The child process did not start.");
+  }
+  return child.pid;
+}

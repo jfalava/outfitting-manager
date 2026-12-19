@@ -8,6 +8,7 @@ import {
   isJsonValue,
   StatusResponse,
 } from "@outfitting/contract";
+import type { DeleteMachineBody } from "@outfitting/contract";
 import { Console, Effect, Schema } from "effect";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 
@@ -19,14 +20,17 @@ import { tryPromise } from "@/effect";
 import { CliFailure, isNotFound } from "@/errors";
 import { envValue } from "@/secrets";
 import { fetchLockfileKinds } from "@/sync/list";
-import { requestEffect, WorkerResponseError } from "@/sync/request";
+import { withMachineIdLock } from "@/sync/machine";
+import { quotedHash, requestEffect, WorkerResponseError } from "@/sync/request";
 import { ui } from "@/ui";
 import { hasNixRecovery } from "@/update/nix/recovery";
 
-/** A rename that started: its old and new machine IDs. */
+/** A rename that started: its old and new machine IDs, and what it copied so far. */
 interface PendingRename {
   from: string;
   to: string;
+  /** The hash of each lockfile kind as last copied from `from` to `to`, by kind. */
+  copied: Record<string, string>;
 }
 
 export interface RenameMachineOptions {
@@ -53,16 +57,25 @@ async function readPendingRename(path: string): Promise<PendingRename | undefine
     }
     throw error;
   }
-  const [from, to] = contents.trim().split("\n");
+  const [from, to, ...copies] = contents.trim().split("\n");
   if (from === undefined || to === undefined) {
     throw new Error(`${path} does not record a rename. Delete it and run the rename again.`);
   }
-  return { from, to };
+  const copied: Record<string, string> = {};
+  for (const line of copies) {
+    const space = line.lastIndexOf(" ");
+    copied[line.slice(0, space)] = line.slice(space + 1);
+  }
+  return { from, to, copied };
 }
 
-async function writePendingRename(path: string, { from, to }: PendingRename): Promise<void> {
+async function writePendingRename(
+  path: string,
+  { from, to, copied }: PendingRename,
+): Promise<void> {
+  const copies = Object.entries(copied).map(([kind, hash]) => `${kind} ${hash}\n`);
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(`${path}.tmp`, `${from}\n${to}\n`, { mode: 0o600 });
+  await writeFile(`${path}.tmp`, `${from}\n${to}\n${copies.join("")}`, { mode: 0o600 });
   await rename(`${path}.tmp`, path);
 }
 
@@ -143,19 +156,64 @@ const checkNewRename = (from: string, to: string, options: RenameMachineOptions)
     return undefined;
   });
 
-/** Copy each current lockfile of `from` to `to`. History stays behind with the old ID. */
-const copyLockfiles = (from: string, to: string) =>
+const isStatus = (status: number) => (error: unknown) =>
+  Schema.is(WorkerResponseError)(error) && error.status === status;
+
+/** The current version of `machine`'s `kind` lockfile and its hash, or undefined without one. */
+const readHead = (machine: string, kind: string) =>
+  requestEffect(["lockfiles", machine, kind]).pipe(
+    Effect.flatMap((response) =>
+      tryPromise(async () => {
+        const hash = quotedHash(response.headers.get("ETag"));
+        if (hash === undefined) {
+          throw new Error(`The Worker sent ${machine}/${kind} without a SHA-256 ETag.`);
+        }
+        return { body: new Uint8Array(await response.arrayBuffer()), hash };
+      }),
+    ),
+    Effect.catchIf(isStatus(404), () => Effect.undefined),
+  );
+
+/**
+ * Copy each current lockfile of `from` to `to`, and return their hashes by kind. A kind copied
+ * before is copied again when `from` changed since and `to` did not: a command that read the old
+ * ID before the rename may have pushed to it. History stays behind with the old ID.
+ */
+const copyLockfiles = (pending: PendingRename, pendingPath: string) =>
   Effect.gen(function* () {
+    const { from, to, copied } = pending;
+    const conflict = (kind: string) =>
+      fail(
+        `Both ${from}/${kind} and ${to}/${kind} changed after the rename copied it. Push the one to keep to both IDs (OUTFITTING_MACHINE_ID picks the ID for 'outfitting-manager sync push'), then run 'outfitting-manager sync rename' again.`,
+      );
+    const heads: Record<string, string> = {};
     for (const kind of yield* fetchLockfileKinds(from)) {
-      const response = yield* requestEffect(["lockfiles", from, kind]);
-      const body = yield* tryPromise(() => response.arrayBuffer());
-      yield* requestEffect(["lockfiles", to, kind], {
-        method: "PUT",
-        body,
-        headers: { "Content-Type": "text/plain; charset=utf-8" },
-      });
-      yield* Console.log(renameOutput.copied(from, to, kind));
+      const source = yield* readHead(from, kind);
+      if (source === undefined) {
+        continue;
+      }
+      heads[kind] = source.hash;
+      const target = yield* readHead(to, kind);
+      if (target?.hash !== source.hash) {
+        const base = copied[kind];
+        if (target !== undefined && target.hash !== base) {
+          return yield* conflict(kind);
+        }
+        const contentType = "text/plain; charset=utf-8";
+        yield* requestEffect(["lockfiles", to, kind], {
+          method: "PUT",
+          body: source.body,
+          headers:
+            base === undefined
+              ? { "Content-Type": contentType }
+              : { "Content-Type": contentType, "If-Match": `"${base}"` },
+        }).pipe(Effect.catchIf(isStatus(412), () => conflict(kind)));
+        yield* Console.log(renameOutput.copied(from, to, kind));
+      }
+      copied[kind] = source.hash;
+      yield* tryPromise(() => writePendingRename(pendingPath, pending));
     }
+    return heads;
   });
 
 /**
@@ -177,11 +235,20 @@ async function writeMachineId(config: ManagerConfig, machineId: string): Promise
   return true;
 }
 
-const forgetOldId = (from: string) =>
-  requestEffect(["machines", from], { method: "DELETE" }).pipe(
-    Effect.catchIf(
-      (error) => Schema.is(WorkerResponseError)(error) && error.status === 404,
-      () => fail("The Worker cannot delete machines yet; deploy the API first."),
+/** Delete `from` from the Worker, unless its lockfiles changed since they were copied. */
+const forgetOldId = (from: string, heads: DeleteMachineBody["heads"]) =>
+  requestEffect(["machines", from], {
+    method: "DELETE",
+    body: new TextEncoder().encode(JSON.stringify({ heads } satisfies DeleteMachineBody)),
+    headers: { "Content-Type": "application/json" },
+  }).pipe(
+    Effect.catchIf(isStatus(404), () =>
+      fail("The Worker cannot delete machines yet; deploy the API first."),
+    ),
+    Effect.catchIf(isStatus(412), () =>
+      fail(
+        `${from} changed while it was being renamed, so it was kept. Run 'outfitting-manager sync rename' again to copy the change.`,
+      ),
     ),
   );
 
@@ -231,21 +298,33 @@ export const renameMachine = (options: RenameMachineOptions = {}) =>
         `config.toml names ${config.machineId}, but the unfinished rename is from ${from} to ${to}.`,
       );
     }
+    const started = pending ?? { from, to, copied: {} };
     if (pending === undefined) {
       yield* checkNewRename(from, to, options);
-      yield* tryPromise(() => writePendingRename(pendingPath, { from, to }));
+      yield* tryPromise(() => writePendingRename(pendingPath, started));
     }
 
-    if (config.machineId === from) {
-      yield* copyLockfiles(from, to);
-      if (!(yield* tryPromise(() => writeMachineId(config, to)))) {
-        yield* Console.log(renameOutput.managedConfig(config.configPath, from, to));
-        return undefined;
-      }
-      yield* Console.log(renameOutput.configured(config.configPath, to));
+    // Every run copies again what changed: until config.toml names the new ID, and for commands
+    // that read it before, this machine may still push to the old one.
+    const heads = yield* copyLockfiles(started, pendingPath);
+    // Hold the machine ID lock from writing the new ID to deleting the old one: a push that read
+    // the old ID then lands before the delete, which refuses, or reads the new ID after it.
+    const deleted = yield* withMachineIdLock(
+      Effect.gen(function* () {
+        if (config.machineId === from) {
+          if (!(yield* tryPromise(() => writeMachineId(config, to)))) {
+            yield* Console.log(renameOutput.managedConfig(config.configPath, from, to));
+            return false;
+          }
+          yield* Console.log(renameOutput.configured(config.configPath, to));
+        }
+        yield* forgetOldId(from, heads);
+        return true;
+      }),
+    );
+    if (!deleted) {
+      return undefined;
     }
-
-    yield* forgetOldId(from);
     yield* tryPromise(() => rm(pendingPath, { force: true }));
     yield* Console.log(renameOutput.renamed(from, to));
     return undefined;

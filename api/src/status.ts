@@ -1,4 +1,5 @@
 import {
+  DeleteMachineBody,
   ErrorBody,
   isJsonValue,
   SECTION_NAME_PATTERN,
@@ -150,15 +151,34 @@ export function registerStatusRoutes(app: Hono<AppEnv>): void {
 
   /**
    * Forget a machine ID entirely: the last step of `sync rename`. An ID no fingerprint holds yet,
-   * such as one only an older CLI pushed, is claimed by this request first.
+   * such as one only an older CLI pushed, is claimed by this request first. Deletes nothing, with
+   * 412, when the machine's current lockfiles are not the ones the body names.
    */
   app.delete("/machines/:machine", async (c) => {
     const machine = c.req.param("machine");
+    let body: DeleteMachineBody;
+    try {
+      body = Schema.decodeUnknownSync(DeleteMachineBody)(await c.req.json());
+    } catch {
+      return jsonEncoded(
+        c,
+        ErrorBody,
+        { error: "The body must name the machine's current lockfile hashes by kind." },
+        400,
+      );
+    }
     const refusal = await refuseWrite(c, machine, true);
     if (refusal) {
       return refusal;
     }
-    await deleteMachine(c.env, machine);
+    if ((await deleteMachine(c.env, machine, body.heads)) === "changed") {
+      return jsonEncoded(
+        c,
+        ErrorBody,
+        { error: `The lockfiles of ${machine} changed since they were read.` },
+        412,
+      );
+    }
     return c.body(null, 204);
   });
 }

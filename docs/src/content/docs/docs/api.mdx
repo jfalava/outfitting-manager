@@ -14,7 +14,7 @@ The Outfitting Manager API stores lockfile snapshots by machine ID and type (cal
 - **Remove an old version — `DELETE /api/lockfiles/{machine}/{kind}/{hash}`.** Remove a non-current version from the version history. The CLI does not currently expose this operation.
 - **Report a machine's status — `PUT /api/status/{machine}`.** Store sections of a machine's status snapshot, such as its backups or pending updates. A section is replaced only by one measured more recently, and sections the push leaves out are kept.
 - **Read the fleet's status — `GET /api/status`.** Every machine's newest status sections, each with when it was measured and received.
-- **Forget a machine — `DELETE /api/machines/{machine}`.** Remove a machine ID's lockfiles, history and status, such as the old ID after a rename.
+- **Forget a machine — `DELETE /api/machines/{machine}`.** Remove a machine ID's lockfiles, history and status, such as the old ID after a rename. The JSON body names the hash of each current lockfile by kind (`{"heads": {"nix": "<sha256>"}}`); when they differ from the stored ones, the API deletes nothing and answers `412`. The API stops serving its lockfiles, but their contents stay in storage, as they do when an old version is removed, so a push that races the delete cannot lose its file.
 
 The CLI stores several kinds of machine state, including Nix, Bun/npm, Homebrew, PowerShell, Scoop, Winget, and Windows lockfiles or inventories. Font management uses the API for its inventory; the font archive itself is stored separately.
 

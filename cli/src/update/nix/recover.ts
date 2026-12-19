@@ -3,7 +3,6 @@ import { stat } from "node:fs/promises";
 import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
 import { Console, Effect } from "effect";
 
-import { loadConfig } from "@/config";
 import type { ManagerConfig } from "@/config";
 import { tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
@@ -117,16 +116,10 @@ export const recoverNix = (options: RecoverNixOptions = {}) =>
       });
     }
 
-    const config = options.config ?? (yield* tryPromise(() => loadConfig()));
     const platform = hostPlatform();
     if (state.platform !== platform) {
       return yield* new CliFailure({
         message: `Nix recovery checkpoint belongs to ${state.platform}, not ${platform}.`,
-      });
-    }
-    if (state.machine !== config.machineId) {
-      return yield* new CliFailure({
-        message: `Nix recovery checkpoint belongs to ${state.machine}; current machine is ${config.machineId}.`,
       });
     }
     const push = options.push ?? pushLockfile;
@@ -137,8 +130,10 @@ export const recoverNix = (options: RecoverNixOptions = {}) =>
 
     (yield* ProgramStatus).phase("Publishing recovered Nix lock");
     yield* Console.log(ui.heading("Publishing the recovered Nix lock…"));
+    // Under this machine's ID now, which a rename may have changed since the checkpoint: the
+    // If-Match still guards the publish, because a rename copies the lock to the new ID as is.
     yield* push({
-      machine: config.machineId,
+      machine: options.config?.machineId,
       kind: NIX_LOCK_KIND,
       path: state.lockPath,
       ifMatch: state.baseHash,

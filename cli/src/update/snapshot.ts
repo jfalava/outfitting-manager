@@ -96,9 +96,8 @@ export const pushHomebrewInventory = (options: PushHomebrewInventoryOptions = {}
         await rename(join(staging, "local.txt"), inventoryPath);
       });
       if (!options.noPush) {
-        yield* Console.log(ui.muted(`Pushing ${config.machineId}/${HOMEBREW_INVENTORY_KIND}…`));
+        yield* Console.log(ui.muted("Pushing the Homebrew inventory…"));
         yield* pushLockfile({
-          machine: config.machineId,
           kind: HOMEBREW_INVENTORY_KIND,
           path: snapshot,
         });

@@ -1,10 +1,13 @@
+import { createHash } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 
 import { Effect } from "effect";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
+import { pushLockfile } from "@/sync";
 import { renameMachine } from "@/sync/rename";
 
 const temps: string[] = [];
@@ -15,10 +18,17 @@ afterEach(async () => {
   await Promise.all(temps.splice(0).map((dir) => rm(dir, { force: true, recursive: true })));
 });
 
-/** A Worker over Maps: current lockfiles per machine and kind, and status machines. */
+const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/**
+ * A Worker over Maps: current lockfiles per machine and kind, and status machines. Like the real
+ * one, it sends ETags, honors If-Match, and deletes a machine only while its lockfiles are the
+ * ones the request names. `hook` runs before each request is handled.
+ */
 function fakeWorker(
   lockfiles: Record<string, Record<string, string>>,
   statusMachines: string[] = [],
+  hook?: (method: string, path: string) => void | Promise<void>,
 ) {
   const deleted: string[] = [];
   const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
@@ -27,12 +37,28 @@ function fakeWorker(
       .filter(Boolean)
       .map(decodeURIComponent);
     const method = init?.method ?? "GET";
-    const json = (value: unknown) =>
-      new Response(JSON.stringify(value), { headers: { "Content-Type": "application/json" } });
+    await hook?.(method, parts.join("/"));
+    const body = () =>
+      new TextDecoder().decode(init?.body instanceof Uint8Array ? init.body : new Uint8Array());
+    const json = (value: unknown, status = 200) =>
+      new Response(JSON.stringify(value), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
     if (parts[0] === "status") {
       return json({ machines: statusMachines.map((machine) => ({ machine, sections: {} })) });
     }
     if (parts[0] === "machines" && method === "DELETE" && parts[1] !== undefined) {
+      const { heads } = JSON.parse(body()) as { heads: Record<string, string> };
+      const current = Object.fromEntries(
+        Object.entries(lockfiles[parts[1]] ?? {}).map(([kind, text]) => [kind, hashOf(text)]),
+      );
+      if (
+        JSON.stringify(current, Object.keys(current).toSorted()) !==
+        JSON.stringify(heads, Object.keys(heads).toSorted())
+      ) {
+        return json({ error: "changed" }, 412);
+      }
       deleted.push(parts[1]);
       delete lockfiles[parts[1]];
       return new Response(null, { status: 204 });
@@ -41,14 +67,19 @@ function fakeWorker(
     if (kind === undefined) {
       return json(Object.keys(lockfiles[machine] ?? {}).toSorted());
     }
-    if (method === "PUT") {
-      const body = init?.body;
-      const text = new TextDecoder().decode(body instanceof Uint8Array ? body : new Uint8Array());
-      lockfiles[machine] = { ...lockfiles[machine], [kind]: text };
-      return json({ hash: "a".repeat(64), size: text.length });
-    }
     const content = lockfiles[machine]?.[kind];
-    return content === undefined ? json({ error: "Lockfile not found" }) : new Response(content);
+    if (method === "PUT") {
+      const ifMatch = new Headers(init?.headers).get("If-Match");
+      if (ifMatch !== null && (content === undefined || ifMatch !== `"${hashOf(content)}"`)) {
+        return json({ error: "stale", current_hash: null }, 412);
+      }
+      const text = body();
+      lockfiles[machine] = { ...lockfiles[machine], [kind]: text };
+      return json({ hash: hashOf(text), size: text.length });
+    }
+    return content === undefined
+      ? json({ error: "Lockfile not found" }, 404)
+      : new Response(content, { headers: { ETag: `"${hashOf(content)}"` } });
   });
   vi.stubGlobal("fetch", fetchMock);
   return { deleted };
@@ -148,5 +179,103 @@ describe("sync rename", () => {
     expect(deleted).toEqual(["oci-box-old"]);
     expect(lockfiles).toEqual({ "oci-box": { nix: "lock\n" } });
     await expect(lstat(options.pendingPath)).rejects.toThrow("ENOENT");
+  });
+  test("copies a push to the old ID between the two runs of a Home Manager rename", async () => {
+    const { root, configPath, config, options } = await machineSetup("oci-box-old");
+    const generated = join(root, "generated.toml");
+    await writeFile(generated, config("oci-box-old"));
+    await rm(configPath);
+    await symlink(generated, configPath);
+    const lockfiles: Record<string, Record<string, string>> = {
+      "oci-box-old": { nix: "lock v1\n" },
+    };
+    fakeWorker(lockfiles);
+
+    await Effect.runPromise(renameMachine({ ...options, target: "oci-box" }));
+    // A timer's nix update still reads oci-box-old and publishes there.
+    lockfiles["oci-box-old"] = { nix: "lock v2\n" };
+    await writeFile(generated, config("oci-box"));
+    await Effect.runPromise(renameMachine(options));
+
+    expect(lockfiles).toEqual({ "oci-box": { nix: "lock v2\n" } });
+  });
+
+  test("keeps the old ID when it changes during the rename, and the next run finishes", async () => {
+    const { options } = await machineSetup("old-id");
+    const lockfiles: Record<string, Record<string, string>> = { "old-id": { nix: "v1\n" } };
+    const { deleted } = fakeWorker(lockfiles, [], (method) => {
+      if (method === "DELETE" && lockfiles["old-id"]?.nix === "v1\n" && deleted.length === 0) {
+        // A command that read the old ID publishes after the copy, before the first delete.
+        lockfiles["old-id"] = { nix: "v2\n" };
+      }
+    });
+
+    await expect(
+      Effect.runPromise(renameMachine({ ...options, target: "new-id" })),
+    ).rejects.toThrow("changed while it was being renamed");
+    expect(lockfiles).toEqual({ "old-id": { nix: "v2\n" }, "new-id": { nix: "v1\n" } });
+
+    await Effect.runPromise(renameMachine(options));
+    expect(deleted).toEqual(["old-id"]);
+    expect(lockfiles).toEqual({ "new-id": { nix: "v2\n" } });
+    await expect(lstat(options.pendingPath)).rejects.toThrow("ENOENT");
+  });
+
+  test("stops without deleting when both IDs changed after the copy", async () => {
+    const { options } = await machineSetup("old-id");
+    const lockfiles: Record<string, Record<string, string>> = { "old-id": { nix: "v1\n" } };
+    const { deleted } = fakeWorker(lockfiles, [], (method) => {
+      if (method === "DELETE" && lockfiles["old-id"]?.nix === "v1\n") {
+        lockfiles["old-id"] = { nix: "old v2\n" };
+      }
+    });
+    await expect(
+      Effect.runPromise(renameMachine({ ...options, target: "new-id" })),
+    ).rejects.toThrow("changed while it was being renamed");
+    lockfiles["new-id"] = { nix: "new v2\n" };
+
+    await expect(Effect.runPromise(renameMachine(options))).rejects.toThrow(
+      "Both old-id/nix and new-id/nix changed",
+    );
+    expect(deleted).toEqual([]);
+    expect(lockfiles).toEqual({ "old-id": { nix: "old v2\n" }, "new-id": { nix: "new v2\n" } });
+  });
+  test("a push that read the old ID lands before the rename deletes it", async () => {
+    const { root, configPath, options } = await machineSetup("old-id");
+    vi.stubEnv("OUTFITTING_CONFIG", configPath);
+    vi.stubEnv("XDG_STATE_HOME", join(root, "xdg"));
+    const lockfiles: Record<string, Record<string, string>> = { "old-id": { nix: "v1\n" } };
+    // Hold the push's request until the rename deletes or has waited long enough to have done so.
+    const deleting = Promise.withResolvers<void>();
+    const { deleted } = fakeWorker(lockfiles, [], async (method, path) => {
+      if (method === "DELETE") {
+        deleting.resolve();
+      }
+      if (method === "PUT" && path === "lockfiles/old-id/nix") {
+        pushInFlight.resolve();
+        await Promise.race([deleting.promise, setTimeout(500)]);
+      }
+    });
+    const pushInFlight = Promise.withResolvers<void>();
+    const pushed = new TextEncoder().encode("v2\n").buffer;
+    vi.stubGlobal("Bun", {
+      file: () => ({ exists: async () => true, arrayBuffer: async () => pushed }),
+    });
+    const lock = join(root, "upload.lock");
+    await writeFile(lock, "v2\n");
+
+    const push = Effect.runPromise(pushLockfile({ kind: "nix", path: lock }));
+    await pushInFlight.promise;
+    const rename = Effect.runPromise(
+      renameMachine({ ...options, target: "new-id" }).pipe(Effect.result),
+    );
+    await push;
+    const first = await rename;
+
+    expect(first._tag).toBe("Failure");
+    expect(lockfiles["old-id"]).toEqual({ nix: "v2\n" });
+    await Effect.runPromise(renameMachine(options));
+    expect(deleted).toEqual(["old-id"]);
+    expect(lockfiles).toEqual({ "new-id": { nix: "v2\n" } });
   });
 });

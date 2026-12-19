@@ -256,7 +256,7 @@ function runNixAction(
 }
 
 function runNixUpdate(
-  config: ManagerConfig,
+  options: UpdateNixOptions,
   selection: NixSelection,
   repo: NixFlakeRepo,
   lock: NixLock,
@@ -301,7 +301,6 @@ function runNixUpdate(
         prepareNixRecovery({
           lockPath: candidateLockPath,
           baseHash: lock.baseHash,
-          machine: config.machineId,
           platform: selection.platform,
           profile: selection.profile,
           systemConfig,
@@ -315,9 +314,12 @@ function runNixUpdate(
       yield* tryPromise(() => setNixRecoveryPhase("activated", checkpoint.dir));
 
       (yield* ProgramStatus).phase("Publishing Nix lock");
-      yield* Console.log(ui.heading(`Publishing ${config.machineId}/${NIX_LOCK_KIND}…`));
+      yield* Console.log(ui.heading("Publishing the Nix lock…"));
       yield* pushLockfile({
-        machine: config.machineId,
+        // Without a config passed in, the push reads machine_id when it publishes: `sync rename`,
+        // or this activation on a machine whose config.toml Home Manager generates, may have
+        // changed it since the command started.
+        machine: options.config?.machineId,
         kind: NIX_LOCK_KIND,
         path: checkpoint.lockPath,
         ifMatch: lock.baseHash,
@@ -433,7 +435,7 @@ function runNixActionWithPublish(
         yield* Console.log(ui.muted(lock.warning));
       }
       if (options.action === "update") {
-        yield* runNixUpdate(config, selection, repo, lock);
+        yield* runNixUpdate(options, selection, repo, lock);
         return;
       }
 
@@ -456,9 +458,9 @@ function runNixActionWithPublish(
       yield* runNixAction(options.action, repo, lock.lockPath, resolvedLockPath);
 
       (yield* ProgramStatus).phase("Publishing Nix lock");
-      yield* Console.log(ui.heading(`Publishing ${config.machineId}/${NIX_LOCK_KIND}…`));
+      yield* Console.log(ui.heading("Publishing the Nix lock…"));
       yield* pushLockfile({
-        machine: config.machineId,
+        machine: options.config?.machineId,
         kind: NIX_LOCK_KIND,
         path: resolvedLockPath,
       });

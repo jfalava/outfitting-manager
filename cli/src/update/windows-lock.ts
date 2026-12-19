@@ -269,7 +269,6 @@ export const publishWindowsLock = (config: ManagerConfig, noPush: boolean | unde
   noPush
     ? Console.log(ui.muted("Updated local Windows state; skipped upload (--no-push)."))
     : pushLockfile({
-        machine: config.machineId,
         kind: WINDOWS_LOCK_KIND,
         path: windowsLockPath({ root: config.stateRoot }),
       });

@@ -17,7 +17,13 @@ export function storage() {
     bind: (...values: SQLInputValue[]) => statement(sql, values),
     first: async () => db.prepare(sql).get(...params) ?? null,
     all: async () => ({ results: db.prepare(sql).all(...params) }),
-    run: () => ({ meta: { changes: Number(db.prepare(sql).run(...params).changes) } }),
+    // A batch returns a query's rows and a write's change count, as D1's does.
+    run: () => {
+      const prepared = db.prepare(sql);
+      return prepared.columns().length > 0
+        ? { results: prepared.all(...params), meta: { changes: 0 } }
+        : { results: [], meta: { changes: Number(prepared.run(...params).changes) } };
+    },
   });
   const blobs = new Map<string, ArrayBuffer>();
   const partialEnv = {
