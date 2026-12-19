@@ -7,7 +7,7 @@ import { describe, expect, test, vi } from "vitest";
 
 import { emptyFontArchive, packFontArchive, unpackFontArchive } from "@/fonts/archive";
 import { configureEndpoint } from "@/fonts/configure";
-import { inventoriesEqual, inventoryFromFaces, pullInventory, quotedHash } from "@/fonts/inventory";
+import { inventoriesEqual, inventoryFromFaces, pullInventory } from "@/fonts/inventory";
 import { normalizeR2Endpoint, parseR2Location, r2StoredBucket } from "@/fonts/keychain";
 import {
   archivePathFor,
@@ -19,6 +19,7 @@ import {
 import { collectIncomingFonts, planPublish, planRemove } from "@/fonts/plan";
 import { parseFontgetList } from "@/fonts/public";
 import { measureFonts } from "@/report/fonts";
+import { quotedHash } from "@/sync/request";
 import {
   chosenKeys,
   completeDirectory,

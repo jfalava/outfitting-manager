@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -405,24 +406,39 @@ describe("stage 4 parsers and comparisons", () => {
     });
     const path = join(root, "flake.lock");
     await writeFile(path, updated);
-    /** A Worker storing the fleet's newest lock as `stored`, recording what is written. */
-    const fleetLock = (stored: string | undefined) => {
+    const etag = (text: string) => `"${createHash("sha256").update(text).digest("hex")}"`;
+    /**
+     * A Worker storing the fleet's newest lock as `stored` and honoring If-Match, recording what is
+     * written. `meanwhile`, when given, is stored by another machine just before the first PUT.
+     */
+    const fleetLock = (stored: string | undefined, meanwhile?: string) => {
       const writes: string[] = [];
+      let current = stored;
+      let concurrent = meanwhile;
       vi.stubGlobal(
         "fetch",
         vi.fn(async (input: string | URL, init?: RequestInit) => {
           expect(String(input)).toBe("https://worker.example/lockfiles/outfitting/nix");
           if (init?.method === "PUT") {
+            if (concurrent !== undefined) {
+              current = concurrent;
+              concurrent = undefined;
+            }
+            const ifMatch = new Headers(init.headers).get("If-Match");
+            if (ifMatch !== null && (current === undefined || ifMatch !== etag(current))) {
+              return new Response(JSON.stringify({ error: "stale" }), { status: 412 });
+            }
             const body = init.body;
-            writes.push(new TextDecoder().decode(body instanceof Uint8Array ? body : undefined));
+            current = new TextDecoder().decode(body instanceof Uint8Array ? body : undefined);
+            writes.push(current);
             return new Response(null, { status: 204 });
           }
-          return stored === undefined
+          return current === undefined
             ? new Response(JSON.stringify({ error: "not found" }), { status: 404 })
-            : new Response(stored);
+            : new Response(current, { headers: { ETag: etag(current) } });
         }),
       );
-      return writes;
+      return { writes, stored: () => current };
     };
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const warn = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -431,21 +447,37 @@ describe("stage 4 parsers and comparisons", () => {
         lock({ nixpkgs: { rev: "n4", modified: 4 * day }, rex: { rev: "r9", modified: 9 * day } }),
       );
       await Effect.runPromise(promoteToNewestLock(path));
-      expect(older).toEqual([updated]);
+      expect(older.writes).toEqual([updated]);
 
       // The stored lock is later on one input: another machine updated since.
-      const later = fleetLock(
-        lock({
-          nixpkgs: { rev: "n4", modified: 4 * day },
-          rex: { rev: "r10", modified: 10 * day },
-        }),
-      );
+      const laterLock = lock({
+        nixpkgs: { rev: "n4", modified: 4 * day },
+        rex: { rev: "r10", modified: 10 * day },
+      });
+      const later = fleetLock(laterLock);
       await Effect.runPromise(promoteToNewestLock(path));
-      expect(later).toEqual([]);
+      expect(later.writes).toEqual([]);
 
       const none = fleetLock(undefined);
       await Effect.runPromise(promoteToNewestLock(path));
-      expect(none).toEqual([updated]);
+      expect(none.writes).toEqual([updated]);
+
+      // Another machine stores a later lock between the read and the write: it is kept.
+      const racedByLater = fleetLock(
+        lock({ nixpkgs: { rev: "n4", modified: 4 * day }, rex: { rev: "r9", modified: 9 * day } }),
+        laterLock,
+      );
+      await Effect.runPromise(promoteToNewestLock(path));
+      expect(racedByLater.writes).toEqual([]);
+      expect(racedByLater.stored()).toBe(laterLock);
+
+      // An older one stored meanwhile is compared again and replaced.
+      const racedByOlder = fleetLock(
+        lock({ nixpkgs: { rev: "n4", modified: 4 * day }, rex: { rev: "r9", modified: 9 * day } }),
+        lock({ nixpkgs: { rev: "n6", modified: 6 * day }, rex: { rev: "r9", modified: 9 * day } }),
+      );
+      await Effect.runPromise(promoteToNewestLock(path));
+      expect(racedByOlder.writes).toEqual([updated]);
       expect(warn).not.toHaveBeenCalled();
     } finally {
       log.mockRestore();

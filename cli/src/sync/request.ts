@@ -21,6 +21,12 @@ const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
 
 const SEND = { GET: HttpClient.get, PUT: HttpClient.put, DELETE: HttpClient.del } as const;
 
+/** The SHA-256 a Worker ETag names, such as `"ab12…"`, or undefined when it names none. */
+export function quotedHash(etag: string | null): string | undefined {
+  const match = etag?.match(/^(?:W\/)?"([0-9a-f]{64})"$/i);
+  return match?.[1]?.toLowerCase();
+}
+
 function endpoint(workerUrl: string, parts: ReadonlyArray<string>): string {
   return `${workerUrl}/${parts.map(encodeURIComponent).join("/")}`;
 }
