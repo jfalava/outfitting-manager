@@ -360,3 +360,21 @@ linuxTest.each(["switch", "update"] as const)(
     expect(await readdir(scratch)).toEqual([]);
   },
 );
+
+linuxTest("leaves the machine ID to the push, which reads it when it publishes", async () => {
+  const { stateRoot } = await makeLinuxSource("renamed", true);
+  vi.stubEnv("OUTFITTING_STATE_ROOT", stateRoot);
+  let pushedMachine: string | undefined = "not pushed";
+  vi.mocked(pushLockfile).mockImplementation((options) =>
+    Effect.sync(() => {
+      pushedMachine = options.machine;
+      return undefined;
+    }),
+  );
+
+  await Effect.runPromise(updateNix({ action: "switch", sourceFetcher: vi.fn() }));
+
+  // The machine ID read at startup may be gone by now: `sync rename`, or this activation on a
+  // machine whose config.toml Home Manager generates, may have changed it.
+  expect(pushedMachine).toBeUndefined();
+});

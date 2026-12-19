@@ -9,7 +9,7 @@ import {
   INVENTORY_MACHINE,
 } from "@/fonts/constants";
 import type { FontFace } from "@/fonts/names";
-import { requestEffect, WorkerResponseError } from "@/sync/request";
+import { quotedHash, requestEffect, WorkerResponseError } from "@/sync/request";
 
 const InventoryFaceSchema = Schema.Struct({
   family: Schema.String,
@@ -33,11 +33,6 @@ export type PrivateFontsInventory = Schema.Schema.Type<typeof InventorySchema>;
 export interface InventorySnapshot {
   readonly inventory: PrivateFontsInventory;
   readonly hash: string;
-}
-
-export function quotedHash(etag: string | null): string | undefined {
-  const match = etag?.match(/^(?:W\/)?"([0-9a-f]{64})"$/i);
-  return match?.[1]?.toLowerCase();
 }
 
 export function inventoryFromFaces(

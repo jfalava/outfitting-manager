@@ -12,11 +12,11 @@ import {
 } from "@outfitting/contract";
 import { Effect, Schema } from "effect";
 
-import { loadConfig } from "@/config";
 import { machineStateDir } from "@/config/paths";
 import { tryPromise } from "@/effect";
 import { CliFailure, isNotFound } from "@/errors";
 import { configuredCredentials } from "@/sync/keychain";
+import { withThisMachineId } from "@/sync/machine";
 import { requestEffect } from "@/sync/request";
 
 import packageJson from "../../package.json" with { type: "json" };
@@ -97,32 +97,39 @@ export const pushStatus = (fresh: Sections, options: PushStatusOptions = {}) =>
     const snapshot = yield* tryPromise(() =>
       saveSections(options.savedPath ?? savedStatusPath(), fresh),
     );
-    const { machineId: machine } = yield* tryPromise(() => loadConfig());
-    const credentials = yield* tryPromise(configuredCredentials);
-    if (credentials === undefined) {
-      return { status: "unconfigured", machine } satisfies PushStatusResult;
-    }
-    type RequestHeaders = Record<string, string>;
-    const headers: RequestHeaders = { "Content-Type": "application/json" };
-    if (options.takeOver === true) {
-      headers[TAKE_OVER_HEADER] = "true";
-    }
-    const response = yield* requestEffect(
-      ["status", machine],
-      {
-        method: "PUT",
-        body: new TextEncoder().encode(JSON.stringify(snapshot)),
-        headers,
-        timeoutMs: options.timeoutMs,
-      },
-      credentials,
+    // Read the machine ID under the machine ID lock, so `sync rename` cannot delete it before
+    // this push lands and bring it back.
+    return yield* withThisMachineId((machine) =>
+      Effect.gen(function* () {
+        const credentials = yield* tryPromise(configuredCredentials);
+        if (credentials === undefined) {
+          return { status: "unconfigured", machine } satisfies PushStatusResult;
+        }
+        type RequestHeaders = Record<string, string>;
+        const headers: RequestHeaders = { "Content-Type": "application/json" };
+        if (options.takeOver === true) {
+          headers[TAKE_OVER_HEADER] = "true";
+        }
+        const response = yield* requestEffect(
+          ["status", machine],
+          {
+            method: "PUT",
+            body: new TextEncoder().encode(JSON.stringify(snapshot)),
+            headers,
+            timeoutMs: options.timeoutMs,
+          },
+          credentials,
+        );
+        const raw: unknown = yield* tryPromise(() => response.json());
+        const decoded = isJsonValue(raw)
+          ? decodeResponse(StatusPushResponse, raw, "status push")
+          : undefined;
+        if (decoded === undefined) {
+          return yield* new CliFailure({
+            message: "Worker returned an invalid status push response.",
+          });
+        }
+        return { status: "pushed", machine, response: decoded } satisfies PushStatusResult;
+      }),
     );
-    const raw: unknown = yield* tryPromise(() => response.json());
-    const decoded = isJsonValue(raw)
-      ? decodeResponse(StatusPushResponse, raw, "status push")
-      : undefined;
-    if (decoded === undefined) {
-      return yield* new CliFailure({ message: "Worker returned an invalid status push response." });
-    }
-    return { status: "pushed", machine, response: decoded } satisfies PushStatusResult;
   });

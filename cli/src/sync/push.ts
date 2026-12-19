@@ -11,7 +11,7 @@ import {
   normalizeSha256,
   resolveKindSelection,
 } from "@/sync/files";
-import { resolveLockfileMachine } from "@/sync/machine";
+import { withThisMachineId } from "@/sync/machine";
 import { requestEffect } from "@/sync/request";
 import type { LockfileCredentials, PushLockfileOptions } from "@/sync/types";
 import { ui } from "@/ui";
@@ -87,17 +87,22 @@ const pushOne = ({
     return undefined;
   });
 
-export const pushLockfile = ({
-  machine: requestedMachine,
-  kind,
-  path,
-  ifMatch: requestedIfMatch,
-  takeOver,
-  credentials,
-}: PushLockfileOptions) =>
-  Effect.gen(function* () {
-    const machine = yield* resolveLockfileMachine(requestedMachine);
+/**
+ * Push lockfiles under `machine`, or, when it is omitted, under this machine's ID, read under
+ * the machine ID lock so that `sync rename` cannot delete the ID before the push lands.
+ */
+export const pushLockfile = (options: PushLockfileOptions) => {
+  const explicit = options.machine?.trim();
+  return explicit === undefined || explicit.length === 0
+    ? withThisMachineId((machine) => pushAs(machine, options))
+    : pushAs(explicit, options);
+};
 
+const pushAs = (
+  machine: string,
+  { kind, path, ifMatch: requestedIfMatch, takeOver, credentials }: PushLockfileOptions,
+) =>
+  Effect.gen(function* () {
     const selection = resolveKindSelection(kind);
     if (selection.mode === "one") {
       if (path === undefined) {

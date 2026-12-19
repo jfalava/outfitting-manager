@@ -8,7 +8,6 @@ import {
 import type { Context } from "hono";
 
 import { jsonEncoded } from "@/http";
-import { lockfileKey } from "@/lockfiles";
 import type { AppEnv } from "@/routes";
 
 interface MachineIdentity {
@@ -18,11 +17,6 @@ interface MachineIdentity {
 
 interface FingerprintRow {
   fingerprint: string;
-}
-
-interface LockfileKeyRow {
-  kind: string;
-  hash: string;
 }
 
 /**
@@ -122,30 +116,54 @@ export async function refuseWrite(
   return undefined;
 }
 
-/** Remove every lockfile version, status section and fingerprint stored for `machine`. */
-export async function deleteMachine(env: Env, machine: string): Promise<void> {
-  const { results } = await env.DB.prepare(
-    `SELECT kind, hash
-       FROM lockfiles
-      WHERE machine = ?`,
-  )
-    .bind(machine)
-    .all<LockfileKeyRow>();
+// Whether `machine`'s current lockfiles are exactly the JSON object of hashes by kind.
+const HEADS_MATCH_SQL = `(SELECT COUNT(*) FROM lockfile_heads WHERE machine = ?1)
+    = (SELECT COUNT(*) FROM json_each(?2))
+  AND NOT EXISTS (
+    SELECT 1 FROM json_each(?2) AS expected
+    WHERE NOT EXISTS (
+      SELECT 1 FROM lockfile_heads
+      WHERE machine = ?1 AND kind = expected.key AND hash = expected.value
+    )
+  )`;
 
-  await env.DB.batch(
-    [
-      "lockfile_heads",
-      "lockfile_promotions",
-      "lockfiles",
-      "status_sections",
-      "machine_fingerprints",
-    ].map((table) => env.DB.prepare(`DELETE FROM ${table} WHERE machine = ?`).bind(machine)),
-  );
+interface MatchedRow {
+  matched: number;
+}
 
-  // Delete exact keys, never a prefix: machine IDs may contain ':', so the prefix of `jfalava`
-  // would also match `jfalava:aarch64-darwin`. Blobs go only after D1 forgets them, so a failure
-  // here leaves unreachable blobs, never metadata that points at a missing blob.
-  await Promise.all(
-    results.map(({ kind, hash }) => env.LOCKFILES.delete(lockfileKey(machine, kind, hash))),
-  );
+/**
+ * Remove every lockfile version, status section and fingerprint stored for `machine`, unless its
+ * current lockfiles differ from `heads`: then it deletes nothing and returns "changed".
+ *
+ * One batch, so one transaction. Every delete but the last checks the heads, which stay as they
+ * were until the heads themselves go; lockfiles go last because heads and promotions reference
+ * them.
+ *
+ * Keep the content-addressed KV blobs, as deleteLockfileVersion does: a push without If-Match can
+ * recreate a version and make it head after this batch, so deleting the blobs afterwards could
+ * leave a head whose blob is gone.
+ */
+export async function deleteMachine(
+  env: Env,
+  machine: string,
+  heads: Readonly<Record<string, string>>,
+): Promise<"changed" | "deleted"> {
+  const expected = JSON.stringify(heads);
+  const [decision] = await env.DB.batch<MatchedRow>([
+    env.DB.prepare(`SELECT ${HEADS_MATCH_SQL} AS matched`).bind(machine, expected),
+    ...["status_sections", "machine_fingerprints", "lockfile_promotions", "lockfile_heads"].map(
+      (table) =>
+        env.DB.prepare(`DELETE FROM ${table} WHERE machine = ?1 AND ${HEADS_MATCH_SQL}`).bind(
+          machine,
+          expected,
+        ),
+    ),
+    env.DB.prepare(
+      `DELETE FROM lockfiles
+        WHERE machine = ?1
+          AND NOT EXISTS (SELECT 1 FROM lockfile_heads WHERE machine = ?1)
+          AND NOT EXISTS (SELECT 1 FROM lockfile_promotions WHERE machine = ?1)`,
+    ).bind(machine),
+  ]);
+  return decision?.results[0]?.matched === 1 ? "deleted" : "changed";
 }

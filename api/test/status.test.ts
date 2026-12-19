@@ -1,4 +1,6 @@
-import { describe, expect, test } from "vitest";
+import { createHash } from "node:crypto";
+
+import { describe, expect, test, vi } from "vitest";
 
 import { app } from "@/index";
 
@@ -7,9 +9,10 @@ import { storage } from "./storage";
 const base = "http://worker.test";
 const first = "a".repeat(32);
 const second = "b".repeat(32);
+const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
 
 function client() {
-  const { env, blobs } = storage();
+  const { env } = storage();
   /** `null` sends no fingerprint, as a CLI released before fingerprints does. */
   const headers = (fingerprint: string | null = null, takeOver = false) => {
     const result = new Headers({ Authorization: "Bearer token" });
@@ -23,7 +26,7 @@ function client() {
   };
   const machinePath = (machine: string) => encodeURIComponent(machine);
   return {
-    blobs,
+    env,
     pushStatus: (
       machine: string,
       sections: Record<string, { measured_at: number; data: unknown }>,
@@ -63,10 +66,19 @@ function client() {
       } = await response.json();
       return body.machines;
     },
-    deleteMachine: (machine: string, fingerprint: string | null = first) =>
+    /** `heads` names each current lockfile's hash by kind, as the caller last read them; `null` sends no body. */
+    deleteMachine: (
+      machine: string,
+      fingerprint: string | null = first,
+      heads: Record<string, string> | null = {},
+    ) =>
       app.request(
         `${base}/machines/${machinePath(machine)}`,
-        { method: "DELETE", headers: headers(fingerprint) },
+        {
+          method: "DELETE",
+          headers: headers(fingerprint),
+          body: heads === null ? undefined : JSON.stringify({ heads }),
+        },
         env,
       ),
   };
@@ -155,14 +167,13 @@ describe("DELETE /machines/:machine", () => {
       second,
     );
 
-    expect((await api.deleteMachine("jfalava", first)).status).toBe(204);
+    expect(
+      (await api.deleteMachine("jfalava", first, { nix: hashOf("short id lock\n") })).status,
+    ).toBe(204);
 
     expect((await api.pullLockfile("jfalava")).status).toBe(404);
     expect(await (await api.pullLockfile("jfalava:aarch64-darwin")).text()).toBe("long id lock\n");
     expect((await api.status()).map(({ machine }) => machine)).toEqual(["jfalava:aarch64-darwin"]);
-    expect([...api.blobs.keys()]).toEqual([
-      expect.stringMatching(/^lockfile:jfalava:aarch64-darwin:/),
-    ]);
 
     // The fingerprint is forgotten too, so the ID is free for another machine.
     expect(
@@ -170,10 +181,64 @@ describe("DELETE /machines/:machine", () => {
     ).toBe(200);
   });
 
+  test("a push that lands right after the deletion's D1 batch keeps its blob", async () => {
+    const api = client();
+    expect((await api.pushLockfile("mac", "lock\n", first)).status).toBe(200);
+
+    // Hold the deletion right after its D1 batch commits, and push the same file meanwhile.
+    const committed = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const batch = api.env.DB.batch.bind(api.env.DB);
+    vi.spyOn(api.env.DB, "batch").mockImplementationOnce(async (statements) => {
+      const results = await batch(statements);
+      committed.resolve();
+      await resume.promise;
+      return results;
+    });
+    const deletion = api.deleteMachine("mac", first, { nix: hashOf("lock\n") });
+    await committed.promise;
+    expect((await api.pushLockfile("mac", "lock\n", first)).status).toBe(200);
+    resume.resolve();
+    expect((await deletion).status).toBe(204);
+
+    const pulled = await api.pullLockfile("mac");
+    expect(pulled.status).toBe(200);
+    expect(await pulled.text()).toBe("lock\n");
+  });
+
+  test("deletes nothing unless the current lockfiles are exactly the ones it names", async () => {
+    const api = client();
+    await api.pushLockfile("mac", "v1\n", first);
+    await api.pushStatus("mac", { machine: { measured_at: 1, data: 1 } }, first);
+    // A push the deleting caller has not seen.
+    await api.pushLockfile("mac", "v2\n", first);
+
+    const stale: Record<string, string>[] = [
+      { nix: hashOf("v1\n") },
+      {},
+      { nix: hashOf("v2\n"), bun: hashOf("v2\n") },
+    ];
+    for (const heads of stale) {
+      expect((await api.deleteMachine("mac", first, heads)).status).toBe(412);
+      expect(await (await api.pullLockfile("mac")).text()).toBe("v2\n");
+      expect((await api.status()).map(({ machine }) => machine)).toEqual(["mac"]);
+    }
+    expect((await api.deleteMachine("mac", first, null)).status).toBe(400);
+
+    expect((await api.deleteMachine("mac", first, { nix: hashOf("v2\n") })).status).toBe(204);
+    expect((await api.pullLockfile("mac")).status).toBe(404);
+    expect(await api.status()).toEqual([]);
+
+    // A machine with no lockfiles keeps its status when the caller expected one.
+    await api.pushStatus("box", { machine: { measured_at: 1, data: 1 } }, first);
+    expect((await api.deleteMachine("box", first, { nix: hashOf("v2\n") })).status).toBe(412);
+    expect((await api.status()).map(({ machine }) => machine)).toEqual(["box"]);
+  });
+
   test("an ID only an older CLI pushed can be deleted, a held one only by its holder", async () => {
     const api = client();
     await api.pushLockfile("legacy", "lock\n");
-    expect((await api.deleteMachine("legacy", second)).status).toBe(204);
+    expect((await api.deleteMachine("legacy", second, { nix: hashOf("lock\n") })).status).toBe(204);
     expect((await api.pullLockfile("legacy")).status).toBe(404);
 
     await api.pushStatus("held", { machine: { measured_at: 1, data: 1 } }, first);

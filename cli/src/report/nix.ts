@@ -5,16 +5,18 @@ import { join } from "node:path";
 import { FLEET_MACHINE_ID } from "@outfitting/contract";
 import type { NixComparison, NixInputBehind, NixSection } from "@outfitting/contract";
 import { Cause, Console, Effect, Schema } from "effect";
+import type { Terminal } from "effect";
 
 import { configuredProfile } from "@/config";
 import { physicalPath, resolveOutfittingRepo } from "@/config/repo";
 import type { NixFlakeRepo } from "@/config/repo";
 import { tryPromise } from "@/effect";
 import { errorMessage } from "@/errors";
+import type { CliFailure } from "@/errors";
 import type { MeasureContext } from "@/report/context";
 import { envValue } from "@/secrets";
 import { configuredCredentials } from "@/sync/keychain";
-import { requestEffect, WorkerResponseError } from "@/sync/request";
+import { quotedHash, requestEffect, WorkerResponseError } from "@/sync/request";
 import type { LockfileCredentials } from "@/sync/types";
 import { ui } from "@/ui";
 import { resolveLinuxProfile } from "@/update/linux-source";
@@ -49,20 +51,86 @@ async function pushNewestLock(repo: NixFlakeRepo, run: MeasureContext["run"]): P
   try {
     // Nix rejects lock paths under macOS's /tmp symlink.
     const outputLockPath = join(await physicalPath(directory), "flake.lock");
+    // Replace the lock stored before the update, whatever it holds: this one is built from every
+    // input's latest pin, and flake.nix may have dropped inputs the stored one still pins.
+    const before = await Effect.runPromise(readFleetLock(credentials));
     await updateNixLock({ repo, outputLockPath, run });
     const body = await readFile(outputLockPath);
-    await Effect.runPromise(
-      requestEffect(
-        ["lockfiles", FLEET_MACHINE_ID, NIX_LOCK_KIND],
-        { method: "PUT", body, headers: { "Content-Type": "text/plain; charset=utf-8" } },
-        credentials,
-      ),
-    );
-    return true;
+    return await Effect.runPromise(replaceFleetLock(body, before, credentials));
   } finally {
     await rm(directory, { force: true, recursive: true });
   }
 }
+
+interface StoredLock {
+  readonly text: string;
+  readonly hash: string;
+}
+
+/** The fleet's newest Nix lock and its hash, or undefined when the Worker has none. */
+const readFleetLock = (credentials?: LockfileCredentials) =>
+  requestEffect(["lockfiles", FLEET_MACHINE_ID, NIX_LOCK_KIND], {}, credentials).pipe(
+    Effect.flatMap((response) =>
+      tryPromise(async (): Promise<StoredLock> => {
+        const hash = quotedHash(response.headers.get("ETag"));
+        if (hash === undefined) {
+          throw new Error("The fleet's newest Nix lock is missing a SHA-256 ETag.");
+        }
+        return { text: await response.text(), hash };
+      }),
+    ),
+    Effect.catchIf(
+      (cause) => Schema.is(WorkerResponseError)(cause) && cause.status === 404,
+      () => Effect.undefined,
+    ),
+  );
+
+/**
+ * Store `body` as the fleet's newest Nix lock in place of `replacing`. When another machine
+ * stored one since, compare again instead of overwriting it. Returns whether `body` was stored.
+ */
+const replaceFleetLock = (
+  body: Buffer,
+  replacing: StoredLock | undefined,
+  credentials?: LockfileCredentials,
+): Effect.Effect<boolean, WorkerResponseError | CliFailure | Terminal.QuitError> => {
+  const contentType = "text/plain; charset=utf-8";
+  return requestEffect(
+    ["lockfiles", FLEET_MACHINE_ID, NIX_LOCK_KIND],
+    {
+      method: "PUT",
+      body,
+      headers:
+        replacing === undefined
+          ? { "Content-Type": contentType }
+          : { "Content-Type": contentType, "If-Match": `"${replacing.hash}"` },
+    },
+    credentials,
+  ).pipe(
+    Effect.as(true),
+    Effect.catchIf(
+      (cause) => Schema.is(WorkerResponseError)(cause) && cause.status === 412,
+      () => storeIfNewer(body, credentials),
+    ),
+  );
+};
+
+/** Store `body` as the fleet's newest Nix lock if it is newer than the stored one. */
+const storeIfNewer = (body: Buffer, credentials?: LockfileCredentials) =>
+  Effect.gen(function* () {
+    const stored = yield* readFleetLock(credentials);
+    if (stored !== undefined) {
+      const comparison = compareNixLocks(body.toString("utf8"), stored.text);
+      const newer =
+        comparison.ahead.length > 0 &&
+        comparison.behind.length === 0 &&
+        comparison.missing.length === 0;
+      if (!newer) {
+        return false;
+      }
+    }
+    return yield* replaceFleetLock(body, stored, credentials);
+  });
 
 /** A stored lockfile's text, or undefined when the Worker has none. */
 export const readStoredLock = (machine: string, kind: string, credentials?: LockfileCredentials) =>
@@ -82,23 +150,9 @@ export const readStoredLock = (machine: string, kind: string, credentials?: Lock
 export const promoteToNewestLock = (lockPath: string, credentials?: LockfileCredentials) =>
   Effect.gen(function* () {
     const body = yield* tryPromise(() => readFile(lockPath));
-    const stored = yield* readStoredLock(FLEET_MACHINE_ID, NIX_LOCK_KIND, credentials);
-    if (stored !== undefined) {
-      const comparison = compareNixLocks(body.toString("utf8"), stored);
-      const newer =
-        comparison.ahead.length > 0 &&
-        comparison.behind.length === 0 &&
-        comparison.missing.length === 0;
-      if (!newer) {
-        return;
-      }
+    if (yield* storeIfNewer(body, credentials)) {
+      yield* Console.log(ui.muted("Stored it as the fleet's newest Nix lock."));
     }
-    yield* requestEffect(
-      ["lockfiles", FLEET_MACHINE_ID, NIX_LOCK_KIND],
-      { method: "PUT", body, headers: { "Content-Type": "text/plain; charset=utf-8" } },
-      credentials,
-    );
-    yield* Console.log(ui.muted("Stored it as the fleet's newest Nix lock."));
   }).pipe(
     Effect.catchCause((cause) =>
       Console.error(

@@ -1,5 +1,7 @@
 import { Schema } from "effect";
 
+import { Sha256 } from "./literals";
+
 /**
  * Machine ID that holds fleet-wide state, such as the private-font inventory. It is never a real
  * machine, so status pushes and fingerprints refuse it.
@@ -52,6 +54,16 @@ export const StatusPush = Schema.Struct({
   sections: Schema.Record(Schema.String, StatusSectionPush),
 });
 export type StatusPush = Schema.Schema.Type<typeof StatusPush>;
+
+/**
+ * Body of `DELETE /machines/{machine}`: the hash of each lockfile kind's current version, by kind,
+ * as the caller last read them. The Worker deletes nothing when the machine's current lockfiles
+ * differ, so a push the caller has not seen is never lost.
+ */
+export const DeleteMachineBody = Schema.Struct({
+  heads: Schema.Record(Schema.String, Sha256),
+});
+export type DeleteMachineBody = Schema.Schema.Type<typeof DeleteMachineBody>;
 
 /** Which pushed sections replaced the stored ones, and which were older and left alone. */
 export const StatusPushResponse = Schema.Struct({
