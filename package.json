@@ -18,7 +18,7 @@
         "@effect/tsgo": "0.78.0",
         "@jfalava/ts-standard": "0.4.0",
         "@oxlint/plugins": "1.98.0",
-        "bun-types": "1.4.5",
+        "bun-types": "1.5.0",
         "oxfmt": "0.83.0",
         "oxlint": "1.97.0",
         "tsrs": "7.1.0-rc.3",
@@ -66,5 +66,5 @@
     "oxlint": "catalog:build",
     "tsrs": "catalog:build"
   },
-  "packageManager": "bun@1.4.5"
+  "packageManager": "bun@1.5.0"
 }

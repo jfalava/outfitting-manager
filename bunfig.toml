@@ -19,6 +19,8 @@ minimumReleaseAgeExcludes = [
   "@effect/tsgo-win32-arm64",
   "@effect/tsgo-win32-x64",
   "@cloudflare/workers-types",
+  # Published with Bun itself, and ts-standard requires it to match packageManager.
+  "bun-types",
   # Alchemy and the packages it pins exactly, as of 2.0.0-beta.88. Bun matches
   # exact names only and ignores "@scope/*" entries.
   "alchemy",

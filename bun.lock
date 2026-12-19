@@ -16,7 +16,7 @@
     },
     "api": {
       "name": "@outfitting/api",
-      "version": "0.31.0",
+      "version": "0.31.1",
       "dependencies": {
         "@outfitting/contract": "workspace:*",
         "effect": "catalog:effect",
@@ -34,7 +34,7 @@
     },
     "cli": {
       "name": "@outfitting/cli",
-      "version": "0.31.0",
+      "version": "0.31.1",
       "bin": {
         "outfitting-manager": "index.ts",
       },
@@ -59,7 +59,7 @@
     },
     "contract": {
       "name": "@outfitting/contract",
-      "version": "0.31.0",
+      "version": "0.31.1",
       "dependencies": {
         "effect": "catalog:effect",
       },
@@ -74,7 +74,7 @@
     },
     "docs": {
       "name": "@outfitting/docs",
-      "version": "0.31.0",
+      "version": "0.31.1",
       "dependencies": {
         "@cloudflare/nimbus-docs": "0.20.2",
         "@iconify-json/ph": "1.2.2",
@@ -151,7 +151,7 @@
       "@effect/tsgo": "0.78.0",
       "@jfalava/ts-standard": "0.4.0",
       "@oxlint/plugins": "1.98.0",
-      "bun-types": "1.4.5",
+      "bun-types": "1.5.0",
       "oxfmt": "0.83.0",
       "oxlint": "1.97.0",
       "tsrs": "7.1.0-rc.3",
@@ -928,7 +928,7 @@
 
     "bun-ffi-structs": ["bun-ffi-structs@0.3.1", "", { "peerDependencies": { "typescript": "^5" } }, "sha512-3gM7PpVWLyrwxWjcilSiGuhWanhZivvo6l0u573NziPH6f/gwk6McbaYgn7oJWov6pKGRTDbrg94W5DcJsKTtQ=="],
 
-    "bun-types": ["bun-types@1.4.5", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-ECHn+9dhL3wv0G6u0+7dQvrnaimXiRDxxerYBmhTaLyJEEuvTPWk2Fye3XIf5Y++JIIiHKfQw4Z7V5D8KuiXbg=="],
+    "bun-types": ["bun-types@1.5.0", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-HRxf3tNMrtEtkN0nxmBQYyMGxXufB67mFDxuDqxjvBsPsl7w1sdegPZbB7m8I57YhK+wMCNQt3yaKI4NFATr6w=="],
 
     "cacheable": ["cacheable@2.5.0", "", { "dependencies": { "@cacheable/memory": "^2.2.0", "@cacheable/utils": "^2.5.0", "hookified": "^1.15.0", "keyv": "^5.6.0", "qified": "^0.10.1" } }, "sha512-60cyAOytib/OzBw1JNSoSV/boK1AtHryDIjvVBk7XbN4ugfkM3+Sry7fEjNgPMGgOjuaZPAp8ruZ0Cxafwyq9g=="],
 
