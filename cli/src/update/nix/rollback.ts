@@ -46,19 +46,22 @@ async function resolvedOrUndefined(path: string): Promise<string | undefined> {
   }
 }
 
+/** The generation number of `entry` when it is one of `profile`'s links, such as `system-42-link`. */
+function generationNumber(entry: string, profile: string): number | undefined {
+  const match = /^(.+)-(\d+)-link$/.exec(entry);
+  return match?.[1] === profile ? Number(match[2]) : undefined;
+}
+
 async function systemGenerations(systemProfile: string) {
   const name = basename(systemProfile);
-  const pattern = new RegExp(`^${name}-(\\d+)-link$`);
   const generations = (await readdir(dirname(systemProfile)))
-    .map((entry) => ({ entry, match: pattern.exec(entry) }))
-    .filter((item) => item.match !== null)
-    .map((item) => ({
-      number: Number(item.match![1]),
-      link: join(dirname(systemProfile), item.entry),
-    }))
+    .flatMap((entry) => {
+      const number = generationNumber(entry, name);
+      return number === undefined ? [] : [{ number, link: join(dirname(systemProfile), entry) }];
+    })
     .toSorted((a, b) => b.number - a.number);
-  const current = pattern.exec(basename(await readlink(systemProfile)));
-  return { generations, current: current === null ? undefined : Number(current[1]) };
+  const current = generationNumber(basename(await readlink(systemProfile)), name);
+  return { generations, current };
 }
 
 /** Resolve which already-built system a rollback switches to. Never builds anything. */
