@@ -1,5 +1,4 @@
 ---
-import DocsLayout from "../layouts/DocsLayout.astro";
 import {
   getDocsStaticPaths,
   getDocsPageProps,
@@ -11,7 +10,9 @@ import {
   getLastUpdated,
   getTOC,
 } from "@cloudflare/nimbus-docs";
+
 import { components } from "../components";
+import DocsLayout from "../layouts/DocsLayout.astro";
 
 export const prerender = true;
 export const getStaticPaths = getDocsStaticPaths;
@@ -20,12 +21,9 @@ const { entry, Content, headings } = await getDocsPageProps(Astro);
 
 const currentSlug = Astro.url.pathname.replace(/\/$/, "") || "/";
 
-const { sidebar: sidebarOn, tableOfContents: tocOn } =
-  await getRouteFlags(entry);
+const { sidebar: sidebarOn, tableOfContents: tocOn } = await getRouteFlags(entry);
 
-const sidebar = sidebarOn
-  ? await getSidebar(currentSlug, { collection: entry.collection })
-  : false;
+const sidebar = sidebarOn ? await getSidebar(currentSlug, { collection: entry.collection }) : false;
 const prevNext = await getPrevNext(currentSlug, {
   sidebarTree: sidebar === false ? [] : sidebar,
   overrides: { prev: entry.data.prev, next: entry.data.next },
@@ -44,9 +42,7 @@ const lastUpdated = entry.data.lastUpdated ?? (await getLastUpdated(entry));
 const tocConfig = entry.data.tableOfContents;
 const toc = tocOn && tocConfig !== false ? getTOC(headings, tocConfig) : false;
 const markdownPath = `/${entry.id}/index.md`;
-const markdownUrl = Astro.site
-  ? new URL(markdownPath, Astro.site).href
-  : markdownPath;
+const markdownUrl = Astro.site ? new URL(markdownPath, Astro.site).href : markdownPath;
 const socialImage = entry.data.socialImage ?? `/og/${entry.id}.png`;
 ---
 

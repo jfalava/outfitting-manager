@@ -51,7 +51,6 @@ export function promptCredential(message: string, secret: boolean, missing: stri
         new CliFailure({ message: `${missing} Entering it requires an interactive terminal.` }),
       ),
     ),
-    // oxlint-disable-next-line effecttsgo/strict-effect-provide -- self-contained prompt run from non-Effect callers; BunServices is stateless.
     Effect.provide(BunServices.layer),
   );
 }

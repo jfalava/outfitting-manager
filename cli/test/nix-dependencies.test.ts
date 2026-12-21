@@ -100,6 +100,61 @@ in { file = "\${outfittingRepo}/packages/private/config.nix"; }
       discoverNixSourcePaths({ root, flake: "system/ubuntu-agents" }),
     ).resolves.toContain("packages/private/config.nix");
   });
+
+  test("follows repository variables by whole Nix identifiers, which may contain - and '", async () => {
+    const root = await temporaryRoot();
+    await write(
+      root,
+      "system/ubuntu-agents/home.nix",
+      `let
+  repo = builtins.getEnv "OUTFITTING_REPO";
+  src' = builtins.getEnv "OUTFITTING_REPO";
+  repo-tmp = "/var/tmp";
+  scratch = repo-tmp;
+  primed = src';
+in {
+  scratchFile = "\${scratch}/outside/scratch.nix";
+  file = "\${primed}/packages/primed.nix";
+}
+`,
+    );
+
+    const paths = await discoverNixSourcePaths({ root, flake: "system/ubuntu-agents" });
+
+    expect(paths).toContain("packages/primed.nix");
+    expect(paths).not.toContain("outside/scratch.nix");
+  });
+
+  test("skips string text and comments but reads code in a string's interpolations", async () => {
+    const root = await temporaryRoot();
+    await write(
+      root,
+      "system/ubuntu-agents/home.nix",
+      `let
+  repo = builtins.getEnv "OUTFITTING_REPO";
+  label = "repo";
+  notes = ''
+    repo ''\${repo} '''repo
+  '';
+  commented = "/var" /* repo */ + "/tmp" # repo
+    ;
+  nested = "\${lib.concatStringsSep "/" [ repo "sub" ]}";
+in {
+  a = "\${label}/outside/label.nix";
+  b = "\${notes}/outside/notes.nix";
+  c = "\${commented}/outside/commented.nix";
+  d = "\${nested}/packages/nested.nix";
+}
+`,
+    );
+
+    const paths = await discoverNixSourcePaths({ root, flake: "system/ubuntu-agents" });
+
+    expect(paths).toContain("packages/nested.nix");
+    expect(paths).not.toContain("outside/label.nix");
+    expect(paths).not.toContain("outside/notes.nix");
+    expect(paths).not.toContain("outside/commented.nix");
+  });
 });
 
 describe("missing Nix source path parsing", () => {

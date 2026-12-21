@@ -51,7 +51,6 @@ const configured = Effect.fn("configured")(function* <A, E>(
     return yield* new BackupError({ message: "This wrapper supports macOS, Windows, and Linux." });
   }
   const options = yield* root;
-  // oxlint-disable-next-line effecttsgo/strict-effect-provide -- entry point: the layer depends on this command's --profile flag.
   return yield* program.pipe(Effect.provide(backupLive(Option.getOrUndefined(options.profile))));
 });
 

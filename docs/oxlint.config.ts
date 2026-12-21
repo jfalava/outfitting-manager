@@ -13,7 +13,6 @@ export default defineConfig({
     "**/*.d.ts",
     "dist/**",
     ".astro/**",
-    "**/*.astro",
     "*.mdx",
     "*.md",
     // Astro's compiler owns these .astro-importing barrels; the type-aware linter cannot
