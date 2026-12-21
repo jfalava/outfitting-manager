@@ -12,7 +12,7 @@ import { Schema } from "effect";
 import type { Context, Hono } from "hono";
 
 import { jsonEncoded } from "@/http";
-import { deleteMachine, refuseWrite } from "@/machines";
+import { claimedBatch, deleteMachine } from "@/machines";
 import type { AppEnv } from "@/routes";
 
 /** A section measured further ahead than this is refused, so a fast clock cannot pin it. */
@@ -31,10 +31,14 @@ interface SectionRow {
   data: string;
 }
 
-/** Replace a stored section only with a newer measurement. */
+/**
+ * Replace a stored section only with a newer measurement, and only while the pushing machine holds
+ * the ID: this runs in the batch that claims it, whether or not the claim succeeds.
+ */
 const UPSERT_SECTION_SQL = `INSERT INTO status_sections
   (machine, section, measured_at, received_at, schema, cli_version, data)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+WHERE EXISTS (SELECT 1 FROM machine_fingerprints WHERE machine = ?1 AND fingerprint = ?8)
 ON CONFLICT (machine, section) DO UPDATE SET
   measured_at = excluded.measured_at,
   received_at = excluded.received_at,
@@ -69,20 +73,20 @@ async function readPush(c: Context<AppEnv>, receivedAt: number): Promise<StatusP
   return pushProblem(push, receivedAt) ?? push;
 }
 
-/** Store each pushed section that is newer than the stored one; return which were. */
+/**
+ * Claim the ID and store each pushed section that is newer than the stored one; return which were,
+ * or the response refusing the push.
+ */
 async function storeSections(
-  env: Env,
+  c: Context<AppEnv>,
   machine: string,
   push: StatusPush,
   receivedAt: number,
-): Promise<StatusPushResponse> {
+): Promise<StatusPushResponse | Response> {
   const sections = Object.entries(push.sections);
-  if (sections.length === 0) {
-    return { accepted: [], ignored: [] };
-  }
-  const results = await env.DB.batch(
+  const results = await claimedBatch(c, machine, true, (fingerprint) =>
     sections.map(([name, section]) =>
-      env.DB.prepare(UPSERT_SECTION_SQL).bind(
+      c.env.DB.prepare(UPSERT_SECTION_SQL).bind(
         machine,
         name,
         section.measured_at,
@@ -90,9 +94,13 @@ async function storeSections(
         push.schema,
         push.cli_version,
         JSON.stringify(section.data),
+        fingerprint,
       ),
     ),
   );
+  if (results instanceof Response) {
+    return results;
+  }
   const names = sections.map(([name]) => name);
   return {
     accepted: names.filter((_, index) => results[index]?.meta.changes === 1),
@@ -128,16 +136,8 @@ export function registerStatusRoutes(app: Hono<AppEnv>): void {
     if (typeof push === "string") {
       return jsonEncoded(c, ErrorBody, { error: push }, 400);
     }
-    // Claim the ID only for a push that will be stored.
-    const refusal = await refuseWrite(c, machine, true);
-    if (refusal) {
-      return refusal;
-    }
-    return jsonEncoded(
-      c,
-      StatusPushResponse,
-      await storeSections(c.env, machine, push, receivedAt),
-    );
+    const stored = await storeSections(c, machine, push, receivedAt);
+    return stored instanceof Response ? stored : jsonEncoded(c, StatusPushResponse, stored);
   });
 
   app.get("/status", async (c) => {
@@ -167,9 +167,9 @@ export function registerStatusRoutes(app: Hono<AppEnv>): void {
         400,
       );
     }
-    const refusal = await refuseWrite(c, machine, true);
-    if (refusal) {
-      return refusal;
+    const claimed = await claimedBatch(c, machine, true, () => []);
+    if (claimed instanceof Response) {
+      return claimed;
     }
     if ((await deleteMachine(c.env, machine, body.heads)) === "changed") {
       return jsonEncoded(

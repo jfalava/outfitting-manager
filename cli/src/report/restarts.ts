@@ -312,6 +312,29 @@ async function closure(run: typeof runCommand, roots: ReadonlyArray<string>) {
   return new Set(result.stdout.split("\n").filter(Boolean));
 }
 
+/** The store paths the current Nix profiles need, and those the older generations do. */
+interface NixClosures {
+  readonly now: ReadonlySet<string>;
+  readonly before: ReadonlySet<string>;
+}
+
+/**
+ * Start reading the closures of `generations`, which takes longer than listing the processes to
+ * check against them. A failure surfaces only where they are awaited: a machine that runs nothing
+ * from the store does not need them.
+ */
+function startNixClosures(
+  run: typeof runCommand,
+  generations: () => Promise<NixGenerations>,
+): Promise<NixClosures> {
+  const closures = generations().then(async ({ current, old }) => {
+    const [now, before] = await Promise.all([closure(run, current), closure(run, old)]);
+    return { now, before };
+  });
+  closures.catch(() => undefined);
+  return closures;
+}
+
 const NIX_PROFILE_ROOTS = [
   "/run/current-system/sw",
   `/etc/profiles/per-user/${userInfo().username}`,
@@ -335,9 +358,9 @@ interface StoreProcess {
  */
 async function staleNixFindings(
   processes: ReadonlyArray<StoreProcess>,
-  run: typeof runCommand,
+  closures: Promise<NixClosures>,
   resolve: (path: string) => Promise<string>,
-  options: Pick<FindRestartsOptions, "nixGenerations" | "nixProfileRoots">,
+  profileRoots: ReadonlyArray<string> = NIX_PROFILE_ROOTS,
 ): Promise<Finding[]> {
   const fromStore = processes.flatMap((entry) => {
     const store = STORE_PATH.exec(entry.path)?.[0];
@@ -347,8 +370,7 @@ async function staleNixFindings(
   if (fromStore.length === 0) {
     return [];
   }
-  const { current, old } = await (options.nixGenerations ?? nixGenerationsOnDisk)();
-  const [now, before] = await Promise.all([closure(run, current), closure(run, old)]);
+  const { now, before } = await closures;
   const isStale = (store: string | undefined) =>
     store !== undefined && before.has(store) && !now.has(store);
   const staleLibraries = fromStore.flatMap(({ entry, store, libraries }): Finding[] => {
@@ -371,9 +393,7 @@ async function staleNixFindings(
     stale.map(async ({ entry, store }) => {
       const file = entry.path.slice(store.length);
       const builds = await Promise.all(
-        (options.nixProfileRoots ?? NIX_PROFILE_ROOTS).map((root) =>
-          resolve(`${root}${file}`).catch(() => undefined),
-        ),
+        profileRoots.map((root) => resolve(`${root}${file}`).catch(() => undefined)),
       );
       const installed = STORE_PATH.exec(builds.find((build) => build !== undefined) ?? "")?.[0];
       const finding: Finding = {
@@ -636,18 +656,17 @@ async function findLinuxRestarts(options: FindRestartsOptions): Promise<Restarts
   const run = options.run ?? runCommand;
   const resolve = options.realpath ?? realpath;
   const root = options.root ?? "/";
+  const closures = startNixClosures(
+    run,
+    withBootedModules(options.nixGenerations ?? nixGenerationsOnDisk, root, resolve),
+  );
   const [{ allUsers, processes }, reboot] = await Promise.all([
     linuxProcesses(run, options.uid ?? process.getuid?.() ?? -1, options.pid ?? process.pid),
     linuxReboot(root, options.kernelRelease ?? release(), resolve),
   ]);
-  const nixGenerations = withBootedModules(
-    options.nixGenerations ?? nixGenerationsOnDisk,
-    root,
-    resolve,
-  );
   const findings = [
     ...(await deletedFileFindings(processes, options.changedAt ?? changedAtOnDisk)),
-    ...(await staleNixFindings(processes, run, resolve, { ...options, nixGenerations })),
+    ...(await staleNixFindings(processes, closures, resolve, options.nixProfileRoots)),
   ];
   const section = {
     all_users: allUsers,
@@ -939,6 +958,7 @@ async function findMacosRestarts(options: FindRestartsOptions): Promise<Restarts
   const run = options.run ?? runCommand;
   const changedAt = options.changedAt ?? changedAtOnDisk;
   const resolve = options.realpath ?? realpath;
+  const closures = startNixClosures(run, options.nixGenerations ?? nixGenerationsOnDisk);
   const processes = await userProcesses(
     run,
     options.executablePath ?? (await kernelExecutablePath()),
@@ -969,7 +989,7 @@ async function findMacosRestarts(options: FindRestartsOptions): Promise<Restarts
   const findings = [
     ...(await appVersionFindings(apps, run)),
     ...fileFindings.filter((finding) => finding !== undefined),
-    ...(await staleNixFindings(processes, run, resolve, options)),
+    ...(await staleNixFindings(processes, closures, resolve, options.nixProfileRoots)),
   ];
   return { programs: programs(findings, apps, unixName) };
 }

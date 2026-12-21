@@ -21,20 +21,23 @@ import { CliFailure, errorMessage } from "@/errors";
 import { pullInventory } from "@/fonts/inventory";
 import type { PrivateFontsInventory } from "@/fonts/inventory";
 import { compareNixLocks, readStoredLock } from "@/report/nix";
+import { resolveLockfileCredentials } from "@/sync/keychain";
 import type { WorkerResponseError } from "@/sync/request";
 import { requestEffect } from "@/sync/request";
+import type { LockfileCredentials } from "@/sync/types";
 import { NIX_LOCK_KIND } from "@/update/nix/types";
 
 /** `GET /status`, decoded. */
-const readStatus = Effect.gen(function* () {
-  const response = yield* requestEffect(["status"]);
-  const raw: unknown = yield* tryPromise(() => response.json());
-  const decoded = isJsonValue(raw) ? decodeResponse(StatusResponse, raw, "status") : undefined;
-  if (decoded === undefined) {
-    return yield* new CliFailure({ message: "Worker returned an invalid status response." });
-  }
-  return decoded;
-});
+const readStatus = (credentials: LockfileCredentials) =>
+  Effect.gen(function* () {
+    const response = yield* requestEffect(["status"], {}, credentials);
+    const raw: unknown = yield* tryPromise(() => response.json());
+    const decoded = isJsonValue(raw) ? decodeResponse(StatusResponse, raw, "status") : undefined;
+    if (decoded === undefined) {
+      return yield* new CliFailure({ message: "Worker returned an invalid status response." });
+    }
+    return decoded;
+  });
 
 const decodeNix = Schema.decodeUnknownOption(NixSection);
 const decodeFonts = Schema.decodeUnknownOption(FontsSection);
@@ -152,16 +155,22 @@ function fleetMachine(machine: MachineStatus, compared: Compared): FleetMachine 
  * Comparing at read time keeps a sleeping machine's view current with the newest lock and fonts.
  */
 export const readFleet = Effect.gen(function* () {
-  const { machines } = yield* readStatus;
-  const needsNix = machines.some((machine) => machine.sections.nix !== undefined);
-  const needsFonts = machines.some((machine) => machine.sections.fonts !== undefined);
-  const [newestLock, inventory] = yield* Effect.all(
+  // Resolve these first, so a missing token is asked for once and not by every request below.
+  const credentials = yield* resolveLockfileCredentials;
+  // Do not wait for the status to learn whether a machine needs the newest lock or the inventory;
+  // when none does, neither does their failure matter.
+  const [{ machines }, newestLockRead, inventoryRead] = yield* Effect.all(
     [
-      needsNix ? readStoredLock(FLEET_MACHINE_ID, NIX_LOCK_KIND) : Effect.undefined,
-      needsFonts ? pullInventory : Effect.undefined,
+      readStatus(credentials),
+      Effect.result(readStoredLock(FLEET_MACHINE_ID, NIX_LOCK_KIND, credentials)),
+      Effect.result(pullInventory),
     ],
     { concurrency: "unbounded" },
   );
+  const needsNix = machines.some((machine) => machine.sections.nix !== undefined);
+  const needsFonts = machines.some((machine) => machine.sections.fonts !== undefined);
+  const newestLock = needsNix ? yield* Effect.fromResult(newestLockRead) : undefined;
+  const inventory = needsFonts ? yield* Effect.fromResult(inventoryRead) : undefined;
   const compared = yield* Effect.forEach(
     machines,
     (machine) =>

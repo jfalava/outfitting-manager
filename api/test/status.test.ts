@@ -135,7 +135,14 @@ describe("machine fingerprints", () => {
     const sections = { machine: { measured_at: 1, data: "first" } };
     expect((await api.pushStatus("mac", sections, first)).status).toBe(200);
 
-    expect((await api.pushStatus("mac", sections, second)).status).toBe(409);
+    const newer = {
+      machine: { measured_at: 3, data: "refused" },
+      backups: { measured_at: 3, data: "refused" },
+    };
+    expect((await api.pushStatus("mac", newer, second)).status).toBe(409);
+    const [held] = await api.status();
+    expect(Object.keys(held?.sections ?? {})).toEqual(["machine"]);
+    expect(held?.sections.machine).toMatchObject({ measured_at: 1, data: "first" });
     expect((await api.pushLockfile("mac", "other lock\n", second)).status).toBe(409);
     expect((await api.pullLockfile("mac")).status).toBe(404);
 
@@ -189,12 +196,15 @@ describe("DELETE /machines/:machine", () => {
     const committed = Promise.withResolvers<void>();
     const resume = Promise.withResolvers<void>();
     const batch = api.env.DB.batch.bind(api.env.DB);
-    vi.spyOn(api.env.DB, "batch").mockImplementationOnce(async (statements) => {
-      const results = await batch(statements);
-      committed.resolve();
-      await resume.promise;
-      return results;
-    });
+    vi.spyOn(api.env.DB, "batch")
+      // The first batch claims the ID, the second one deletes.
+      .mockImplementationOnce(batch)
+      .mockImplementationOnce(async (statements) => {
+        const results = await batch(statements);
+        committed.resolve();
+        await resume.promise;
+        return results;
+      });
     const deletion = api.deleteMachine("mac", first, { nix: hashOf("lock\n") });
     await committed.promise;
     expect((await api.pushLockfile("mac", "lock\n", first)).status).toBe(200);
