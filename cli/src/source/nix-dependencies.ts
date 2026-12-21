@@ -19,23 +19,73 @@ function repositoryPath(value: string): string | undefined {
   }
 }
 
+/** Nix code: an identifier, a string's opening quote, a comment, a brace, or another character. */
+const CODE_TOKEN =
+  /(?<identifier>[A-Za-z_][\w'-]*)|(?<quote>"|'')|#[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|(?<brace>[{}])|[\s\S]/y;
+/** In a string: an escape, the closing quote, an interpolation's ${, or another character. */
+const STRING_TOKEN = {
+  '"': /\\[\s\S]|\$\$\{|(?<quote>")|(?<interpolation>\$\{)|[\s\S]/y,
+  "''": /'''|''\$|''\\[\s\S]|\$\$\{|(?<quote>'')|(?<interpolation>\$\{)|[\s\S]/y,
+};
+
+/**
+ * The identifiers a Nix expression's code names. Text inside "…" and ''…'' strings and comments
+ * is skipped, but the code in a string's ${…} is read: `"${repo}/x"` names `repo`, `"repo"` does
+ * not. Nix identifiers may contain ' and -, so `repo-cache` does not name `repo`.
+ */
+function codeIdentifiers(expression: string): string[] {
+  const identifiers: string[] = [];
+  // What encloses the current position: an open string, or a ${…} with the { opened inside it.
+  const stack: Array<keyof typeof STRING_TOKEN | { braces: number }> = [];
+  let i = 0;
+  while (i < expression.length) {
+    const top = stack.at(-1);
+    const pattern = typeof top === "string" ? STRING_TOKEN[top] : CODE_TOKEN;
+    pattern.lastIndex = i;
+    // Every pattern ends with [\s\S], so it always matches a character.
+    const match = pattern.exec(expression)!;
+    const { identifier, quote, brace, interpolation } = match.groups!;
+    i += match[0].length;
+    if (identifier !== undefined) {
+      identifiers.push(identifier);
+    } else if (quote !== undefined) {
+      if (quote === top) {
+        stack.pop();
+      } else {
+        // SAFETY: the quote group only matches " or '', the keys of STRING_TOKEN.
+        stack.push(quote as keyof typeof STRING_TOKEN);
+      }
+    } else if (interpolation !== undefined) {
+      stack.push({ braces: 0 });
+    } else if (typeof top === "object" && brace !== undefined) {
+      // The } that matches no { opened inside the interpolation closes it.
+      top.braces += brace === "{" ? 1 : -1;
+      if (top.braces < 0) {
+        stack.pop();
+      }
+    }
+  }
+  return identifiers;
+}
+
 function repositoryRootVariables(source: string): Set<string> {
   const variables = new Set(
     [...source.matchAll(/\b([A-Za-z_][\w'-]*)\s*=\s*builtins\.getEnv\s+"OUTFITTING_REPO"/g)].map(
       (match) => match[1]!,
     ),
   );
-  const assignments = [...source.matchAll(/^\s*([A-Za-z_][\w'-]*)\s*=\s*([\s\S]*?);/gm)];
+  const assignments = [...source.matchAll(/^\s*([A-Za-z_][\w'-]*)\s*=\s*([\s\S]*?);/gm)].map(
+    ([, name, expression]) => ({ name, identifiers: codeIdentifiers(expression ?? "") }),
+  );
 
   let changed = true;
   while (changed) {
     changed = false;
-    for (const [, name, expression] of assignments) {
+    for (const { name, identifiers } of assignments) {
       if (
         name !== undefined &&
-        expression !== undefined &&
         !variables.has(name) &&
-        [...variables].some((variable) => new RegExp(`\\b${variable}\\b`).test(expression))
+        identifiers.some((identifier) => variables.has(identifier))
       ) {
         variables.add(name);
         changed = true;
