@@ -14,7 +14,7 @@ import { CliFailure } from "@/errors";
 import { runCommand, which } from "@/process";
 import { measureConfig, recordAppliedConfig } from "@/report/config";
 import { formatAge, formatMachineView } from "@/report/display";
-import { compareFonts } from "@/report/fleet";
+import { compareFonts, readFleet } from "@/report/fleet";
 import { compareNixLocks, promoteToNewestLock } from "@/report/nix";
 import {
   measureWinget,
@@ -533,6 +533,57 @@ describe("stage 4 parsers and comparisons", () => {
     expect(text).toContain(
       "Nix: 1 of 5 inputs behind the newest lock (nixpkgs 3d); 1 newer than the newest lock (rex)",
     );
+  });
+});
+
+describe("readFleet", () => {
+  /** A Worker with one machine reporting `sections`, a newest lock, and a failing font inventory. */
+  const fleetWorker = (sections: Record<string, Schema.Json>) => {
+    configureSync();
+    const flakeLock = JSON.stringify({ root: "root", nodes: { root: {} } });
+    const answers: Record<string, () => Response> = {
+      "/status": () =>
+        Response.json({
+          machines: [
+            {
+              machine: "box",
+              sections: Object.fromEntries(
+                Object.entries(sections).map(([name, data]) => [
+                  name,
+                  { measured_at: 1, received_at: 1, schema: 1, cli_version: "1", data },
+                ]),
+              ),
+            },
+          ],
+        }),
+      "/lockfiles/outfitting/nix": () => new Response(flakeLock),
+      "/lockfiles/box/nix": () => new Response(flakeLock),
+      "/lockfiles/outfitting/private-fonts": () =>
+        Response.json({ error: "inventory down" }, { status: 500 }),
+    };
+    const requested: string[] = [];
+    vi.stubGlobal("fetch", async (input: string | URL) => {
+      const { pathname } = new URL(String(input));
+      requested.push(pathname);
+      return answers[pathname]?.() ?? Response.json({ error: "not found" }, { status: 404 });
+    });
+    return requested;
+  };
+
+  test("compares locks and ignores a failed font inventory when no machine reports fonts", async () => {
+    const requested = fleetWorker({
+      nix: { flake: "nixos", lock_kind: "nix", newest_lock_pushed: false },
+    });
+    const { machines } = await Effect.runPromise(readFleet);
+    expect(machines).toMatchObject([
+      { machine: "box", nix: { inputs: 0, behind: [] }, comparison_errors: {} },
+    ]);
+    expect(requested.at(-1)).toBe("/lockfiles/box/nix");
+  });
+
+  test("fails on a failed font inventory when a machine reports fonts", async () => {
+    fleetWorker({ fonts: { postscript_names: [], unreadable: 0 } });
+    await expect(Effect.runPromise(readFleet)).rejects.toThrow("inventory down");
   });
 });
 
