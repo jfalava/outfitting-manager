@@ -36,35 +36,14 @@ function readIdentity(
   return { fingerprint, takeOver: header(TAKE_OVER_HEADER)?.trim() === "true" };
 }
 
-/**
- * Claim `machine` for this fingerprint when no machine holds it yet, or when the request takes it
- * over. Returns whether the fingerprint holds the ID afterwards. One shared token can still push as
- * anyone; this guards against two machines using one ID by mistake.
- */
-async function claimMachine(
-  env: Env,
-  machine: string,
-  { fingerprint, takeOver }: MachineIdentity,
-): Promise<boolean> {
-  await env.DB.prepare(
-    `INSERT INTO machine_fingerprints (machine, fingerprint)
-     VALUES (?, ?)
-     ON CONFLICT (machine) DO UPDATE SET
-       fingerprint = excluded.fingerprint,
-       claimed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-     WHERE ? = 1`,
-  )
-    .bind(machine, fingerprint, takeOver ? 1 : 0)
-    .run();
-  const holder = await env.DB.prepare(
-    `SELECT fingerprint
-       FROM machine_fingerprints
-      WHERE machine = ?`,
-  )
-    .bind(machine)
-    .first<FingerprintRow>();
-  return holder?.fingerprint === fingerprint;
-}
+const CLAIM_MACHINE_SQL = `INSERT INTO machine_fingerprints (machine, fingerprint)
+VALUES (?, ?)
+ON CONFLICT (machine) DO UPDATE SET
+  fingerprint = excluded.fingerprint,
+  claimed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+WHERE ? = 1`;
+
+const HOLDER_SQL = "SELECT fingerprint FROM machine_fingerprints WHERE machine = ?";
 
 type WriteDecision = { error: string } | { claim?: MachineIdentity };
 
@@ -86,15 +65,41 @@ function decideWrite(
 }
 
 /**
- * The response refusing this request's write to `machine`, or undefined when it may go ahead.
+ * Claim `machine` for this fingerprint and run `statements`, in one batch. Returns the statements'
+ * results, or undefined when another machine holds the ID.
+ */
+async function batchAfterClaim<Row>(
+  { DB }: Env,
+  machine: string,
+  { fingerprint, takeOver }: MachineIdentity,
+  statements: readonly D1PreparedStatement[],
+): Promise<D1Result<Row>[] | undefined> {
+  const [, holder, ...results] = await DB.batch<FingerprintRow & Row>([
+    DB.prepare(CLAIM_MACHINE_SQL).bind(machine, fingerprint, takeOver ? 1 : 0),
+    DB.prepare(HOLDER_SQL).bind(machine),
+    ...statements,
+  ]);
+  return holder?.results[0]?.fingerprint === fingerprint ? results : undefined;
+}
+
+/**
+ * Claim `machine` for this request's fingerprint when no machine holds it yet, or when the request
+ * takes it over, and run `statements` after the claim in the same D1 batch. Returns their results,
+ * or the response refusing the request. One shared token can still push as anyone; the claim guards
+ * against two machines using one ID by mistake.
+ *
+ * The statements run even when another machine holds the ID, so a write among them must check that
+ * the fingerprint it is given holds it.
+ *
  * Lockfile pushes pass `required: false`: a push without a fingerprint comes from a CLI released
  * before fingerprints, and every machine writes the fleet ID, so nobody claims it.
  */
-export async function refuseWrite(
+export async function claimedBatch<Row>(
   c: Context<AppEnv>,
   machine: string,
   required: boolean,
-): Promise<Response | undefined> {
+  statements: (fingerprint: string | null) => D1PreparedStatement[],
+): Promise<D1Result<Row>[] | Response> {
   const decision = decideWrite(
     readIdentity((name) => c.req.header(name)),
     machine,
@@ -103,17 +108,22 @@ export async function refuseWrite(
   if ("error" in decision) {
     return jsonEncoded(c, ErrorBody, { error: decision.error }, 400);
   }
-  if (decision.claim !== undefined && !(await claimMachine(c.env, machine, decision.claim))) {
-    return jsonEncoded(
+  const { claim } = decision;
+  if (claim === undefined) {
+    return c.env.DB.batch<Row>(statements(null));
+  }
+  const results = await batchAfterClaim<Row>(c.env, machine, claim, statements(claim.fingerprint));
+  return (
+    results ??
+    jsonEncoded(
       c,
       ErrorBody,
       {
         error: `Machine ID ${machine} belongs to another machine. If this machine was reinstalled, push again with --take-over.`,
       },
       409,
-    );
-  }
-  return undefined;
+    )
+  );
 }
 
 // Whether `machine`'s current lockfiles are exactly the JSON object of hashes by kind.

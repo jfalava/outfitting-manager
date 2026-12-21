@@ -1,6 +1,6 @@
 import { SHA256_HEX_PATTERN } from "@outfitting/contract";
 
-interface HeadRow {
+export interface HeadRow {
   hash: string;
 }
 
@@ -11,6 +11,8 @@ interface LockfileIdRow {
 interface PromotionInput {
   content: ArrayBuffer;
   hash: string;
+  /** The current hash, as read when the push was admitted. */
+  head: string | null;
   kind: string;
   machine: string;
   parentHash?: string;
@@ -79,28 +81,29 @@ export function parseIfMatch(value: string | undefined): string | undefined {
   return match[1];
 }
 
-async function currentHead(env: Env, machine: string, kind: string): Promise<string | null> {
-  const current = await env.DB.prepare(
-    `SELECT hash
-       FROM lockfile_heads
-      WHERE machine = ? AND kind = ?`,
-  )
-    .bind(machine, kind)
-    .first<HeadRow>();
-  return current?.hash ?? null;
+export function selectHead(env: Env, machine: string, kind: string): D1PreparedStatement {
+  return env.DB.prepare("SELECT hash FROM lockfile_heads WHERE machine = ? AND kind = ?").bind(
+    machine,
+    kind,
+  );
+}
+
+/** The hash `selectHead` read, or null when there is no current version. */
+export function headHash(read: D1Result<HeadRow> | undefined): string | null {
+  return read?.results[0]?.hash ?? null;
 }
 
 export async function storeAndPromote(
   env: Env,
-  { content, hash, kind, machine, parentHash, size }: PromotionInput,
+  { content, hash, head, kind, machine, parentHash, size }: PromotionInput,
 ): Promise<PromotionResult> {
-  if ((await currentHead(env, machine, kind)) === hash) {
+  if (head === hash) {
     return { status: "ok" };
   }
 
   await env.LOCKFILES.put(lockfileKey(machine, kind, hash), content);
   const parent = parentHash ?? null;
-  const results = await env.DB.batch([
+  const results = await env.DB.batch<HeadRow>([
     env.DB.prepare(
       `INSERT OR IGNORE INTO lockfiles (machine, kind, hash, size)
        SELECT ?, ?, ?, ?
@@ -120,16 +123,11 @@ export async function storeAndPromote(
       parent,
     ),
     env.DB.prepare(ADVANCE_HEAD_SQL).bind(machine, kind, hash, parent, machine, kind, parent),
+    selectHead(env, machine, kind),
   ]);
-  if (results[1]?.meta.changes === 1) {
-    return { status: "ok" };
-  }
-
-  const latestHash = await currentHead(env, machine, kind);
-  if (latestHash === hash) {
-    return { status: "ok" };
-  }
-  return { currentHash: latestHash, status: "stale" };
+  // The head is this hash when the batch promoted it, or when another push already had.
+  const latestHash = headHash(results.at(-1));
+  return latestHash === hash ? { status: "ok" } : { currentHash: latestHash, status: "stale" };
 }
 
 export async function deleteLockfileVersion(

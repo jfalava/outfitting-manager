@@ -10,13 +10,16 @@ import type { Context, Hono } from "hono";
 import { jsonEncoded } from "@/http";
 import {
   deleteLockfileVersion,
+  headHash,
   lockfileKey,
   parseIfMatch,
+  selectHead,
   sha256,
   SHA256_PATTERN,
   storeAndPromote,
 } from "@/lockfiles";
-import { refuseWrite } from "@/machines";
+import type { HeadRow } from "@/lockfiles";
+import { claimedBatch } from "@/machines";
 
 export interface AppEnv {
   Bindings: Env;
@@ -33,13 +36,14 @@ interface KindRow {
 }
 
 /**
- * The hash a push's If-Match header names, or the response refusing the push: a malformed header,
- * or a machine ID another fingerprint holds.
+ * The hash a push's If-Match header names and the current one, or the response refusing the push: a
+ * malformed header, or a machine ID another fingerprint holds.
  */
 async function admitPush(
   c: Context<AppEnv>,
   machine: string,
-): Promise<{ parentHash: string | undefined } | Response> {
+  kind: string,
+): Promise<{ head: string | null; parentHash: string | undefined } | Response> {
   let parentHash: string | undefined;
   try {
     parentHash = parseIfMatch(c.req.header("If-Match"));
@@ -53,17 +57,20 @@ async function admitPush(
       400,
     );
   }
-  return (await refuseWrite(c, machine, false)) ?? { parentHash };
+  const read = await claimedBatch<HeadRow>(c, machine, false, () => [
+    selectHead(c.env, machine, kind),
+  ]);
+  return read instanceof Response ? read : { head: headHash(read[0]), parentHash };
 }
 
 export function registerLockfileRoutes(app: Hono<AppEnv>): void {
   app.put("/lockfiles/:machine/:kind", async (c) => {
     const { kind, machine } = c.req.param();
-    const admitted = await admitPush(c, machine);
+    const admitted = await admitPush(c, machine, kind);
     if (admitted instanceof Response) {
       return admitted;
     }
-    const { parentHash } = admitted;
+    const { head, parentHash } = admitted;
 
     const content = await c.req.arrayBuffer();
     const hash = await sha256(content);
@@ -71,6 +78,7 @@ export function registerLockfileRoutes(app: Hono<AppEnv>): void {
     const result = await storeAndPromote(c.env, {
       content,
       hash,
+      head,
       kind,
       machine,
       parentHash,

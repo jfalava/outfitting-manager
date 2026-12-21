@@ -8,7 +8,7 @@
 type Hash = "h1" | "h2";
 type Head = Hash | "none";
 type Client = "a" | "b";
-type PushStep = "idle" | "put" | "batch" | "reread";
+type PushStep = "idle" | "put" | "batch";
 
 // D1: lockfile_heads, lockfiles rows, and KV blobs for this machine and kind.
 let head: Head = "none";
@@ -30,7 +30,8 @@ let versionHash: Hash = "h1";
 let machineStep: "idle" | "batch" = "idle";
 let machineHead: Head = "none";
 
-// storeAndPromote: currentHead(); return ok when it already equals the hash.
+// admitPush: claimedBatch() reads the head in the batch that claims the machine ID;
+// storeAndPromote returns ok when it already equals the hash.
 export const pushStart = (c: Client, hash: Hash, parent: Head) => {
   if (pushStep[c] !== "idle") {
     return;
@@ -53,7 +54,8 @@ export const pushPut = (c: Client) => {
 };
 
 // storeAndPromote: DB.batch of the lockfiles row, promotion, and head upsert,
-// each guarded by `parent IS NULL OR head = parent`.
+// each guarded by `parent IS NULL OR head = parent`, then a read of the head. The
+// response comes from that read: ok when the head is this hash, else 412 naming it.
 export const pushBatch = (c: Client) => {
   if (pushStep[c] !== "batch") {
     return;
@@ -61,16 +63,6 @@ export const pushBatch = (c: Client) => {
   if (pushParent[c] === "none" || head === pushParent[c]) {
     rows[pushHash[c]] = true;
     head = pushHash[c];
-    pushStep[c] = "idle";
-    return;
-  }
-  pushStep[c] = "reread";
-};
-
-// storeAndPromote: currentHead() after a batch that changed nothing; ok or 412.
-export const pushReread = (c: Client) => {
-  if (pushStep[c] !== "reread") {
-    return;
   }
   pushStep[c] = "idle";
 };
