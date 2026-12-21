@@ -1,5 +1,4 @@
 import cloudflare from "@cloudflare/oxlint-config";
-import { recommended } from "@effect/tsgo/oxlint-presets";
 import { defineConfig } from "oxlint";
 import type { DummyRule, DummyRuleMap, OxlintConfig } from "oxlint";
 
@@ -47,7 +46,7 @@ const builtinRules: DummyRuleMap = {
   "@nkzw/no-instanceof": "off",
   "unicorn/consistent-function-scoping": "off",
   "array-callback-return": "off",
-  // Contradicts effecttsgo/missing-return-yield-star (`return yield* failure` in
+  // Contradicts the Effect diagnostic missingReturnYieldStar (`return yield* failure` in
   // generators); exhaustive switches and return types are already checked by tsrs.
   "typescript/consistent-return": "off",
   "no-unused-vars": [
@@ -128,7 +127,6 @@ const { options: presetOptions, ...preset } = cloudflare;
 
 const plugins: NonNullable<OxlintConfig["plugins"]> = [
   ...(preset.plugins ?? []),
-  ...(recommended.plugins ?? []),
   "eslint",
   "typescript",
   "unicorn",
@@ -139,7 +137,6 @@ const plugins: NonNullable<OxlintConfig["plugins"]> = [
 
 const rules: DummyRuleMap = {
   ...preset.rules,
-  ...recommended.rules,
   ...builtinRules,
   ...antiSlopRules,
 };
@@ -154,8 +151,9 @@ const testStrictRules = [
   "typescript/only-throw-error",
 ].map((rule): [string, DummyRule] => [rule, rules[rule] ?? "off"]);
 
-// Shared application base for workspace configs: @cloudflare/oxlint-config, the
-// @effect/tsgo preset and this repo's rules, which win where they overlap.
+// Shared application base for workspace configs: @cloudflare/oxlint-config, the anti-slop
+// plugin and this repo's rules, which win where they overlap. Effect's own diagnostics run in
+// typecheck and `--type-check` through the base tsconfig's `@effect/language-service` entry.
 // Root-only options stay on the default export below so they do not propagate
 // through workspace imports.
 export const base = defineConfig({

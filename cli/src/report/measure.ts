@@ -122,10 +122,7 @@ export const measureBackups = (config: ManagerConfig, platform = process.platfor
         const states = yield* Effect.result(
           Effect.gen(function* () {
             return yield* (yield* Backup).status;
-          }).pipe(
-            // oxlint-disable-next-line effecttsgo/strict-effect-provide -- each profile needs its own settings layer.
-            Effect.provide(backupLive(profile)),
-          ),
+          }).pipe(Effect.provide(backupLive(profile))),
         );
         return Result.isSuccess(states)
           ? { profile, jobs: states.success.map(jobStatus) }

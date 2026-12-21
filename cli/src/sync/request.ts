@@ -103,7 +103,6 @@ export const requestEffect = Effect.fn("lockfiles.request")(function* (
   }).pipe(
     Effect.timeout(init.timeoutMs ?? 15_000),
     Effect.mapError(toError),
-    // oxlint-disable-next-line effecttsgo/strict-effect-provide -- also run outside the CLI root (update/nix/lock.ts); FetchHttpClient is stateless.
     Effect.provide(FetchHttpClient.layer),
   );
   if (response.ok) {

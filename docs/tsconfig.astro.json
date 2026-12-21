@@ -1,0 +1,14 @@
+{
+  // `typecheck` reads .astro files through the content mapper. It lives apart from
+  // tsconfig.json because oxlint's type-aware lint cannot pass `--runExternalCode` and
+  // rejects a tsconfig with `contentMappers`. `include` keeps the mapper to this package's own
+  // components: the ones @cloudflare/nimbus-docs ships do not type check on their own.
+  "extends": "./tsconfig.json",
+  "contentMappers": [
+    {
+      "package": "@astrojs/ts-content-mapper",
+      "extensions": [".astro"],
+      "include": ["src/**/*"]
+    }
+  ]
+}
