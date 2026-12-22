@@ -65,15 +65,19 @@ async function postscriptName(path: string): Promise<string | undefined> {
   }
 }
 
-/** Read names `READ_BATCH` files at a time. */
-async function postscriptNames(paths: ReadonlyArray<string>): Promise<Array<string | undefined>> {
+/** Read names `READ_BATCH` files at a time, until `signal` aborts. */
+async function postscriptNames(
+  paths: ReadonlyArray<string>,
+  signal: AbortSignal | undefined,
+): Promise<Array<string | undefined>> {
   const batches = Array.from({ length: Math.ceil(paths.length / READ_BATCH) }, (_, index) =>
     paths.slice(index * READ_BATCH, (index + 1) * READ_BATCH),
   );
-  return batches.reduce<Promise<Array<string | undefined>>>(
-    async (done, batch) => [...(await done), ...(await Promise.all(batch.map(postscriptName)))],
-    Promise.resolve([]),
-  );
+  return batches.reduce<Promise<Array<string | undefined>>>(async (done, batch) => {
+    const names = await done;
+    signal?.throwIfAborted();
+    return [...names, ...(await Promise.all(batch.map(postscriptName)))];
+  }, Promise.resolve([]));
 }
 
 /**
@@ -81,9 +85,9 @@ async function postscriptNames(paths: ReadonlyArray<string>): Promise<Array<stri
  * font files had no readable name. Installed fonts match the inventory by PostScript name, since
  * installers used whatever file names and folders they liked.
  */
-export async function installedFonts(directories: ReadonlyArray<string>) {
+export async function installedFonts(directories: ReadonlyArray<string>, signal?: AbortSignal) {
   const files = (await Promise.all(directories.map(fontFiles))).flat();
-  const names = await postscriptNames(files);
+  const names = await postscriptNames(files, signal);
   const readable = names.filter((name) => name !== undefined);
   return {
     postscriptNames: [...new Set(readable)].toSorted(),

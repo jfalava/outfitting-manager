@@ -1,7 +1,7 @@
 import type { KeyEvent } from "@opentui/core";
-import { Effect, Result } from "effect";
+import { Cause, Effect, Exit, FiberHandle, Result } from "effect";
 
-import { tryPromise } from "@/effect";
+import { toError, tryPromise } from "@/effect";
 import { errorMessage } from "@/errors";
 import { pullInventory } from "@/fonts/inventory";
 import type { InventorySnapshot } from "@/fonts/inventory";
@@ -187,6 +187,8 @@ interface PickedFolder {
 interface ScreenState {
   /** False until the inventory has been read once; then `snapshot` undefined means none is stored. */
   loaded: boolean;
+  /** Both sections are being read behind the screen. */
+  loading: boolean;
   snapshot: InventorySnapshot | undefined;
   /** PostScript names installed on this Mac or PC; undefined elsewhere, or when the scan failed. */
   installed: Set<string> | undefined;
@@ -212,6 +214,8 @@ interface ScreenState {
 interface Screen extends TerminalScreen {
   readonly view: ReturnType<typeof buildView>;
   readonly state: ScreenState;
+  /** The load behind the screen; it stops when the screen closes. */
+  readonly load: FiberHandle.FiberHandle;
 }
 
 const faces = (screen: Screen) => screen.state.snapshot?.inventory.faces ?? [];
@@ -239,7 +243,7 @@ function pickSummary(screen: Screen): string {
 function privateSummary(state: ScreenState): string {
   const inventory = state.snapshot?.inventory;
   if (!state.loaded) {
-    return "Inventory not loaded.";
+    return state.loading ? "Loading the inventory…" : "Inventory not loaded.";
   }
   if (inventory === undefined) {
     return "No private-fonts inventory is stored yet.";
@@ -297,6 +301,7 @@ function panelTitle(state: ScreenState): string {
     marks.size > 0 ? `${marks.size} marked` : "",
     state.view === "all" || state.pick !== undefined ? "" : `showing ${state.view}`,
     state.filter === "" ? "" : `filter "${state.filter}"`,
+    state.loading ? "updating" : "",
   ];
   return ` ${parts.filter((part) => part !== "").join(" · ")} `;
 }
@@ -363,25 +368,23 @@ function fontDirectories(): string[] | undefined {
  * Linux is not checked.
  */
 const scanInstalled = Effect.fn(function* (screen: Screen) {
-  report(screen, "");
   const directories = fontDirectories();
   if (directories === undefined) {
-    return true;
+    return;
   }
-  const scanned = yield* Effect.result(tryPromise(() => installedFonts(directories)));
+  const scanned = yield* Effect.result(
+    Effect.tryPromise({ try: (signal) => installedFonts(directories, signal), catch: toError }),
+  );
   if (Result.isFailure(scanned)) {
     screen.state.installed = undefined;
     report(screen, `Could not check installed fonts: ${errorMessage(scanned.failure)}`, true);
-    return true;
+    return;
   }
   screen.state.installed = new Set(scanned.success.postscriptNames);
-  return true;
 });
 
-/** Reads the inventory and reports why when it cannot; true when it loaded. */
+/** Reads the inventory and what is installed, and reports why when it cannot. */
 const loadInventory = Effect.fn(function* (screen: Screen) {
-  report(screen, "Loading the fonts inventory…");
-  render(screen);
   // Reading the inventory prompts for missing sync credentials, which would draw under the
   // screen; refuse instead and name the commands that store them.
   if ((yield* tryPromise(configuredCredentials)) === undefined) {
@@ -390,18 +393,18 @@ const loadInventory = Effect.fn(function* (screen: Screen) {
       "No sync Worker URL or token is stored. Run `outfitting-manager sync configure worker` and `sync configure token`, then press g.",
       true,
     );
-    return false;
+    return;
   }
   const loaded = yield* Effect.result(pullInventory);
   if (Result.isFailure(loaded)) {
     report(screen, `Could not read the fonts inventory: ${errorMessage(loaded.failure)}`, true);
-    return false;
+    return;
   }
   screen.state.loaded = true;
   screen.state.snapshot = loaded.success ?? undefined;
   const paths = new Set(faces(screen).map((face) => face.path));
   screen.state.marked = new Set([...screen.state.marked].filter((path) => paths.has(path)));
-  return yield* scanInstalled(screen);
+  yield* scanInstalled(screen);
 });
 
 const PUBLIC_PLATFORMS = { darwin: "macos", win32: "windows" } as const;
@@ -418,7 +421,6 @@ function publicPlatform(): "macos" | "windows" | undefined {
  */
 const loadPublic = Effect.fn(function* (screen: Screen) {
   const { state } = screen;
-  screen.status.phase("Loading fonts");
   const platform = publicPlatform();
   if (platform === undefined) {
     state.publicNote = "Only macOS and Windows profiles declare a fontget list.";
@@ -432,7 +434,9 @@ const loadPublic = Effect.fn(function* (screen: Screen) {
       : "This profile declares no fonts manifest in config.toml.";
     return;
   }
-  const installed = yield* Effect.result(tryPromise(installedFontgetFonts));
+  const installed = yield* Effect.result(
+    Effect.tryPromise({ try: (signal) => installedFontgetFonts(signal), catch: toError }),
+  );
   state.fontget = Result.isSuccess(installed) ? installed.success : undefined;
   state.publicNote = Result.isFailure(installed)
     ? `Could not ask fontget what is installed: ${errorMessage(installed.failure)}`
@@ -443,11 +447,27 @@ const loadPublic = Effect.fn(function* (screen: Screen) {
   state.publicMarked = new Set([...state.publicMarked].filter((id) => ids.has(id)));
 });
 
-const reload = (screen: Screen) =>
-  loadPublic(screen).pipe(
-    Effect.andThen(() => loadInventory(screen)),
-    Effect.as(false),
+/** Reads both sections behind the screen, which keeps its keys and what it shows until then. */
+const reload = Effect.fn(function* (screen: Screen) {
+  const { state } = screen;
+  report(screen, "");
+  state.loading = true;
+  yield* FiberHandle.run(
+    screen.load,
+    loadPublic(screen).pipe(
+      Effect.andThen(() => loadInventory(screen)),
+      Effect.exit,
+      Effect.map((loaded) => {
+        state.loading = false;
+        if (Exit.isFailure(loaded)) {
+          report(screen, `Could not load fonts: ${errorMessage(Cause.squash(loaded.cause))}`, true);
+        }
+        render(screen);
+      }),
+    ),
   );
+  return false;
+});
 
 /**
  * Runs `argv` on the plain terminal, then reloads both sections and reports how it ended. Resolves
@@ -459,13 +479,12 @@ const runAndReload = Effect.fn(function* (
   label: string,
   reportsStatus: boolean,
 ) {
+  // A load that ends now would draw over the command's output.
+  yield* FiberHandle.clear(screen.load);
   const code = yield* runAttached(screen, argv, { label, returnTo: "fonts", reportsStatus });
-  if (code === undefined) {
-    return code;
-  }
-  yield* loadPublic(screen);
-  // A failed reload keeps its own message; otherwise the command's outcome is the news.
-  if (yield* loadInventory(screen)) {
+  if (code !== undefined) {
+    yield* reload(screen);
+    // Stays unless the reload fails, which has its own message.
     report(screen, code === 0 ? `${label} finished.` : `${label} exited with ${code}.`, code !== 0);
   }
   return code;
@@ -572,6 +591,11 @@ function openPublish(screen: Screen) {
 function cycleView(screen: Screen) {
   return stay(() => {
     const { state } = screen;
+    const known = state.section === "public" ? state.fontget : state.installed;
+    if (state.loading && known === undefined) {
+      report(screen, "Installed fonts are still loading.");
+      return;
+    }
     if (state.section === "public" && state.fontget === undefined) {
       report(screen, state.publicNote || "fontget did not report installed fonts.", true);
       return;
@@ -830,8 +854,10 @@ export const fontsScreen = Effect.gen(function* () {
   const screen: Screen = {
     ...terminal,
     view: buildView(terminal),
+    load: yield* FiberHandle.make(),
     state: {
       loaded: false,
+      loading: false,
       snapshot: undefined,
       installed: undefined,
       view: "all",

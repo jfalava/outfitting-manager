@@ -61,9 +61,9 @@ const decodeExport = Schema.decodeUnknownSync(FontgetExport);
  * fontget is not on PATH. `fontget export` lists every installed font that matches its catalog,
  * whoever installed it. FontGet exits 0 on some failures, so a missing export file is an error.
  */
-export async function installedFontgetFonts(): Promise<
-  Map<string, ReadonlyArray<string>> | undefined
-> {
+export async function installedFontgetFonts(
+  signal?: AbortSignal,
+): Promise<Map<string, ReadonlyArray<string>> | undefined> {
   const fontget = Bun.which("fontget");
   if (fontget === null) {
     return undefined;
@@ -73,6 +73,7 @@ export async function installedFontgetFonts(): Promise<
     const file = join(directory, "fonts.json");
     const result = await runCommand(fontget, ["export", "--output", file, "--force"], {
       inherit: false,
+      signal,
     });
     if (result.code !== 0) {
       throw new Error(`fontget export exited with ${result.code}: ${result.stderr.trim()}`);
