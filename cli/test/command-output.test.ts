@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Writable } from "node:stream";
 
 import { createProgress } from "@jfalava/ui-effect-cli/progress";
@@ -48,3 +51,32 @@ test.skipIf(process.platform === "win32")(
     ).rejects.toThrow();
   },
 );
+
+// Callers clean up after the abort. Windows reports the process gone while it still holds its files,
+// so deleting the folder it runs in is the check there.
+test("aborting a command rejects once the command is gone, also one that ignores SIGTERM", async () => {
+  const abort = new AbortController();
+  const directory = await mkdtemp(join(tmpdir(), "outfitting-abort-"));
+  let pid = 0;
+  await expect(
+    runCommand(
+      process.execPath,
+      [
+        "-e",
+        'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000); console.error(process.pid)',
+      ],
+      {
+        cwd: directory,
+        inherit: false,
+        signal: abort.signal,
+        onStderrLine: (line) => {
+          pid = Number(line);
+          abort.abort();
+        },
+      },
+    ),
+  ).rejects.toThrow();
+  await rm(directory, { recursive: true });
+  expect(pid).toBeGreaterThan(0);
+  expect(() => process.kill(pid, 0)).toThrow("ESRCH");
+});

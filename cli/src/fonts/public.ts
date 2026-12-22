@@ -8,6 +8,7 @@ import { loadConfig } from "@/config/load";
 import { configuredProfile } from "@/config/profile";
 import { resolveOutfittingRepo } from "@/config/repo";
 import { toError, tryPromise } from "@/effect";
+import type { CliFailure } from "@/errors";
 import { runCommand } from "@/process/run";
 import { selectMacosByorProfile } from "@/source/contract";
 
@@ -86,9 +87,14 @@ export const installedFontgetFonts = Effect.suspend(() => {
   return Effect.acquireUseRelease(
     tryPromise(() => mkdtemp(join(tmpdir(), "outfitting-fontget-"))),
     (directory) =>
-      Effect.tryPromise({
-        try: (signal) => exportedFonts(fontget, directory, signal),
-        catch: toError,
+      Effect.callback<Map<string, ReadonlyArray<string>>, CliFailure>((resume, signal) => {
+        const settled = exportedFonts(fontget, directory, signal).then(
+          (fonts) => resume(Effect.succeed(fonts)),
+          (error: unknown) => resume(Effect.fail(toError(error))),
+        );
+        // An interrupted tryPromise would not wait for this, and Windows deletes no file that
+        // fontget still has open.
+        return Effect.promise(() => settled);
       }),
     (directory) => Effect.promise(() => rm(directory, { recursive: true, force: true })),
   );

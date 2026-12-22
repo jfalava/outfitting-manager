@@ -14,7 +14,7 @@ export interface RunCommandOptions {
   onStderrLine?: (line: string) => void;
   /** With inherit false, write this to stdin and close it; stdin is empty otherwise. */
   input?: string;
-  /** Kills the command and rejects when it aborts. */
+  /** Kills the command when it aborts, and rejects once the command is gone. */
   signal?: AbortSignal | undefined;
 }
 
@@ -26,6 +26,7 @@ export interface RunCommandResult {
 
 interface ChildProcessEvents {
   on(event: "error", listener: (error: Error) => void): void;
+  on(event: "exit", listener: () => void): void;
   on(event: "close", listener: (code: number | null) => void): void;
 }
 
@@ -47,13 +48,15 @@ export function runCommand(
 ): Promise<RunCommandResult> {
   const inherit = options.inherit !== false;
   return new Promise((resolve, reject) => {
-    // SAFETY: a ChildProcess emits `error` and `close` with these arguments; the overloads
-    // only name the two events this function listens to.
+    // SAFETY: a ChildProcess emits these events with these arguments; the overloads
+    // only name the events this function listens to.
     const child = spawn(command, [...args], {
       cwd: options.cwd,
       env: options.env ?? process.env,
       stdio: stdioFor(inherit, options.input),
       signal: options.signal,
+      // A command can ignore SIGTERM, and an abort waits for its exit.
+      killSignal: "SIGKILL",
     }) as ReturnType<typeof spawn> & ChildProcessEvents;
     // stdin is a pipe only when there is input to write.
     child.stdin?.end(options.input);
@@ -88,7 +91,12 @@ export function runCommand(
       // What the command started can hold these open after it, which would keep this process alive.
       child.stdout?.destroy();
       child.stderr?.destroy();
-      reject(error);
+      if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) {
+        reject(error);
+        return;
+      }
+      // Windows deletes no file that a running process has open, so the caller can clean up only now.
+      child.on("exit", () => reject(error));
     };
     child.on("error", abandon);
     // An abort emits `error` only while the command itself runs, not while its output is still held.
