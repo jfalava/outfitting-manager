@@ -1,9 +1,10 @@
 import { hostname } from "node:os";
 
 import type { KeyEvent, StyledText, TextChunk, TextRenderable } from "@opentui/core";
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 
 import { tryPromise } from "@/effect";
+import { errorMessage } from "@/errors";
 import { hostPlatform } from "@/platform";
 import {
   commandArguments,
@@ -21,6 +22,7 @@ import {
   buildInput,
   buildPanel,
   buildPrompt,
+  cancellable,
   mountColumn,
   openScreen,
   routeInput,
@@ -28,6 +30,8 @@ import {
   runScreen,
 } from "@/tui/screen";
 import type { TerminalScreen } from "@/tui/screen";
+import { suggestionsFor } from "@/tui/suggestions";
+import type { Suggestion } from "@/tui/suggestions";
 import { selfInvocation } from "@/upgrade/platform";
 
 /** Columns of the name in every list; what follows it starts at the same place. */
@@ -143,6 +147,16 @@ function buildView(terminal: TerminalScreen) {
   };
 }
 
+interface PickList {
+  readonly choices: ReadonlyArray<Suggestion>;
+  /** Any other value works too, so the last row starts typing one. */
+  readonly open: boolean;
+  /** The row under the cursor. */
+  row: number;
+}
+
+const pickRows = (pick: PickList) => pick.choices.length + (pick.open ? 1 : 0);
+
 /** A command's form while it is open. */
 interface Form {
   readonly node: CommandNode;
@@ -151,8 +165,8 @@ interface Form {
   row: number;
   /** The value before typing began, which esc brings back; undefined while nothing is typed. */
   before: string | undefined;
-  /** The choices for the field under the cursor, while they are open. */
-  pick: { readonly choices: ReadonlyArray<string>; row: number } | undefined;
+  /** The values to pick from for the field under the cursor, while they are open. */
+  pick: PickList | undefined;
 }
 
 interface ScreenState {
@@ -188,6 +202,7 @@ const isOpen = ({ state }: Screen, node: CommandNode) =>
 const fieldAt = (form: Form): Field | undefined => form.node.fields[form.row];
 const shorten = (text: string, width: number) =>
   text.length > width ? `${text.slice(0, Math.max(0, width - 1))}…` : text;
+const roomAfterName = (screen: Screen) => screen.renderer.width - NAME_WIDTH - ROW_MARGIN;
 const count = (total: number) => `${total} command${total === 1 ? "" : "s"}`;
 
 function report(screen: Screen, message: string, failed = false) {
@@ -218,7 +233,7 @@ function renderList(screen: Screen) {
   const { accent, muted, plain, strong, row } = painter(screen);
   const nodes = shown(screen);
   const cursor = cursorRow(screen);
-  const room = screen.renderer.width - NAME_WIDTH - ROW_MARGIN;
+  const room = roomAfterName(screen);
   view.list.title =
     state.filter.trim() === ""
       ? " Commands "
@@ -301,13 +316,23 @@ function renderForm(screen: Screen, form: Form) {
   )}`;
 }
 
-function renderPick(screen: Screen, form: Form, pick: NonNullable<Form["pick"]>) {
+function renderPick(screen: Screen, form: Form, pick: PickList) {
   const { view } = screen;
-  const { plain, row } = painter(screen);
+  const { accent, muted, plain, row } = painter(screen);
+  const room = roomAfterName(screen);
   view.side.title = ` ${form.node.path} · pick ${fieldAt(form)?.label} `;
-  view.rows.fit(pick.choices.length);
+  view.rows.fit(pickRows(pick));
   view.rows.draw(
-    pick.choices.map((choice, index) => row(index === pick.row, [plain(choice)], [])),
+    [
+      ...pick.choices.map(({ value, note }, index) =>
+        row(
+          index === pick.row,
+          [plain(shorten(value, NAME_WIDTH - 2))],
+          [(index === pick.row ? plain : muted)(shorten(note, room))],
+        ),
+      ),
+      ...(pick.open ? [row(pick.row === pick.choices.length, [accent("Type a value")], [])] : []),
+    ],
     pick.row,
   );
   view.detail.content = fieldAt(form)?.description ?? "";
@@ -404,7 +429,7 @@ function move(screen: Screen, step: number) {
   const { form } = screen.state;
   report(screen, "");
   if (form?.pick !== undefined) {
-    form.pick.row = clamp(form.pick.row + step, form.pick.choices.length);
+    form.pick.row = clamp(form.pick.row + step, pickRows(form.pick));
   } else if (form !== undefined) {
     form.row = clamp(form.row + step, form.node.fields.length + 1);
   } else {
@@ -548,6 +573,42 @@ const run = Effect.fn(function* (screen: Screen, form: Form) {
   return closes;
 });
 
+/** Opens the values to pick from, with the cursor on the one the field holds. */
+function openPick(form: Form, field: Field, pick: Omit<PickList, "row">) {
+  const held = form.values.get(field.label);
+  form.pick = {
+    ...pick,
+    row: Math.max(
+      0,
+      pick.choices.findIndex(({ value }) => value === held),
+    ),
+  };
+}
+
+/** Offers the values this machine knows for the field, or starts typing when it knows none. */
+const suggest = Effect.fn(function* (screen: Screen, form: Form, field: Field) {
+  const lookup = suggestionsFor(form.node, field, form.values);
+  if (lookup !== undefined) {
+    report(screen, `Looking up ${field.label}… esc stops it.`);
+    render(screen);
+    screen.status.phase(`Looking up ${field.label}`);
+    const found = yield* cancellable(screen, Effect.result(lookup));
+    report(screen, "");
+    if (found === undefined) {
+      return;
+    }
+    if (Result.isSuccess(found) && found.success.length > 0) {
+      openPick(form, field, { choices: found.success, open: true });
+      return;
+    }
+    if (Result.isFailure(found)) {
+      const reason = errorMessage(found.failure).trim().split("\n", 1)[0]!.replace(/[.]?$/, ".");
+      report(screen, `${reason} Type a value instead.`);
+    }
+  }
+  startTyping(screen, form, field);
+});
+
 /** Enter in a form: runs the command, flips a toggle, opens the choices or starts typing. */
 const activate = Effect.fn(function* (screen: Screen, form: Form) {
   const field = fieldAt(form);
@@ -560,17 +621,27 @@ const activate = Effect.fn(function* (screen: Screen, form: Form) {
       form.values.set(field.label, "true");
     }
   } else if (field.type === "choice") {
-    const row = field.choices.indexOf(form.values.get(field.label) ?? "");
-    form.pick = { choices: field.choices, row: Math.max(0, row) };
+    openPick(form, field, {
+      choices: field.choices.map((value) => ({ value, note: "" })),
+      open: false,
+    });
   } else {
-    startTyping(screen, form, field);
+    yield* suggest(screen, form, field);
   }
   return false;
 });
 
-function pickCurrent(form: Form, pick: NonNullable<Form["pick"]>) {
-  form.values.set(fieldAt(form)!.label, pick.choices[pick.row]!);
+function pickCurrent(screen: Screen, form: Form, pick: PickList) {
+  const field = fieldAt(form)!;
+  const choice = pick.choices[pick.row];
   form.pick = undefined;
+  if (choice === undefined) {
+    startTyping(screen, form, field);
+    return;
+  }
+  for (const [label, value] of Object.entries({ ...choice.also, [field.label]: choice.value })) {
+    form.values.set(label, value);
+  }
   nextRow(form);
 }
 
@@ -631,7 +702,7 @@ const onFormKey = Effect.fn(function* (screen: Screen, form: Form, name: string)
     if (form.pick === undefined) {
       return yield* activate(screen, form);
     }
-    pickCurrent(form, form.pick);
+    pickCurrent(screen, form, form.pick);
   } else if (name === "escape") {
     if (form.pick === undefined) {
       screen.state.form = undefined;

@@ -177,6 +177,21 @@ export const runScreen = <E, R>(
     }
   });
 
+/** Runs `work` while the screen stays up. Esc or Ctrl-C stops it, which resolves to undefined. */
+export const cancellable = <A, E, R>(screen: TerminalScreen, work: Effect.Effect<A, E, R>) => {
+  const cancelled = Effect.gen(function* () {
+    let stop = false;
+    while (!stop) {
+      stop = ScreenEvent.$match(yield* Queue.take(screen.events), {
+        Key: ({ key }) => key.name === "escape" || (key.ctrl && key.name === "c"),
+        Submit: () => false,
+      });
+    }
+    return undefined;
+  });
+  return Effect.raceFirst(work, cancelled);
+};
+
 /** Waits for Enter on the plain terminal, so a command's output stays readable until then. */
 async function waitForEnter(returnTo: string): Promise<void> {
   const reader = createInterface({ input: process.stdin, output: process.stdout });

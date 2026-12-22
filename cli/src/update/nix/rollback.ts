@@ -52,7 +52,8 @@ function generationNumber(entry: string, profile: string): number | undefined {
   return match?.[1] === profile ? Number(match[2]) : undefined;
 }
 
-async function systemGenerations(systemProfile: string) {
+/** The generations of `systemProfile`, newest first, and the number it points at. */
+export async function systemGenerations(systemProfile: string) {
   const name = basename(systemProfile);
   const generations = (await readdir(dirname(systemProfile)))
     .flatMap((entry) => {
