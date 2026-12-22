@@ -43,7 +43,7 @@ outfitting-manager debug output fonts publish
 outfitting-manager debug output apply --platform windows
 ```
 
-Choose `macos`, `linux`, or `windows` with `--platform`, regardless of the host. This changes sample data only. The default is the entrypoint's platform. Previews show representative output, not every flag combination or third-party package-manager transcript. Tables, diff reports, backup JSON, schedule XML, and other shared reports use production printers; short transcripts use the shared UI helpers. Preview labels go to stderr so an individual JSON, XML, or path preview keeps its stdout format.
+Choose `macos`, `linux`, `nixos`, or `windows` with `--platform`, regardless of the host. This changes sample data only. The default is the entrypoint's platform. Previews show representative output, not every flag combination or third-party package-manager transcript. Tables, diff reports, backup JSON, schedule XML, and other shared reports use production printers; short transcripts use the shared UI helpers. Preview labels go to stderr so an individual JSON, XML, or path preview keeps its stdout format.
 
 Use `--state success`, `empty`, `error`, `blocked`, or `cancelled`. Success is the default. Only commands with a meaningful no-change or no-data case offer `empty`; the listing identifies them. Families and `all` support success galleries. An empty gallery requires every selected command to support that state. Select a single command for the other states.
 

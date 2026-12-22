@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { makeMacosRootCommand } from "@/cli";
 import { makeLinuxRootCommand } from "@/cli/linux";
+import { makeNixosRootCommand } from "@/cli/nixos";
 import { makeWindowsRootCommand } from "@/cli/windows";
 
 const execFileAsync = promisify(execFile);
@@ -77,6 +78,7 @@ const relatedNames = (output: string) =>
 describe.each([
   ["linux", makeLinuxRootCommand],
   ["macos", makeMacosRootCommand],
+  ["nixos", makeNixosRootCommand],
   ["windows", makeWindowsRootCommand],
 ] as const)("%s command help", (_platform, makeRoot) => {
   const root = guarded(makeRoot("1.0.0"));
@@ -125,7 +127,7 @@ test("the upgrade alias shows self-update help", async () => {
   expect(stdout).toContain("USAGE\n  outfitting-manager self-update ");
 });
 
-test.each(["index.ts", "index.macos.ts", "index.windows.ts"])(
+test.each(["index.ts", "index.macos.ts", "index.nixos.ts", "index.windows.ts"])(
   "%s prints root help without configured state",
   async (entry) => {
     const { stdout, stderr } = await execFileAsync(

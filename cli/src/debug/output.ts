@@ -533,6 +533,27 @@ function platformPreviews(platform: HostPlatform): OutputPreview[] {
       ),
     );
   }
+  if (platform === "nixos") {
+    const system = "/nix/store/7z6x-nixos-system-preview";
+    previews.push(
+      sample("nix rollback", (_empty, delay) =>
+        Effect.gen(function* () {
+          yield* lines(ui.heading("Switching to system generation 41…"), ui.muted(system));
+          yield* activity("Rolling back", delay);
+          yield* lines(ui.success("Rolled back to system generation 41."));
+        }),
+      ),
+      sample("nix mark-safe", () =>
+        lines(
+          ui.heading("Marking the running system safe…"),
+          ui.success(`Marked safe: ${system}`),
+          ui.muted(
+            "The next system switch adds it to the boot menu as NixOS - Profile 'outfitting_safe'.",
+          ),
+        ),
+      ),
+    );
+  }
   if (platform === "macos") {
     previews.push(
       sample("homebrew inventory", (_empty, delay) =>
