@@ -15,7 +15,7 @@ import { formatAge } from "@/report/display";
 import { readStatus } from "@/report/fleet";
 import { backupPlatformFor, profileNames } from "@/source/contract";
 import { KNOWN_LOCKFILE_KINDS } from "@/sync/files";
-import { configuredCredentials } from "@/sync/keychain";
+import { savedCredentials } from "@/sync/keychain";
 import type { CommandNode, Field, FieldValues } from "@/tui/command-tree";
 import { NIXOS_SYSTEM_PROFILE } from "@/update/nix/activate";
 import { formatBytes } from "@/update/nix/progress";
@@ -30,8 +30,9 @@ export interface Suggestion {
 }
 
 const plain = (value: string): Suggestion => ({ value, note: "" });
-const age = (now: number, time: DateTime.Utc) => formatAge(now - DateTime.toEpochMillis(time));
-const size = (of: { readonly files: number; readonly bytes: number }) =>
+export const age = (now: number, time: DateTime.Utc) =>
+  formatAge(now - DateTime.toEpochMillis(time));
+export const size = (of: { readonly files: number; readonly bytes: number }) =>
   `${of.files.toLocaleString("en-US")} files, ${formatBytes(of.bytes)}`;
 
 /** Runs `lookup` for the backup profile the form names, or the configured one. */
@@ -103,12 +104,7 @@ const snapshots = Effect.fn(function* (values: FieldValues) {
 });
 
 const machines = Effect.gen(function* () {
-  // Reading credentials the usual way asks for missing ones, which would draw under the screen.
-  const credentials = yield* tryPromise(configuredCredentials);
-  if (credentials === undefined) {
-    return yield* new CliFailure({ message: "No sync Worker URL or token is stored." });
-  }
-  const status = yield* readStatus(credentials);
+  const status = yield* readStatus(yield* savedCredentials);
   const now = DateTime.toEpochMillis(yield* DateTime.now);
   return status.machines.map(({ machine, sections }): Suggestion => {
     const section = sections["machine"];

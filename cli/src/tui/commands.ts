@@ -1,7 +1,7 @@
 import { hostname } from "node:os";
 
-import type { KeyEvent, StyledText, TextChunk, TextRenderable } from "@opentui/core";
-import { Effect, Result } from "effect";
+import type { KeyEvent, TextChunk } from "@opentui/core";
+import { Cause, Effect, Exit, FiberMap, Result } from "effect";
 
 import { tryPromise } from "@/effect";
 import { errorMessage } from "@/errors";
@@ -17,7 +17,12 @@ import {
   visibleNodes,
 } from "@/tui/command-tree";
 import type { CommandNode, Field } from "@/tui/command-tree";
+import { buildOverviewPanels, overviewCursor } from "@/tui/overview-panels";
+import type { OverviewState } from "@/tui/overview-panels";
+import { OVERVIEWS } from "@/tui/overviews";
+import type { OverviewName } from "@/tui/overviews";
 import { completeDirectory, fitLine } from "@/tui/paths";
+import { buildRows, NAME_WIDTH, painter, ROW_MARGIN, shorten } from "@/tui/rows";
 import {
   buildInput,
   buildPanel,
@@ -34,57 +39,9 @@ import { suggestionsFor } from "@/tui/suggestions";
 import type { Suggestion } from "@/tui/suggestions";
 import { selfInvocation } from "@/upgrade/platform";
 
-/** Columns of the name in every list; what follows it starts at the same place. */
-const NAME_WIDTH = 28;
-/** Columns around a row's text: margins, borders, padding, the cursor and the scroll bar. */
-const ROW_MARGIN = 9;
+/** The screens Tab goes through, in order. */
+const TABS = ["Commands", "Fleet", "Backups"] as const;
 const WINDOWS = process.platform === "win32";
-
-/** A scrolling list of styled rows that keeps the row under the cursor in view. */
-function buildRows({ tui, renderer, palette }: TerminalScreen) {
-  const box = new tui.ScrollBoxRenderable(renderer, {
-    flexGrow: 1,
-    minHeight: 1,
-  });
-  box.focusable = false;
-  const rows: TextRenderable[] = [];
-  return {
-    box,
-    /** As tall as `lines` rows when there is room; the box scrolls when there is not. */
-    fit(lines: number) {
-      box.height = lines;
-      // OpenTUI stops a box from shrinking when its height is set.
-      box.flexShrink = 1;
-    },
-    draw(lines: ReadonlyArray<StyledText>, cursor: number) {
-      while (rows.length > lines.length) {
-        rows.pop()!.destroy();
-      }
-      while (rows.length < lines.length) {
-        const row = new tui.TextRenderable(renderer, {
-          width: "100%",
-          height: 1,
-          wrapMode: "none",
-        });
-        rows.push(row);
-        box.add(row);
-      }
-      for (const [index, row] of rows.entries()) {
-        const selected = index === cursor;
-        const { chunks } = lines[index]!;
-        // A text paints its background only behind characters, so spaces fill the cursor's row.
-        row.content = new tui.StyledText(
-          selected ? [...chunks, tui.fg(palette.text)(" ".repeat(renderer.width))] : chunks,
-        );
-        row.bg = selected ? palette.cursorBg : "transparent";
-      }
-      const current = rows[cursor];
-      if (current !== undefined) {
-        box.scrollChildIntoView(current);
-      }
-    },
-  };
-}
 
 function buildView(terminal: TerminalScreen) {
   const { tui, renderer, palette } = terminal;
@@ -125,15 +82,26 @@ function buildView(terminal: TerminalScreen) {
     side.add(part);
   }
 
+  const overview = buildOverviewPanels(terminal);
   const status = line();
   const hints = line();
   const { promptLabel, input: filter, promptRow } = buildPrompt(terminal);
   promptLabel.content = "Filter: ";
-  mountColumn(terminal, [header, list, side, status, hints, promptRow]);
+  mountColumn(terminal, [
+    header,
+    list,
+    overview.list,
+    overview.detail,
+    side,
+    status,
+    hints,
+    promptRow,
+  ]);
   return {
     header,
     list,
     nodes,
+    overview,
     side,
     rows,
     field,
@@ -171,6 +139,8 @@ interface Form {
 
 interface ScreenState {
   readonly nodes: ReadonlyArray<CommandNode>;
+  tab: (typeof TABS)[number];
+  readonly overviews: Record<OverviewName, OverviewState>;
   /** Paths of the open groups. */
   readonly opened: Set<string>;
   filter: string;
@@ -187,6 +157,8 @@ interface ScreenState {
 interface Screen extends TerminalScreen {
   readonly view: ReturnType<typeof buildView>;
   readonly state: ScreenState;
+  /** The overviews being read; they stop when the screen closes. */
+  readonly reads: FiberMap.FiberMap<OverviewName>;
 }
 
 const shown = ({ state }: Screen) => visibleNodes(state.nodes, state.opened, state.filter);
@@ -200,32 +172,12 @@ const isGroup = (node: CommandNode) => node.children.length > 0;
 const isOpen = ({ state }: Screen, node: CommandNode) =>
   isGroup(node) && (state.filter.trim() !== "" || state.opened.has(node.path));
 const fieldAt = (form: Form): Field | undefined => form.node.fields[form.row];
-const shorten = (text: string, width: number) =>
-  text.length > width ? `${text.slice(0, Math.max(0, width - 1))}…` : text;
 const roomAfterName = (screen: Screen) => screen.renderer.width - NAME_WIDTH - ROW_MARGIN;
 const count = (total: number) => `${total} command${total === 1 ? "" : "s"}`;
 
 function report(screen: Screen, message: string, failed = false) {
   screen.state.message = message;
   screen.state.failed = failed;
-}
-
-/** Styled rows in the screen's palette: a cursor column, a padded name, then the rest. */
-function painter({ tui, palette }: Screen) {
-  const accent = (text: string) => tui.fg(palette.accent)(text);
-  const muted = (text: string) => tui.fg(palette.muted)(text);
-  const plain = (text: string) => tui.fg(palette.text)(text);
-  return {
-    accent,
-    muted,
-    plain,
-    strong: (text: string) => tui.bold(plain(text)),
-    row: (selected: boolean, name: ReadonlyArray<TextChunk>, rest: ReadonlyArray<TextChunk>) => {
-      const width = name.reduce((sum, chunk) => sum + chunk.text.length, 0);
-      const padding = " ".repeat(Math.max(1, NAME_WIDTH - width));
-      return new tui.StyledText([accent(selected ? "▶ " : "  "), ...name, plain(padding), ...rest]);
-    },
-  };
 }
 
 function renderList(screen: Screen) {
@@ -257,10 +209,22 @@ function renderList(screen: Screen) {
   );
 }
 
+/** The overview screen that is open, or undefined on the command list. */
+function openOverview({ state }: Screen) {
+  return state.tab === "Commands"
+    ? undefined
+    : { name: state.tab, held: state.overviews[state.tab] };
+}
+
+function selectedRow(screen: Screen) {
+  const held = openOverview(screen)?.held;
+  return held?.overview?.rows[overviewCursor(held)];
+}
+
 /** What the command or group under the cursor is, before it is opened. */
 function renderPreview(screen: Screen) {
   const { view } = screen;
-  const node = current(screen);
+  const node = screen.state.tab === "Commands" ? current(screen) : undefined;
   view.side.visible = node !== undefined;
   view.rows.box.visible = false;
   view.command.visible = false;
@@ -373,17 +337,57 @@ function listHints(screen: Screen): string {
           ? "enter first match"
           : `enter ${isOpen(screen, node) ? "close" : "expand"}`,
     filtered ? "esc clear filter" : (node?.depth ?? 0) > 0 ? "← close group" : "",
+    "tab fleet and backups",
     "q quit",
   ]
     .filter((hint) => hint !== "")
     .join(" · ");
 }
 
+function overviewHints(screen: Screen): string {
+  const row = selectedRow(screen);
+  return [
+    ...(row === undefined ? [] : ["↑↓ move", "pgup pgdn scroll"]),
+    ...(row?.shortcuts ?? []).map(({ key, label }) => `${key} ${label}`),
+    "tab next screen",
+    "q quit",
+  ].join(" · ");
+}
+
+function renderHeader(screen: Screen) {
+  const { tui, view, state } = screen;
+  const { accent, muted } = painter(screen);
+  const tabs = TABS.map((tab) =>
+    tab === state.tab ? tui.bold(accent(`[${tab}]`)) : muted(` ${tab} `),
+  );
+  const host = `${hostPlatform()} · ${hostname()} · ${count(runnable(state.nodes).length)}`;
+  view.header.content = new tui.StyledText([
+    tui.bold(accent("Outfitting Manager")),
+    muted("  "),
+    ...tabs,
+    muted(`  ${host}`),
+  ]);
+}
+
+/** Draws the screen Tab is on: the command list, or an overview and what is selected in it. */
+function renderTab(screen: Screen) {
+  const { view, state } = screen;
+  const open = openOverview(screen);
+  view.list.visible = open === undefined;
+  view.overview.list.visible = open !== undefined;
+  view.overview.detail.visible = false;
+  if (open === undefined) {
+    renderList(screen);
+  } else {
+    view.overview.draw(open.name, open.held, state.form !== undefined);
+  }
+}
+
 function render(screen: Screen) {
-  const { tui, palette, view, state } = screen;
+  const { palette, view, state } = screen;
   const { form } = state;
-  view.header.content = tui.t`${tui.bold(tui.fg(palette.accent)("Outfitting Manager"))}  ${tui.fg(palette.muted)(`${hostPlatform()} · ${hostname()} · ${count(runnable(state.nodes).length)}`)}`;
-  renderList(screen);
+  renderHeader(screen);
+  renderTab(screen);
   view.side.borderColor = form === undefined ? palette.muted : palette.accent;
   if (form === undefined) {
     renderPreview(screen);
@@ -400,7 +404,12 @@ function render(screen: Screen) {
   view.extra.visible = form === undefined;
   view.status.content = state.message;
   view.status.fg = state.failed ? palette.error : palette.muted;
-  view.hints.content = form === undefined ? listHints(screen) : formHints(form);
+  view.hints.content =
+    form !== undefined
+      ? formHints(form)
+      : state.tab === "Commands"
+        ? listHints(screen)
+        : overviewHints(screen);
   view.hints.visible = !state.filtering;
   view.promptRow.visible = state.filtering;
   focusInput(screen);
@@ -425,13 +434,57 @@ function focusInput({ view, state }: Screen) {
 
 const clamp = (value: number, length: number) => Math.min(Math.max(value, 0), length - 1);
 
+/** Reads an overview again behind the screen, which keeps the rows it has until then. */
+const read = Effect.fn(function* (screen: Screen, name: OverviewName) {
+  const { overviews } = screen.state;
+  overviews[name] = { ...overviews[name], loading: true };
+  yield* FiberMap.run(
+    screen.reads,
+    name,
+    Effect.exit(OVERVIEWS[name]).pipe(
+      Effect.map((found) => {
+        overviews[name] = {
+          loading: false,
+          cursor: overviews[name].cursor,
+          ...(Exit.isSuccess(found)
+            ? { overview: found.value, error: "" }
+            : { overview: undefined, error: errorMessage(Cause.squash(found.cause)).trim() }),
+        };
+        render(screen);
+      }),
+    ),
+  );
+});
+
+const readOpen = (screen: Screen) => {
+  const open = openOverview(screen);
+  return open === undefined ? Effect.void : read(screen, open.name);
+};
+
+const changeTab = (screen: Screen, step: number) => {
+  const { state } = screen;
+  state.tab = TABS[(TABS.indexOf(state.tab) + step + TABS.length) % TABS.length]!;
+  report(screen, "");
+  return readOpen(screen);
+};
+
+function moveInOverview(screen: Screen, name: OverviewName, step: number) {
+  const { overviews } = screen.state;
+  const held = overviews[name];
+  const rows = held.overview?.rows ?? [];
+  const cursor = rows[clamp(overviewCursor(held) + step, rows.length)]?.name ?? held.cursor;
+  overviews[name] = { ...held, cursor };
+}
+
 function move(screen: Screen, step: number) {
-  const { form } = screen.state;
+  const { form, tab } = screen.state;
   report(screen, "");
   if (form?.pick !== undefined) {
     form.pick.row = clamp(form.pick.row + step, pickRows(form.pick));
   } else if (form !== undefined) {
     form.row = clamp(form.row + step, form.node.fields.length + 1);
+  } else if (tab !== "Commands") {
+    moveInOverview(screen, tab, step);
   } else {
     const nodes = shown(screen);
     screen.state.cursor = nodes[clamp(cursorRow(screen) + step, nodes.length)]?.path ?? "";
@@ -447,9 +500,10 @@ function reveal({ state }: Screen, path: string) {
   }
 }
 
-function openForm(screen: Screen, node: CommandNode) {
+/** Opens a command's form, with `preset` or else what was last typed in it. */
+function openForm(screen: Screen, node: CommandNode, preset?: ReadonlyMap<string, string>) {
   const { state } = screen;
-  const values = state.drafts.get(node.path) ?? new Map<string, string>();
+  const values = new Map(preset ?? state.drafts.get(node.path));
   state.drafts.set(node.path, values);
   report(screen, "");
   state.form = {
@@ -558,11 +612,14 @@ const run = Effect.fn(function* (screen: Screen, form: Form) {
   const label = `outfitting-manager ${node.path}`;
   // This process keeps running the old version, so a finished update ends it.
   const closes = node.path === "self-update";
+  // A read that ends now would draw over the command's output.
+  yield* FiberMap.clear(screen.reads);
   const code = yield* runAttached(
     screen,
     [...selfInvocation(), ...commandArguments(node, values, WINDOWS)],
     { label, returnTo: "Outfitting Manager", reportsStatus: true, closes },
   );
+  yield* readOpen(screen);
   if (code !== 0) {
     report(screen, `${label} exited with ${code}.`, true);
     return false;
@@ -697,6 +754,20 @@ function onListKey(screen: Screen, name: string) {
   return name === "q";
 }
 
+/** Keys of an overview: the ones its selected row offers, each with a form to check first. */
+function onOverviewKey(screen: Screen, name: string) {
+  const { nodes } = screen.state;
+  if (name === "pageup" || name === "pagedown") {
+    screen.view.overview.scroll(name === "pageup" ? -10 : 10);
+  }
+  const shortcut = selectedRow(screen)?.shortcuts.find(({ key }) => key === name);
+  const node = runnable(nodes).find(({ path }) => path === shortcut?.command);
+  if (shortcut !== undefined && node !== undefined) {
+    openForm(screen, node, new Map(Object.entries(shortcut.values)));
+  }
+  return name === "q";
+}
+
 const onFormKey = Effect.fn(function* (screen: Screen, form: Form, name: string) {
   if (ENTER.has(name)) {
     if (form.pick === undefined) {
@@ -738,21 +809,28 @@ const onTypingKey = Effect.fn(function* (screen: Screen, name: string) {
 const isTyping = ({ state }: Screen) => state.filtering || state.form?.before !== undefined;
 
 const onKey = Effect.fn(function* (screen: Screen, key: KeyEvent) {
-  const { form } = screen.state;
+  const { form, tab } = screen.state;
   if (key.ctrl) {
     return key.name === "c";
   }
   if (isTyping(screen)) {
     return yield* onTypingKey(screen, key.name);
   }
+  const overview = form === undefined && tab !== "Commands";
   const step = STEPS.get(key.name);
-  if (step !== undefined) {
+  // An overview has few rows and long reports, so paging scrolls the report.
+  if (step !== undefined && !(overview && key.name.startsWith("page"))) {
     move(screen, step);
     return false;
   }
-  return form === undefined
-    ? onListKey(screen, key.name)
-    : yield* onFormKey(screen, form, key.name);
+  if (form !== undefined) {
+    return yield* onFormKey(screen, form, key.name);
+  }
+  if (key.name === "tab") {
+    yield* changeTab(screen, key.shift ? -1 : 1);
+    return false;
+  }
+  return overview ? onOverviewKey(screen, key.name) : onListKey(screen, key.name);
 });
 
 const onSubmit = (screen: Screen) =>
@@ -787,15 +865,23 @@ function followTyping(screen: Screen) {
   );
 }
 
-/** Every command of this CLI as nested groups, each with a form that builds and runs its line. */
+const UNREAD: OverviewState = { loading: false, error: "", overview: undefined, cursor: "" };
+
+/**
+ * Every command of this CLI as nested groups, each with a form that builds and runs its line. Tab
+ * goes on to the fleet and this machine's backups, whose keys open those forms filled in.
+ */
 export const commandsScreen = Effect.gen(function* () {
   const nodes = commandNodes(yield* RootCommand);
   const terminal = yield* openScreen;
   const screen: Screen = {
     ...terminal,
     view: buildView(terminal),
+    reads: yield* FiberMap.make<OverviewName>(),
     state: {
       nodes,
+      tab: "Commands",
+      overviews: { Fleet: UNREAD, Backups: UNREAD },
       opened: new Set(),
       filter: "",
       filtering: false,
@@ -818,7 +904,9 @@ export const commandsScreen = Effect.gen(function* () {
   followTyping(screen);
   terminal.renderer.on("resize", () => render(screen));
   yield* runScreen(screen, {
-    idle: "Browsing commands",
+    get idle() {
+      return `Browsing ${screen.state.tab.toLowerCase()}`;
+    },
     render: () => render(screen),
     onKey: (key) => onKey(screen, key),
     onSubmit: () => onSubmit(screen),

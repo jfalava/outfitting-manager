@@ -133,3 +133,15 @@ export async function configuredCredentials(): Promise<LockfileCredentials | und
   }
   return { workerUrl: normalizeWorkerUrl(workerUrl), token };
 }
+
+/** The saved credentials, or a failure: a full-screen view cannot stop to ask for them. */
+export const savedCredentials = Effect.gen(function* () {
+  const credentials = yield* tryPromise(configuredCredentials);
+  return (
+    credentials ??
+    (yield* new CliFailure({
+      message:
+        "No sync Worker URL or token is stored. Set them with sync configure worker and sync configure token.",
+    }))
+  );
+});

@@ -16,6 +16,7 @@ const PALETTES = {
     muted: "#8a8a8a",
     accent: "#7aa2f7",
     error: "#f7768e",
+    warning: "#e0af68",
     cursorBg: "#2c3650",
   },
   light: {
@@ -23,6 +24,7 @@ const PALETTES = {
     muted: "#6e7781",
     accent: "#0969da",
     error: "#cf222e",
+    warning: "#9a6700",
     cursorBg: "#dbe7fb",
   },
 } as const;
