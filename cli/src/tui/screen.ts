@@ -194,27 +194,61 @@ export const cancellable = <A, E, R>(screen: TerminalScreen, work: Effect.Effect
   return Effect.raceFirst(work, cancelled);
 };
 
-/** Waits for Enter on the plain terminal, so a command's output stays readable until then. */
-async function waitForEnter(returnTo: string): Promise<void> {
+/**
+ * Waits on the plain terminal, so a command's output stays readable. True for Enter; false for
+ * Ctrl-C, or Ctrl-D, which quits.
+ */
+async function waitForEnter(returnTo: string): Promise<boolean> {
   const reader = createInterface({ input: process.stdin, output: process.stdout });
   try {
     await reader.question(`\nPress Enter to return to ${returnTo}.`);
+    return true;
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      process.stdout.write("\n");
+      return false;
+    }
+    throw error;
   } finally {
     reader.close();
   }
 }
 
 /**
+ * Leaves Ctrl-C to the command that `work` runs. The terminal sends it to this process too, where
+ * the runtime's own handler would end the screen along with the command.
+ */
+async function withoutInterrupts<A>(work: () => Promise<A>): Promise<A> {
+  const handlers = process.listeners("SIGINT");
+  const ignore = () => undefined;
+  // Never without a handler: the signal would then end the process.
+  process.on("SIGINT", ignore);
+  for (const handler of handlers) {
+    process.removeListener("SIGINT", handler);
+  }
+  try {
+    return await work();
+  } finally {
+    for (const handler of handlers) {
+      process.on("SIGINT", handler);
+    }
+    process.removeListener("SIGINT", ignore);
+  }
+}
+
+/**
  * Runs `argv` on the plain terminal, where the command's own output and prompts decide what
  * happens, then waits for Enter and brings the screen back. `label` names the command and
- * `returnTo` the screen. Resolves to the command's exit code.
+ * `returnTo` the screen. Resolves to the command's exit code, or to undefined when the user quits
+ * with Ctrl-C instead of returning; the screen must then close. Ctrl-C while the command runs
+ * reaches only the command.
  *
  * A command that `reportsStatus` owns the program status while it runs and leaves its outcome
  * there until Enter; for any other, the screen reports it running, then at rest. A command that
  * `closes` the screen leaves the plain terminal as it is when it succeeds.
  */
 export const runAttached = Effect.fn(function* (
-  screen: TerminalScreen,
+  screen: Pick<TerminalScreen, "renderer" | "status">,
   argv: ReadonlyArray<string>,
   options: {
     readonly label: string;
@@ -227,19 +261,26 @@ export const runAttached = Effect.fn(function* (
   // Suspending clears the window title, so the report comes after it.
   screen.status.phase(`Running ${options.label}`);
   const [command, ...args] = argv;
-  const result = yield* tryPromise(() => runCommand(command!, args)).pipe(
+  const rest = () => screen.status.idle(`Press Enter to return to ${options.returnTo}`);
+  let quit = false;
+  const result = yield* tryPromise(() => withoutInterrupts(() => runCommand(command!, args))).pipe(
     Effect.onExit((exit) =>
       options.closes === true && Exit.isSuccess(exit) && exit.value.code === 0
         ? Effect.void
         : // A terminal that cannot be restored is a defect, not a command failure.
           Effect.promise(async () => {
             if (!options.reportsStatus) {
-              screen.status.idle(`Press Enter to return to ${options.returnTo}`);
+              rest();
             }
-            await waitForEnter(options.returnTo);
-            await screen.renderer.resume();
+            if (await waitForEnter(options.returnTo)) {
+              await screen.renderer.resume();
+            } else {
+              // At rest, so quitting clears the status as it does from the screen.
+              rest();
+              quit = true;
+            }
           }),
     ),
   );
-  return result.code;
+  return quit ? undefined : result.code;
 });

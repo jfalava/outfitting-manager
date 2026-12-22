@@ -619,6 +619,9 @@ const run = Effect.fn(function* (screen: Screen, form: Form) {
     [...selfInvocation(), ...commandArguments(node, values, WINDOWS)],
     { label, returnTo: "Outfitting Manager", reportsStatus: true, closes },
   );
+  if (code === undefined) {
+    return true;
+  }
   yield* readOpen(screen);
   if (code !== 0) {
     report(screen, `${label} exited with ${code}.`, true);

@@ -59,7 +59,7 @@ Some values come from a list, so you don't have to paste an ID:
 
 `Esc` stops a slow lookup. If one fails, the screen says why and you type the value. The last row, `Type a value`, does the same.
 
-The command runs in your terminal like any other, with its own questions, plan review and `sudo` prompt. Press `Enter` when it ends to come back. If it failed, the form is still filled in, so you can fix a value and run it again. A successful `self-update` closes the screen, because the open one is still the old version.
+The command runs in your terminal like any other, with its own questions, plan review and `sudo` prompt. Press `Enter` when it ends to come back. `Ctrl-C` stops a running command and leaves `tui` open. Once the command has ended, `Ctrl-C` quits `tui` instead of coming back. If the command failed, the form is still filled in, so you can fix a value and run it again. A successful `self-update` closes the screen, because the open one is still the old version.
 
 ## Fleet
 

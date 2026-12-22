@@ -449,7 +449,10 @@ const reload = (screen: Screen) =>
     Effect.as(false),
   );
 
-/** Runs `argv` on the plain terminal, then reloads both sections and reports how it ended. */
+/**
+ * Runs `argv` on the plain terminal, then reloads both sections and reports how it ended. Resolves
+ * to its exit code, or to undefined when the user quit instead of returning.
+ */
 const runAndReload = Effect.fn(function* (
   screen: Screen,
   argv: ReadonlyArray<string>,
@@ -457,6 +460,9 @@ const runAndReload = Effect.fn(function* (
   reportsStatus: boolean,
 ) {
   const code = yield* runAttached(screen, argv, { label, returnTo: "fonts", reportsStatus });
+  if (code === undefined) {
+    return code;
+  }
   yield* loadPublic(screen);
   // A failed reload keeps its own message; otherwise the command's outcome is the news.
   if (yield* loadInventory(screen)) {
@@ -472,7 +478,7 @@ const runSelf = (screen: Screen, args: ReadonlyArray<string>) =>
     [...selfInvocation(), ...args],
     `outfitting-manager ${args.join(" ")}`,
     true,
-  ).pipe(Effect.as(false));
+  ).pipe(Effect.map((code) => code === undefined));
 
 const stay = (change?: () => void) =>
   Effect.sync(() => {
@@ -517,17 +523,16 @@ const addPublic = Effect.fn(function* (screen: Screen) {
     report(screen, fontget === null ? "fontget is not on PATH." : "", fontget === null);
     return false;
   }
-  if (
-    (yield* runAndReload(
-      screen,
-      [fontget, "add", ...ids],
-      `fontget add ${ids.join(" ")}`,
-      false,
-    )) === 0
-  ) {
+  const code = yield* runAndReload(
+    screen,
+    [fontget, "add", ...ids],
+    `fontget add ${ids.join(" ")}`,
+    false,
+  );
+  if (code === 0) {
     state.publicMarked = new Set();
   }
-  return false;
+  return code === undefined;
 });
 
 /** Keys that act on the private archive say so in the public section instead. */
@@ -698,7 +703,7 @@ const publishPicked = Effect.fn(function* (screen: Screen) {
   if (code === 0) {
     pick.marked = new Set();
   }
-  return false;
+  return code === undefined;
 });
 
 /** What each key does while picking fonts to publish. */
