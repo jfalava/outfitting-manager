@@ -133,7 +133,7 @@ const nixosHostCommand = Command.make("host", {}, () =>
 export const makeDebugCommand = (hostPlatform: HostPlatform) =>
   Command.make("debug").pipe(
     Command.withDescription(
-      "Preview CLI output and terminal status without running real operations.",
+      `Preview CLI output and terminal status without running real operations${hostPlatform === "nixos" ? ", or check this NixOS host" : ""}.`,
     ),
     Command.withSubcommands([
       Command.make(

@@ -27,6 +27,7 @@
     "src/content/docs/docs/cli/status.mdx",
     "src/content/docs/docs/cli/sync.mdx",
     "src/content/docs/docs/cli/terminal-integration.mdx",
+    "src/content/docs/docs/cli/tui.mdx",
     "src/content/docs/docs/cli/update.mdx",
     "src/content/docs/docs/cli/validate.mdx",
     "src/content/docs/docs/cli/winget.mdx",

@@ -12,6 +12,7 @@ import {
 } from "@outfitting/contract";
 import type {
   BackupProfileStatus,
+  FleetMachine,
   FleetResponse,
   FontsComparison,
   NixComparison,
@@ -55,29 +56,51 @@ function someNames(names: ReadonlyArray<string>, limit = 4): string {
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
-/** One section's lines, given its decoded data, the machine view, and the time now. */
-type SectionLines<A> = (data: A, view: MachineView, now: number) => string[];
+/** One line of a machine's report. */
+export interface ReportLine {
+  readonly text: string;
+  /** What needs attention, such as `Nix`, when the line is a warning; it starts `text`. */
+  readonly warns?: string;
+  /** When it was measured, if apart from the rest of the report. */
+  readonly age?: string;
+}
 
-function machineLines(section: MachineSection, _view: MachineView, now: number): string[] {
+const info = (text: string): ReportLine => ({ text });
+const warning = (warns: string, text: string): ReportLine => ({ text: `${warns}: ${text}`, warns });
+
+function styled({ text, warns, age }: ReportLine): string {
+  const line = warns === undefined ? ui.muted(`  ${text}`) : ui.warning(text);
+  return age === undefined ? line : `${line}${ui.muted(` · ${age}`)}`;
+}
+
+/** One section's lines, given its decoded data, the machine view, and the time now. */
+type SectionLines<A> = (data: A, view: MachineView, now: number) => ReportLine[];
+
+function machineLines(section: MachineSection, _view: MachineView, now: number): ReportLine[] {
   const checkout = [`Checkout: ${section.checkout}`, section.branch].filter(Boolean).join(" · ");
-  const lines = [ui.muted(`  ${checkout}`)];
+  const lines = [info(checkout)];
   if (section.nixos_system !== undefined) {
     const switched =
       section.last_switch_at === undefined
         ? ""
         : ` · switched ${formatAge(now - section.last_switch_at)}`;
-    const line = `  NixOS system: ${section.nixos_system}${switched}`;
-    lines.push(section.nixos_system === "managed" ? ui.muted(line) : ui.warning(line.trim()));
+    const system = `${section.nixos_system}${switched}`;
+    lines.push(
+      section.nixos_system === "managed"
+        ? info(`NixOS system: ${system}`)
+        : warning("NixOS system", system),
+    );
   }
   return lines;
 }
 
-function backupProfileLine(profile: BackupProfileStatus, now: number): string {
+function backupProfileLine(profile: BackupProfileStatus, now: number): ReportLine {
+  const label = `Backups ${profile.profile}`;
   if (profile.error !== undefined) {
-    return ui.warning(`Backups ${profile.profile}: unreadable (${profile.error})`);
+    return warning(label, `unreadable (${profile.error})`);
   }
   if (profile.jobs.length === 0) {
-    return ui.muted(`  Backups ${profile.profile}: no job has run yet`);
+    return info(`${label}: no job has run yet`);
   }
   const problems = profile.jobs.filter((job) => !job.outcome.startsWith("accepted"));
   const accepted = profile.jobs.flatMap((job) =>
@@ -86,7 +109,7 @@ function backupProfileLine(profile: BackupProfileStatus, now: number): string {
   const last =
     accepted.length === 0 ? "" : ` · last accepted ${formatAge(now - Math.max(...accepted))}`;
   if (problems.length === 0) {
-    return ui.muted(`  Backups ${profile.profile}: ${profile.jobs.length} ok${last}`);
+    return info(`${label}: ${profile.jobs.length} ok${last}`);
   }
   const details = problems
     .map((job) =>
@@ -95,7 +118,7 @@ function backupProfileLine(profile: BackupProfileStatus, now: number): string {
         : `${job.job} ${job.outcome}: ${job.error}`,
     )
     .join("; ");
-  return ui.warning(`Backups ${profile.profile}: ${details}${last}`);
+  return warning(label, `${details}${last}`);
 }
 
 const backupsLines: SectionLines<BackupsSection> = (section, _view, now) =>
@@ -113,8 +136,7 @@ export function restartsSummary(section: RestartsSection): string | undefined {
   return parts.length === 0 ? undefined : parts.join(" · ");
 }
 
-/** The `restarts` lines, also printed after a command that left programs on old code. */
-export function formatRestarts(section: RestartsSection): string[] {
+function restartsLines(section: RestartsSection): ReportLine[] {
   const summary = restartsSummary(section);
   // Without root or an elevated administrator, other users' processes and services stay unread.
   const scope =
@@ -122,20 +144,24 @@ export function formatRestarts(section: RestartsSection): string[] {
       ? " (your processes only; system services need sudo or an elevated administrator)"
       : "";
   if (summary === undefined) {
-    return [ui.muted(`  Restarts: none needed${scope}`)];
+    return [info(`Restarts: none needed${scope}`)];
   }
   return [
-    ui.warning(`Restarts: ${summary}${scope}`),
+    warning("Restarts", `${summary}${scope}`),
     ...section.programs.map((program) => {
       const pid = program.pid === undefined ? "" : ` (pid ${program.pid})`;
       const versions =
         program.running === undefined || program.installed === undefined
           ? ""
           : `${program.running} running, ${program.installed} installed · `;
-      return ui.muted(`    ${program.name}${pid}: ${versions}${program.reason}`);
+      return info(`  ${program.name}${pid}: ${versions}${program.reason}`);
     }),
   ];
 }
+
+/** The `restarts` lines, also printed after a command that left programs on old code. */
+export const formatRestarts = (section: RestartsSection): string[] =>
+  restartsLines(section).map(styled);
 
 /** `nixpkgs 3d`: how much older the locked revision is than the newest one. */
 function inputLag(input: NixInputBehind): string {
@@ -146,10 +172,11 @@ function inputLag(input: NixInputBehind): string {
   return days > 0 ? `${input.input} ${days}d` : input.input;
 }
 
-function nixComparisonLine(comparison: NixComparison): string {
+function nixComparisonLine(comparison: NixComparison): ReportLine {
   if (comparison.missing.length > 0) {
-    return ui.warning(
-      `Nix: different flake; its lock lacks ${someNames(comparison.missing)} from the newest lock`,
+    return warning(
+      "Nix",
+      `different flake; its lock lacks ${someNames(comparison.missing)} from the newest lock`,
     );
   }
   const ahead =
@@ -157,26 +184,26 @@ function nixComparisonLine(comparison: NixComparison): string {
       ? ""
       : `${comparison.ahead.length} newer than the newest lock (${someNames(comparison.ahead)})`;
   if (comparison.behind.length === 0) {
-    return ui.muted(
+    return info(
       ahead === ""
-        ? `  Nix: all ${comparison.inputs} inputs match the newest lock`
-        : `  Nix: ${ahead}; none behind`,
+        ? `Nix: all ${comparison.inputs} inputs match the newest lock`
+        : `Nix: ${ahead}; none behind`,
     );
   }
-  const behind = `Nix: ${comparison.behind.length} of ${comparison.inputs} inputs behind the newest lock (${someNames(comparison.behind.map(inputLag))})`;
-  return ui.warning(ahead === "" ? behind : `${behind}; ${ahead}`);
+  const behind = `${comparison.behind.length} of ${comparison.inputs} inputs behind the newest lock (${someNames(comparison.behind.map(inputLag))})`;
+  return warning("Nix", ahead === "" ? behind : `${behind}; ${ahead}`);
 }
 
 const nixLines: SectionLines<NixSection> = (section, view) => {
   const error = view.comparisonErrors?.nix;
   if (error !== undefined) {
-    return [ui.warning(`Nix: ${error}`)];
+    return [warning("Nix", error)];
   }
   if (view.nix !== undefined) {
     return [nixComparisonLine(view.nix)];
   }
   const pushed = section.newest_lock_pushed ? " · pushed the newest lock" : "";
-  return [ui.muted(`  Nix: ${section.flake} flake${pushed}; \`fleet show\` compares its lock`)];
+  return [info(`Nix: ${section.flake} flake${pushed}; \`fleet show\` compares its lock`)];
 };
 
 const configLines: SectionLines<ConfigSection> = (section) => {
@@ -184,33 +211,34 @@ const configLines: SectionLines<ConfigSection> = (section) => {
   const dirty = section.applied_dirty === true ? " (applied with uncommitted changes)" : "";
   const lines =
     section.applied_revision === undefined
-      ? [ui.muted("  Config: no switch recorded yet")]
+      ? [info("Config: no switch recorded yet")]
       : section.behind === undefined
         ? []
         : section.behind === 0
-          ? [ui.muted(`  Config: up to date with ${upstream}${dirty}`)]
+          ? [info(`Config: up to date with ${upstream}${dirty}`)]
           : [
-              ui.warning(
-                `Config: ${plural(section.behind, "commit")} behind ${upstream}${dirty}: ${someNames(
+              warning(
+                "Config",
+                `${plural(section.behind, "commit")} behind ${upstream}${dirty}: ${someNames(
                   section.commits.map((commit) => commit.subject),
                   3,
                 )}`,
               ),
             ];
-  return section.error === undefined ? lines : [...lines, ui.warning(`Config: ${section.error}`)];
+  return section.error === undefined ? lines : [...lines, warning("Config", section.error)];
 };
 
 function outdatedLine(
   label: string,
   packages: ReadonlyArray<OutdatedPackage>,
   note?: string,
-): string {
+): ReportLine {
   const suffix = note === undefined ? "" : ` · ${note}`;
   if (packages.length === 0) {
-    return ui.muted(`  ${label}: up to date${suffix}`);
+    return info(`${label}: up to date${suffix}`);
   }
   const names = packages.map((pkg) => `${pkg.name} ${pkg.installed} → ${pkg.latest}`);
-  return ui.warning(`${label}: ${packages.length} outdated (${someNames(names, 3)})${suffix}`);
+  return warning(label, `${packages.length} outdated (${someNames(names, 3)})${suffix}`);
 }
 
 const brewLines: SectionLines<BrewSection> = (section) => [
@@ -236,18 +264,19 @@ const bunLines: SectionLines<BunSection> = (section) => [
 const fontsLines: SectionLines<FontsSection> = (section, view) => {
   const error = view.comparisonErrors?.fonts;
   if (error !== undefined) {
-    return [ui.warning(`Fonts: ${error}`)];
+    return [warning("Fonts", error)];
   }
   const comparison = view.fonts;
   if (comparison === undefined) {
-    return [ui.muted(`  Fonts: ${plural(section.postscript_names.length, "font")} installed`)];
+    return [info(`Fonts: ${plural(section.postscript_names.length, "font")} installed`)];
   }
   if (comparison.missing.length === 0) {
-    return [ui.muted(`  Fonts: all ${comparison.faces} private faces installed`)];
+    return [info(`Fonts: all ${comparison.faces} private faces installed`)];
   }
   return [
-    ui.warning(
-      `Fonts: ${comparison.missing.length} of ${comparison.faces} private faces missing (${someNames(comparison.missing)})`,
+    warning(
+      "Fonts",
+      `${comparison.missing.length} of ${comparison.faces} private faces missing (${someNames(comparison.missing)})`,
     ),
   ];
 };
@@ -261,7 +290,7 @@ const shown =
 /** Sections in the order they are shown; the machine section comes first, in the heading. */
 const SECTION_LINES = [
   ["machine", shown(MachineSection, machineLines)],
-  ["restarts", shown(RestartsSection, formatRestarts)],
+  ["restarts", shown(RestartsSection, restartsLines)],
   ["backups", shown(BackupsSection, backupsLines)],
   ["nix", shown(NixSection, nixLines)],
   ["config", shown(ConfigSection, configLines)],
@@ -272,26 +301,27 @@ const SECTION_LINES = [
   ["fonts", shown(FontsSection, fontsLines)],
 ] as const;
 
-function headingLine(view: MachineView, now: number): string {
-  const seen = view.sections.machine?.measured_at;
-  const machine = Option.getOrUndefined(
-    Schema.decodeUnknownOption(MachineSection)(view.sections.machine?.data),
-  );
-  const about = [
-    machine === undefined ? undefined : `${machine.platform} ${machine.arch}`,
-    view.cliVersion === undefined ? undefined : `CLI ${view.cliVersion}`,
-    seen === undefined ? undefined : `seen ${formatAge(now - seen)}`,
-  ].filter((part) => part !== undefined);
-  return about.length === 0
-    ? ui.heading(view.machine)
-    : `${ui.heading(view.machine)}${ui.muted(` (${about.join(" · ")})`)}`;
+/** What `fleet` and `report` say about one machine. */
+export interface MachineReport {
+  readonly machine: string;
+  /** `nixos arm64`, when it has reported a machine section this CLI can read. */
+  readonly platform: string | undefined;
+  readonly cliVersion: string | undefined;
+  /** How long ago it last reported, such as `2h ago`. */
+  readonly seen: string | undefined;
+  readonly lines: ReadonlyArray<ReportLine>;
 }
 
 /** Sections measured within this of the machine section share its age in the heading. */
 const SAME_MEASUREMENT_MS = 60_000;
 
 /** Mark a section's first line with its age when it was measured apart from the machine section. */
-function withAge(lines: string[], measuredAt: number, view: MachineView, now: number): string[] {
+function withAge(
+  lines: ReportLine[],
+  measuredAt: number,
+  view: MachineView,
+  now: number,
+): ReportLine[] {
   const [first, ...rest] = lines;
   const machineAt = view.sections.machine?.measured_at;
   if (
@@ -300,13 +330,13 @@ function withAge(lines: string[], measuredAt: number, view: MachineView, now: nu
   ) {
     return lines;
   }
-  return [`${first}${ui.muted(` · ${formatAge(now - measuredAt)}`)}`, ...rest];
+  return [{ ...first, age: formatAge(now - measuredAt) }, ...rest];
 }
 
-/** The lines for one machine: a heading, then one or more lines per section it knows. */
-export function formatMachineView(view: MachineView, now: number): string[] {
+/** One machine's report, with one or more lines per section it knows. */
+export function machineReport(view: MachineView, now: number): MachineReport {
   const known = new Set<string>(SECTION_LINES.map(([name]) => name));
-  const lines = [headingLine(view, now)];
+  const lines: ReportLine[] = [];
   const unreadable = Object.keys(view.sections).filter((name) => !known.has(name));
   for (const [name, format] of SECTION_LINES) {
     const section = view.sections[name];
@@ -322,31 +352,59 @@ export function formatMachineView(view: MachineView, now: number): string[] {
   }
   // A section this CLI cannot decode came from a newer one; show that instead of hiding it.
   if (unreadable.length > 0) {
-    lines.push(ui.muted(`  Newer than this CLI: ${unreadable.toSorted().join(", ")}`));
+    lines.push(info(`Newer than this CLI: ${unreadable.toSorted().join(", ")}`));
   }
-  return lines;
+  const seen = view.sections.machine?.measured_at;
+  const machine = Option.getOrUndefined(
+    Schema.decodeUnknownOption(MachineSection)(view.sections.machine?.data),
+  );
+  return {
+    machine: view.machine,
+    platform: machine === undefined ? undefined : `${machine.platform} ${machine.arch}`,
+    cliVersion: view.cliVersion,
+    seen: seen === undefined ? undefined : formatAge(now - seen),
+    lines,
+  };
 }
+
+/** `nixos arm64 · CLI 0.31.3 · seen 2h ago`, or as much of it as the machine reported. */
+export const aboutMachine = ({ platform, cliVersion, seen }: MachineReport): string =>
+  [
+    platform,
+    cliVersion === undefined ? undefined : `CLI ${cliVersion}`,
+    seen === undefined ? undefined : `seen ${seen}`,
+  ]
+    .filter((part) => part !== undefined)
+    .join(" · ");
+
+/** The lines for one machine: a heading, then one or more lines per section it knows. */
+export function formatMachineView(view: MachineView, now: number): string[] {
+  const report = machineReport(view, now);
+  const about = aboutMachine(report);
+  return [
+    `${ui.heading(report.machine)}${about === "" ? "" : ui.muted(` (${about})`)}`,
+    ...report.lines.map(styled),
+  ];
+}
+
+/** One machine as `fleet` read it. */
+export const fleetView = (machine: FleetMachine): MachineView => ({
+  machine: machine.machine,
+  sections: machine.sections,
+  cliVersion: machine.sections.machine?.cli_version,
+  nix: machine.nix,
+  fonts: machine.fonts,
+  comparisonErrors: machine.comparison_errors,
+});
+
+export const NO_MACHINES =
+  "No machine has reported its status yet. Run 'outfitting-manager report --push' on each machine.";
 
 /** What `fleet` prints: one block per machine, or how to get the first report. */
 export function formatFleet(fleet: FleetResponse, now: number): string {
-  if (fleet.machines.length === 0) {
-    return ui.muted(
-      "No machine has reported its status yet. Run 'outfitting-manager report --push' on each machine.",
-    );
-  }
-  return fleet.machines
-    .map((machine) =>
-      formatMachineView(
-        {
-          machine: machine.machine,
-          sections: machine.sections,
-          cliVersion: machine.sections.machine?.cli_version,
-          nix: machine.nix,
-          fonts: machine.fonts,
-          comparisonErrors: machine.comparison_errors,
-        },
-        now,
-      ).join("\n"),
-    )
-    .join("\n\n");
+  return fleet.machines.length === 0
+    ? ui.muted(NO_MACHINES)
+    : fleet.machines
+        .map((machine) => formatMachineView(fleetView(machine), now).join("\n"))
+        .join("\n\n");
 }

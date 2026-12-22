@@ -1,0 +1,93 @@
+---
+title: tui
+description: Browse and run every command, and see your fleet and backups, in one full-screen view.
+sidebar:
+  order: 145
+---
+
+**Syntax:** `outfitting-manager tui [screen]`
+
+Open a full-screen list of the commands your platform has. Pick one, fill in its options, check the command line it builds, then run it. `Tab` goes on to two more screens, [Fleet](#fleet) and [Backups](#backups).
+
+```sh
+outfitting-manager tui
+outfitting-manager tui fonts
+```
+
+| Argument | Description                                                                                              |
+| -------- | -------------------------------------------------------------------------------------------------------- |
+| `screen` | Open another screen instead. `fonts` opens the [fonts screen](/docs/cli/fonts/#tui-fonts). Not on NixOS. |
+
+`tui` needs an interactive terminal and fails at once without one. The layout is made for 100 columns.
+
+## The list
+
+Groups such as `backups` start closed. A filter opens every group that holds a match. It looks at command names first, and at descriptions only when no name matches.
+
+| Key              | Action                                                   |
+| ---------------- | -------------------------------------------------------- |
+| `↑` `↓` `j` `k`  | Move. `PgUp`, `PgDn`, `Home` and `End` work too.         |
+| `Enter`, `Space` | Open the form of a command, or expand and close a group. |
+| `→` `l`, `←` `h` | Expand a group, or close the one you are in.             |
+| `/`              | Filter. `Enter` keeps the filter, `Esc` clears it.       |
+| `Tab`            | Go to the next screen. `Shift-Tab` goes back.            |
+| `q`, `Ctrl-C`    | Quit. `Ctrl-C` also quits from a form.                   |
+
+## The form
+
+Nothing runs from the list. A command opens a form with one row per argument and flag, a description of the row you are on, and the full command line below. Required values have a `*`.
+
+| Key                   | Action                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------ |
+| `Enter`, `Space`      | Type a value, pick a choice, or switch a flag on and off. On `Run`, run the command. |
+| `Backspace`, `Delete` | Clear the value.                                                                     |
+| `Tab`                 | Complete a folder while you type a path.                                             |
+| `Esc`                 | Undo what you are typing, or go back to the list.                                    |
+
+An option that takes several values, such as the paths of `fonts publish`, takes them on one line. Quote the ones with spaces, as in a shell.
+
+Some values come from a list, so you don't have to paste an ID:
+
+| Value                                        | Where the list comes from                                                                                           |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Backup jobs                                  | The selected backup profile, with the last result of each.                                                          |
+| Snapshots for `restore`                      | The backup repository. This takes the repository lock for a moment, as `backups snapshots` does. Set the job first. |
+| Jobs and snapshots for `accept` and `reject` | The backups that wait for review on this machine. Picking one fills in the other.                                   |
+| Machines for `fleet refresh`                 | The last reports, as in `fleet show`.                                                                               |
+| Generations for `nix rollback`               | The NixOS generations on this host.                                                                                 |
+| Profiles and lockfile kinds                  | `config.toml`, and the kinds the CLI knows.                                                                         |
+
+`Esc` stops a slow lookup. If one fails, the screen says why and you type the value. The last row, `Type a value`, does the same.
+
+The command runs in your terminal like any other, with its own questions, plan review and `sudo` prompt. Press `Enter` when it ends to come back. `Ctrl-C` stops a running command and leaves `tui` open. Once the command has ended, `Ctrl-C` quits `tui` instead of coming back. If the command failed, the form is still filled in, so you can fix a value and run it again. A successful `self-update` closes the screen, because the open one is still the old version.
+
+## Fleet
+
+One row per machine, with when it last reported and what needs attention. Below the rows is the full report of the selected machine, the same one [`fleet show`](/docs/cli/fleet/#show) prints.
+
+| Key            | Action                                                    |
+| -------------- | --------------------------------------------------------- |
+| `↑` `↓`        | Select a machine.                                         |
+| `PgUp`, `PgDn` | Scroll its report.                                        |
+| `r`            | Open the `fleet refresh` form with the machine filled in. |
+
+This screen needs the sync Worker URL and token. If they are missing it tells you how to set them, and does not ask for them.
+
+## Backups
+
+One row per job of the backup profile selected in `config.toml`, with its last result on this machine. It reads the local receipts, as `backups status` does, so it needs no credentials and takes no repository lock.
+
+| Key | Action                                                                                     |
+| --- | ------------------------------------------------------------------------------------------ |
+| `a` | Open the `backups accept` form with the job and its held snapshot. Only for a held backup. |
+| `x` | Open the `backups reject` form the same way. Only for a held backup.                       |
+| `b` | Open the `backups run` form for the job. Not while a backup is held.                       |
+| `s` | Open the `backups restore` form with the job filled in.                                    |
+
+The keys on both screens only open a form. You still see the command line and choose `Run`. Both screens read their data again when you open them and after a command ends.
+
+## What it leaves out
+
+- `debug output`, which takes the names of other commands. See [previews](/docs/cli/terminal-integration/#preview-command-output-and-status).
+- `provision --token`, because other programs on the machine can read a token in a command line. Set `OUTFITTING_SYNC_TOKEN` before you start `tui`.
+- `report --credentials-stdin`, which reads a pipe.

@@ -28,7 +28,7 @@ import type { LockfileCredentials } from "@/sync/types";
 import { NIX_LOCK_KIND } from "@/update/nix/types";
 
 /** `GET /status`, decoded. */
-const readStatus = (credentials: LockfileCredentials) =>
+export const readStatus = (credentials: LockfileCredentials) =>
   Effect.gen(function* () {
     const response = yield* requestEffect(["status"], {}, credentials);
     const raw: unknown = yield* tryPromise(() => response.json());

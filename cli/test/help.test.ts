@@ -10,7 +10,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { makeMacosRootCommand } from "@/cli";
 import { makeLinuxRootCommand } from "@/cli/linux";
+import { makeNixosRootCommand } from "@/cli/nixos";
 import { makeWindowsRootCommand } from "@/cli/windows";
+import { commandArguments, commandNodes, missingValue, runnable } from "@/tui/command-tree";
+import type { Field } from "@/tui/command-tree";
 
 const execFileAsync = promisify(execFile);
 
@@ -74,9 +77,33 @@ const relatedNames = (output: string) =>
     .split("\n")
     .map((line) => line.trim().split(/\s{2,}/)[0]);
 
+/** Values the parser checks; every other text starts with a dash and holds a space. */
+const FORM_SAMPLES = new Map([
+  ["job", "documents"],
+  ["--job", "documents"],
+  ["snapshot-id", "a".repeat(64)],
+  ["--generation", "12"],
+  ["destination", "/does-not-exist/restored files"],
+]);
+
+function formSample(field: Field): string {
+  if (field.type === "toggle") {
+    return "true";
+  }
+  if (field.type === "choice") {
+    return field.choices.at(-1)!;
+  }
+  const sample = FORM_SAMPLES.get(field.label);
+  if (sample !== undefined || field.type === "path") {
+    return sample ?? fileURLToPath(import.meta.url);
+  }
+  return field.variadic ? "'-one two' three" : "-one two";
+}
+
 describe.each([
   ["linux", makeLinuxRootCommand],
   ["macos", makeMacosRootCommand],
+  ["nixos", makeNixosRootCommand],
   ["windows", makeWindowsRootCommand],
 ] as const)("%s command help", (_platform, makeRoot) => {
   const root = guarded(makeRoot("1.0.0"));
@@ -118,6 +145,44 @@ describe.each([
   );
 });
 
+describe.each([
+  ["linux", makeLinuxRootCommand],
+  ["macos", makeMacosRootCommand],
+  ["nixos", makeNixosRootCommand],
+  ["windows", makeWindowsRootCommand],
+] as const)("%s commands screen", (_platform, makeRoot) => {
+  const root = guarded(makeRoot("1.0.0"));
+  const listed = runnable(commandNodes(root));
+
+  test("lists every command but itself and the sample gallery", () => {
+    const commands = nodes(root).filter((node) => node.command.subcommands.length === 0);
+    expect(
+      commands.map((node) => node.path).filter((path) => !["tui", "debug output"].includes(path)),
+    ).toEqual(listed.map((node) => node.path));
+  });
+
+  test.each(listed.map((node) => [node.path, node] as const))(
+    "the parser accepts the form of %s, filled in and as short as it allows",
+    async (path, node) => {
+      const filled = new Map(node.fields.map((field) => [field.label, formSample(field)]));
+      const required = new Map(
+        node.fields.flatMap((field) =>
+          field.required ? [[field.label, formSample(field)] as const] : [],
+        ),
+      );
+      for (const values of [filled, required]) {
+        expect(missingValue(node, values)).toBeUndefined();
+        const args = commandArguments(node, values, false);
+        const { exit, stderr } = await help(root, [...args]);
+        expect(stderr, args.join(" ")).toBe("");
+        expect(exit, args.join(" ")).toStrictEqual(
+          Exit.die(new Error(`handler ran: ${root.name} ${path}`)),
+        );
+      }
+    },
+  );
+});
+
 test("the upgrade alias shows self-update help", async () => {
   const root = guarded(makeLinuxRootCommand("1.0.0"));
   const { exit, stdout } = await help(root, ["upgrade", "--help"]);
@@ -125,7 +190,7 @@ test("the upgrade alias shows self-update help", async () => {
   expect(stdout).toContain("USAGE\n  outfitting-manager self-update ");
 });
 
-test.each(["index.ts", "index.macos.ts", "index.windows.ts"])(
+test.each(["index.ts", "index.macos.ts", "index.nixos.ts", "index.windows.ts"])(
   "%s prints root help without configured state",
   async (entry) => {
     const { stdout, stderr } = await execFileAsync(

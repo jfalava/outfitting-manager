@@ -9,6 +9,7 @@ import { CliError, Command } from "effect/cli";
 
 import { normalizeCommandAlias } from "@/arguments";
 import { CliFailure, errorMessage } from "@/errors";
+import { RootCommand } from "@/tui/command-tree";
 import { ui } from "@/ui";
 
 /** This CLI uses branches as namespaces and leaves as executable commands. */
@@ -101,6 +102,7 @@ export const runCli = <Name extends string, Input, ContextInput, E, R>(
     Effect.ensuring(Effect.sync(() => output.finish())),
     Effect.provideService(Output, output),
     Effect.provideService(Style, ui),
+    Effect.provideService(RootCommand, root),
     withProgramStatus({
       app: "outfitting-manager",
       titlePrefix: "Outfitting Manager",

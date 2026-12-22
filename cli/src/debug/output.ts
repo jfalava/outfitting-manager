@@ -45,7 +45,7 @@ const API = "https://outfitting.example.test/api";
 const architectures = { macos: "arm64", linux: "arm64", nixos: "arm64", windows: "x64" };
 const nixLabels = { linux: "Home Manager", nixos: "NixOS system", macos: "nix-darwin" };
 /** Commands the NixOS command tree leaves out: the system flake owns packages and fonts. */
-const NIXOS_EXCLUDED = /^(apply|update|diff|fonts|tui)\b/;
+const NIXOS_EXCLUDED = /^(apply|update|diff|fonts)\b/;
 const faces: PlannedFace[] = [
   {
     family: "Example Sans",
@@ -412,8 +412,8 @@ export function outputPreviews(platform: HostPlatform): OutputPreview[] {
       (empty) => printRepopulateResult({ inventory, wrote: !empty }, false),
       { empty: true },
     ),
-    sample("tui fonts", () =>
-      lines(ui.muted("Full-screen view of the fonts inventory; it prints nothing when it exits.")),
+    sample("tui", () =>
+      lines(ui.muted("Full-screen list of every command; it prints nothing when it exits.")),
     ),
     ...["publish", "remove"].map((action) =>
       sample(
@@ -530,6 +530,27 @@ function platformPreviews(platform: HostPlatform): OutputPreview[] {
             );
           }),
         platform === "macos" ? { input: "auth" } : {},
+      ),
+    );
+  }
+  if (platform === "nixos") {
+    const system = "/nix/store/7z6x-nixos-system-preview";
+    previews.push(
+      sample("nix rollback", (_empty, delay) =>
+        Effect.gen(function* () {
+          yield* lines(ui.heading("Switching to system generation 41…"), ui.muted(system));
+          yield* activity("Rolling back", delay);
+          yield* lines(ui.success("Rolled back to system generation 41."));
+        }),
+      ),
+      sample("nix mark-safe", () =>
+        lines(
+          ui.heading("Marking the running system safe…"),
+          ui.success(`Marked safe: ${system}`),
+          ui.muted(
+            "The next system switch adds it to the boot menu as NixOS - Profile 'outfitting_safe'.",
+          ),
+        ),
       ),
     );
   }

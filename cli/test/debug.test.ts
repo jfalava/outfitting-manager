@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { makeMacosRootCommand } from "@/cli";
 import { makeLinuxRootCommand } from "@/cli/linux";
+import { makeNixosRootCommand } from "@/cli/nixos";
 import { runCli } from "@/cli/run";
 import { makeWindowsRootCommand } from "@/cli/windows";
 import { makeDebugCommand } from "@/commands/debug";
@@ -53,6 +54,7 @@ function leaves(command: Command.Command.Any, path: string[] = []): string[] {
 test.each([
   ["macos", makeMacosRootCommand],
   ["linux", makeLinuxRootCommand],
+  ["nixos", makeNixosRootCommand],
   ["windows", makeWindowsRootCommand],
 ] as const)("%s gallery covers every production command exactly once", (platform, makeRoot) => {
   const paths = outputPreviews(platform).map((preview) => preview.path);

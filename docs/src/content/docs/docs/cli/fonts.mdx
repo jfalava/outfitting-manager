@@ -132,7 +132,7 @@ outfitting-manager fonts remove example-sans --family --dry-run
 
 **Syntax:** `outfitting-manager tui fonts`
 
-Browse the inventory in a full-screen view and run the commands above from the keyboard. The view reads the same inventory as `fonts list`. Commands that write run as the normal command, in your terminal, so you still review the plan table and answer its confirmation prompt; press Enter afterwards to return to the list, which reloads.
+Browse the inventory in a full-screen view and run the commands above from the keyboard. The view reads the same inventory as `fonts list`. Commands that write run as the normal command, in your terminal, so you still review the plan table and answer its confirmation prompt; press Enter afterwards to return to the list, which reloads, or `Ctrl-C` to quit. Keys keep working while the lists load.
 
 | Key              | Action                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -150,7 +150,7 @@ Browse the inventory in a full-screen view and run the commands above from the k
 | `g`              | Reload both sections.                                                                                                                                                                                                                                                                                                                                                                                        |
 | `q`, `Esc`       | Quit.                                                                                                                                                                                                                                                                                                                                                                                                        |
 
-The view needs the sync Worker URL and token already stored; it does not prompt for them. Run `outfitting-manager sync configure worker` and `sync configure token` first. NixOS builds leave out `fonts`, so they leave out `tui fonts` too.
+The view needs the sync Worker URL and token already stored; it does not prompt for them. Run `outfitting-manager sync configure worker` and `sync configure token` first. NixOS builds leave out `fonts`, so they leave out `tui fonts` too; [`tui`](/docs/cli/tui/) itself is there.
 
 On macOS and Windows, a ✓ marks each face installed on this machine, and the header counts installed and missing faces. The view matches by PostScript name, so a face installed under another file name still counts. On macOS it looks in `/Library/Fonts` and `~/Library/Fonts`, like `report`; on Windows, in `C:\Windows\Fonts` and `%LOCALAPPDATA%\Microsoft\Windows\Fonts`. Linux does not check installed private fonts.
 

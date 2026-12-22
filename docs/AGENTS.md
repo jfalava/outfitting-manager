@@ -17,7 +17,7 @@ src/
 │   ├── [...slug].astro
 │   ├── [...slug]/index.md.ts   # per-page markdown alternate
 │   ├── llms.txt.ts
-│   ├── og.png.ts                # site-level OG card
+│   ├── og.jpg.ts                # site-level OG card
 │   ├── og/
 │   │   ├── _card.ts             # site name for @jfalava/ui-og (underscore = not a route)
 │   │   └── [...slug].ts         # per-page OG cards
@@ -82,7 +82,7 @@ End with `Summary: N errors, N warnings.`
 - **Content** — `content.config.ts` registers `docsCollection()`; every `.mdx` is inside a registered collection; frontmatter validates.
 - **Sidebar** — every sidebar ref resolves to a content entry; no orphans; no slug collisions.
 - **MDX** — every PascalCase component in `*.mdx` is registered; code-fence languages are valid.
-- **Routes** — `llms.txt.ts`, `robots.txt.ts`, `[...slug]/index.md.ts`, `og.png.ts`, `og/[...slug].ts` all exist.
+- **Routes** — `llms.txt.ts`, `robots.txt.ts`, `[...slug]/index.md.ts`, `og.jpg.ts`, `og/[...slug].ts` all exist.
 - **Registry hygiene** — every `src/components/ui/<slug>/` is either MDX-registered or imported in `src/`; transitive deps (`lib/cn.ts`, etc.) exist.
 - **AI surface** — `<AgentDirective />` renders in `BaseLayout.astro`; doc `<head>` has `<link rel="alternate" type="text/markdown" ...>`.
 - **Search** — `data-pagefind-body` is on the docs main wrapper; after `bun run build`, `dist/pagefind/` exists with ≥1 indexed page.

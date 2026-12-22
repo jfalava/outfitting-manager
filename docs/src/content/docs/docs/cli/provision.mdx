@@ -41,4 +41,6 @@ There is no built-in custom hostname. Configure one with `domain` in the deploym
 
 The manager repository's production infrastructure scripts explicitly select `iac/outfitting.production.deploy.json`. This command does not automatically select that file or its production hostname.
 
+The deployment also creates an empty KV namespace named `<router name>-blocklist`, where you can list countries and crawlers for the router to refuse. Destroying the stack keeps that namespace.
+
 Omitting or clearing the domain enables the Worker URL but does not detach existing custom-domain bindings. The default stack and resource names remain unchanged, so omitting the production config does not create an isolated deployment. Provisioning can adopt and update existing resources in the same account and stage; choose distinct stack and resource names for an independent deployment.

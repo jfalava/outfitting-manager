@@ -17,7 +17,7 @@ Interactive setup questions, plan approvals, credential configuration, and Nix s
 
 The final status report is titled `Outfitting Manager: Done` on completion, `Outfitting Manager: Completed with errors` when a command finishes but some operations failed, and `Outfitting Manager: Failed` on failure. Cancellation reports an idle state titled `Outfitting Manager: Cancelled`, even when cleanup fails afterwards. When a command succeeds but leaves programs running old code, the report stays `done` and its message names them, such as `Done · 2 need a restart: Rex, amp`; see [programs to restart](/docs/cli/report/#programs-to-restart). Completed and failed records remain available to the terminal after the command exits. After the final report, Outfitting Manager sends an empty window title, giving the title back to the terminal so tabs stop showing the last phase.
 
-The full-screen [`tui fonts`](/docs/cli/fonts/) view reports an idle state titled `Outfitting Manager: Browsing fonts` while it waits for a key, and reports working only while it loads or runs a command. A command it runs reports its own status, and its outcome stays until you press Enter to return. Quitting the view clears its status instead of reporting `done`, so the terminal does not call you back to a view you just left.
+The full-screen [`tui`](/docs/cli/tui/) and [`tui fonts`](/docs/cli/fonts/) views report an idle state while they wait for a key, titled after the open screen, such as `Outfitting Manager: Browsing commands`, `Browsing fleet` or `Browsing fonts`, and report working only while they look up values for a form or run a command. A command they run reports its own status, and its outcome stays until you press Enter to return. Quitting a view clears its status instead of reporting `done`, so the terminal does not call you back to a view you just left.
 
 ## Disable status reporting
 
@@ -43,7 +43,7 @@ outfitting-manager debug output fonts publish
 outfitting-manager debug output apply --platform windows
 ```
 
-Choose `macos`, `linux`, or `windows` with `--platform`, regardless of the host. This changes sample data only. The default is the entrypoint's platform. Previews show representative output, not every flag combination or third-party package-manager transcript. Tables, diff reports, backup JSON, schedule XML, and other shared reports use production printers; short transcripts use the shared UI helpers. Preview labels go to stderr so an individual JSON, XML, or path preview keeps its stdout format.
+Choose `macos`, `linux`, `nixos`, or `windows` with `--platform`, regardless of the host. This changes sample data only. The default is the entrypoint's platform. Previews show representative output, not every flag combination or third-party package-manager transcript. Tables, diff reports, backup JSON, schedule XML, and other shared reports use production printers; short transcripts use the shared UI helpers. Preview labels go to stderr so an individual JSON, XML, or path preview keeps its stdout format.
 
 Use `--state success`, `empty`, `error`, `blocked`, or `cancelled`. Success is the default. Only commands with a meaningful no-change or no-data case offer `empty`; the listing identifies them. Families and `all` support success galleries. An empty gallery requires every selected command to support that state. Select a single command for the other states.
 

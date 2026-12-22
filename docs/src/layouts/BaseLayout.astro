@@ -28,6 +28,11 @@ const {
 } = Astro.props;
 
 const lang = config.locale ?? "en";
+// Nimbus knows the size of its own `.png` cards, and these are JPEGs (src/pages/og).
+const cardSize =
+  socialImage === undefined || socialImage.startsWith("/og/")
+    ? { width: 1200, height: 630 }
+    : undefined;
 // Per-page agent-index pointer. For pages in non-primary or version
 // collections, this resolves to `/<prefix>/llms.txt` (e.g. `/v0/llms.txt`
 // for a v0 docs page, `/blog/llms.txt` for a blog post). Falls back to
@@ -98,6 +103,7 @@ const llmsUrl = Astro.site ? new URL(llmsIndexPath, Astro.site).href : llmsIndex
       noindex={noindex}
       markdownUrl={markdownUrl}
       socialImage={socialImage}
+      socialImageSize={cardSize}
       lastUpdated={lastUpdated}
       head={pageHead}
       collection={collection}

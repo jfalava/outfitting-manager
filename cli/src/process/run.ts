@@ -14,6 +14,8 @@ export interface RunCommandOptions {
   onStderrLine?: (line: string) => void;
   /** With inherit false, write this to stdin and close it; stdin is empty otherwise. */
   input?: string;
+  /** Kills the command and rejects when it aborts. */
+  signal?: AbortSignal | undefined;
 }
 
 export interface RunCommandResult {
@@ -51,6 +53,7 @@ export function runCommand(
       cwd: options.cwd,
       env: options.env ?? process.env,
       stdio: stdioFor(inherit, options.input),
+      signal: options.signal,
     }) as ReturnType<typeof spawn> & ChildProcessEvents;
     // stdin is a pipe only when there is input to write.
     child.stdin?.end(options.input);
@@ -82,6 +85,9 @@ export function runCommand(
     }
 
     child.on("error", (error) => {
+      // What the command started can hold these open after it, which would keep this process alive.
+      child.stdout?.destroy();
+      child.stderr?.destroy();
       reject(error);
     });
     child.on("close", (code) => {

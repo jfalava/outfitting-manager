@@ -1,8 +1,9 @@
 [install]
 minimumReleaseAge = 86400
 minimumReleaseAgeExcludes = [
-  # ts-standard and ui; a release would otherwise wait a day before it installs.
+  # ts-standard, the router and ui; a release would otherwise wait a day before it installs.
   "@jfalava/ts-standard",
+  "@jfalava/router",
   "@jfalava/ui-astro",
   "@jfalava/ui-brand",
   "@jfalava/ui-og",

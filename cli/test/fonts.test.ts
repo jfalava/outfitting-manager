@@ -20,14 +20,8 @@ import { collectIncomingFonts, planPublish, planRemove } from "@/fonts/plan";
 import { parseFontgetList } from "@/fonts/public";
 import { measureFonts } from "@/report/fonts";
 import { quotedHash } from "@/sync/request";
-import {
-  chosenKeys,
-  completeDirectory,
-  toggleFamily,
-  typedDirectory,
-  visibleFaces,
-  visiblePublicFonts,
-} from "@/tui/fonts";
+import { chosenKeys, toggleFamily, visibleFaces, visiblePublicFonts } from "@/tui/fonts";
+import { completeDirectory, typedDirectory } from "@/tui/paths";
 
 function writeUint16(view: DataView, offset: number, value: number): void {
   view.setUint16(offset, value, false);

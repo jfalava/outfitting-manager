@@ -25,6 +25,5 @@ This repository is a monorepo:
 - `cli/` — the `outfitting-manager` CLI, compiled with Bun for each platform.
 - `contract/` — types and codecs shared by the CLI and the API.
 - `api/` — the manager API Worker.
-- `router/` — the edge router in front of the API and the docs.
 - `docs/` — the documentation site, built with Astro and Nimbus.
-- `iac/` — the Alchemy stack that deploys the Workers, the docs and their storage.
+- `iac/` — the Alchemy stack that deploys the Workers, the docs, their storage and the router in front of them ([`@jfalava/router`](https://github.com/jfalava/router)).

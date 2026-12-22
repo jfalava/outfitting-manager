@@ -23,17 +23,31 @@ omits `domain`. The API remains under `/api`.
 | Router              | `outfitting-manager-router` |
 | API                 | `outfitting-api`            |
 | KV and D1           | `outfitting-lockfiles`      |
+| Router blocklist KV | `<router name>-blocklist`   |
 | Private-font bucket | `outfitting-private-fonts`  |
 | API/docs hostname   | None; router Worker URL     |
 
-The router strips `/api` and forwards API requests, then sends allowlisted docs paths to the docs
-Worker. The private-font bucket is owned by this stack; the installer Worker in `jfalava/machines`
+The router is the npm package [`@jfalava/router`](https://github.com/jfalava/router), deployed as it
+is with the route table in `src/routes.ts`. It strips `/api` and forwards API requests, then sends
+allowlisted docs paths to the docs Worker. A new file at the root of the docs site is a 404 until it
+is in that table. The private-font bucket is owned by this stack; the installer Worker in `jfalava/machines`
 binds to that bucket by physical name.
+
+## Router blocklists
+
+The router refuses the countries and crawlers listed in its own KV namespace, under the keys
+`blocked-countries` (such as `["T1"]`) and `blocked-crawlers` (such as `["GPTBot"]`). A deploy
+creates the namespace empty, which blocks nobody, and never changes its contents: edit the lists in
+the Cloudflare dashboard. A malformed list answers 503 to every request, including the CLI's.
+
+The namespace is named after the router Worker, so deployments with different router names never
+share one. `destroy` keeps it; delete it by hand if you no longer need the lists.
 
 ## Commands
 
 - `bun run ci:build` (from the repository root) is `bun run check` across every package; Workers Builds runs it before `ci:deploy`.
-- `bun run --cwd api test` and `bun run --cwd router test` test its request paths.
+- `bun run --cwd api test` tests the API, and `bun run --cwd iac test` the route table and the
+  deployment configuration.
 - Root `bun run deploy`, `ci:deploy`, `plan`, and `destroy` delegate to the IaC scripts, which
   explicitly select `iac/outfitting.production.deploy.json`. The production config preserves
   `outfitting.jfa.dev`; it contains no secrets. `ci:deploy` deploys non-interactively.
