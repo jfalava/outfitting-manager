@@ -40,6 +40,7 @@ test.each(["wp-laptop", "box.php", ".env", "pma"])(
 test.each([
   "/",
   "/docs/cli/sync",
+  "/og.jpg",
   "/og/docs/cli.jpg",
   "/_astro/site.css",
   "/_nimbus/x.js",
