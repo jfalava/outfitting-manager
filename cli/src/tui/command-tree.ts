@@ -180,16 +180,23 @@ export function commandArguments(
   ];
 }
 
+const posixWord = (word: string) =>
+  /^[\w./:@%+=,-]+$/.test(word) ? word : `'${word.replaceAll("'", String.raw`'\''`)}'`;
+
+/**
+ * PowerShell splits a bare word that starts with a dash at a dot or colon, and reads a leading `@`
+ * as a variable. It takes curly single quotes for straight ones. Windows PowerShell 5.1 also lets
+ * a backslash at the end of a word with spaces escape the closing quote, so that one is dropped;
+ * a folder's path means the same without it.
+ */
+const powershellWord = (word: string) =>
+  /^(?:\w[\w./:+=-]*|-[\w/=-]*)$/.test(word)
+    ? word
+    : `'${word.replace(/(?<=\s.*)\\+$/s, "").replaceAll(/['\u2018-\u201B]/g, "$&$&")}'`;
+
 /** `args` as a line to paste in a shell: PowerShell on Windows, a POSIX shell elsewhere. */
-export function shellLine(args: ReadonlyArray<string>, windows: boolean): string {
-  return args
-    .map((word) =>
-      /^[\w./:@%+=,-]+$/.test(word)
-        ? word
-        : `'${word.replaceAll("'", windows ? "''" : String.raw`'\''`)}'`,
-    )
-    .join(" ");
-}
+export const shellLine = (args: ReadonlyArray<string>, windows: boolean): string =>
+  args.map(windows ? powershellWord : posixWord).join(" ");
 
 /**
  * Why `node` cannot run with `values` yet, and the field to fix. Arguments go by position, so

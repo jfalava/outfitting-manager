@@ -128,6 +128,21 @@ describe("the command line", () => {
     expect(shellLine(words, true)).toBe("--profile=work 'a b' 'it''s' '$HOME' '~/x'");
   });
 
+  test("quotes what PowerShell would split, expand or end early", () => {
+    const line = (...words: ReadonlyArray<string>) => shellLine(words, true);
+    expect(line("winget", "install", "--no-refresh", "--", "Git.Git", "https://a.b/c")).toBe(
+      "winget install --no-refresh -- Git.Git https://a.b/c",
+    );
+    expect(line("-one.two", "--url=a:b", "@name", "a,b")).toBe(
+      "'-one.two' '--url=a:b' '@name' 'a,b'",
+    );
+    expect(line("Ana\u2019s", "\u2018a\u201B")).toBe(
+      "'Ana\u2019\u2019s' '\u2018\u2018a\u201B\u201B'",
+    );
+    // Only a word with a space gets quotes from Windows PowerShell 5.1, which the \\ would escape.
+    expect(line("C:\\a b\\", "C:\\a\\")).toBe("'C:\\a b' 'C:\\a\\'");
+  });
+
   test("a required value comes first, then arguments without gaps", () => {
     const message = (values: ReadonlyArray<readonly [string, string]>) =>
       missingValue(restore, new Map(values))?.message;
