@@ -1,13 +1,5 @@
-import { readdir, stat } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join } from "node:path";
-import { createInterface } from "node:readline/promises";
-
-import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
-import type { StatusSession } from "@jfalava/ui-effect-cli/status";
-import type * as OpenTui from "@opentui/core";
-import type { CliRenderer, KeyEvent } from "@opentui/core";
-import { Data, Effect, Queue, Result } from "effect";
+import type { KeyEvent } from "@opentui/core";
+import { Effect, Result } from "effect";
 
 import { tryPromise } from "@/effect";
 import { errorMessage } from "@/errors";
@@ -18,9 +10,19 @@ import type { FontFace } from "@/fonts/names";
 import { describeFiles, findFontFiles } from "@/fonts/plan";
 import { declaredFontgetList, installedFontgetFonts } from "@/fonts/public";
 import type { FontgetList } from "@/fonts/public";
-import { runCommand } from "@/process/run";
 import { installedFonts, macosFontDirectories, windowsFontDirectories } from "@/report/fonts";
 import { configuredCredentials } from "@/sync/keychain";
+import { completeDirectory, fitLine, typedDirectory } from "@/tui/paths";
+import {
+  buildPanel,
+  buildPrompt,
+  mountColumn,
+  openScreen,
+  routeInput,
+  runAttached,
+  runScreen,
+} from "@/tui/screen";
+import type { TerminalScreen } from "@/tui/screen";
 import { selfInvocation } from "@/upgrade/platform";
 
 /** Which faces the list shows, by whether this machine has them installed. */
@@ -129,25 +131,6 @@ function publicRow(id: string, marked: boolean, families: ReadonlyArray<string> 
   return `${marked ? "●" : " "} ${families === undefined ? " " : "✓"} ${cell(id, ID_WIDTH)} ${families?.join(", ") ?? ""}`;
 }
 
-const PALETTES = {
-  dark: {
-    text: "#d0d0d0",
-    muted: "#8a8a8a",
-    accent: "#7aa2f7",
-    error: "#f7768e",
-    cursorBg: "#2c3650",
-  },
-  light: {
-    text: "#24292f",
-    muted: "#6e7781",
-    accent: "#0969da",
-    error: "#cf222e",
-    cursorBg: "#dbe7fb",
-  },
-} as const;
-
-type Palette = (typeof PALETTES)[keyof typeof PALETTES];
-
 /** The private archive, the public fontget list, or the fonts of a folder to publish from. */
 type Section = "private" | "public" | "pick";
 
@@ -160,18 +143,11 @@ const HINTS = {
   pick: "space mark · f family · a all shown · / filter · esc back · ✓ already in the archive\np publish the marked fonts, or the one under the cursor",
 } as const satisfies Record<Section, string>;
 
-type ScreenEvent = Data.TaggedEnum<{
-  Key: { readonly key: KeyEvent };
-  Submit: { readonly value: string };
-}>;
-const ScreenEvent = Data.taggedEnum<ScreenEvent>();
-
 /** Keys the face list handles itself; every other key is the screen's in list mode. */
 const LIST_KEYS = new Set(["up", "down", "j", "k"]);
 
-type Tui = typeof OpenTui;
-
-function buildView(tui: Tui, renderer: CliRenderer, palette: Palette) {
+function buildView(terminal: TerminalScreen) {
+  const { tui, renderer, palette } = terminal;
   const header = new tui.TextRenderable(renderer, { content: "Loading the fonts inventory…" });
   const list = new tui.SelectRenderable(renderer, {
     flexGrow: 1,
@@ -184,17 +160,7 @@ function buildView(tui: Tui, renderer: CliRenderer, palette: Palette) {
     selectedBackgroundColor: palette.cursorBg,
     selectedTextColor: palette.text,
   });
-  const panel = new tui.BoxRenderable(renderer, {
-    flexGrow: 1,
-    flexDirection: "column",
-    border: true,
-    borderStyle: "rounded",
-    borderColor: palette.muted,
-    title: " Private fonts ",
-    titleColor: palette.accent,
-    paddingLeft: 1,
-    paddingRight: 1,
-  });
+  const panel = buildPanel(terminal, " Private fonts ");
   const columns = new tui.TextRenderable(renderer, {
     content: HEADER_ROW,
     fg: palette.muted,
@@ -204,28 +170,8 @@ function buildView(tui: Tui, renderer: CliRenderer, palette: Palette) {
   panel.add(list);
   const status = new tui.TextRenderable(renderer, { content: "", fg: palette.muted });
   const hints = new tui.TextRenderable(renderer, { content: HINTS.private, fg: palette.muted });
-  const promptLabel = new tui.TextRenderable(renderer, { content: "", fg: palette.accent });
-  const input = new tui.InputRenderable(renderer, {
-    flexGrow: 1,
-    textColor: palette.text,
-    focusedTextColor: palette.text,
-    backgroundColor: "transparent",
-    focusedBackgroundColor: "transparent",
-  });
-  const promptRow = new tui.BoxRenderable(renderer, { flexDirection: "row", height: 1 });
-  promptRow.add(promptLabel);
-  promptRow.add(input);
-  const root = new tui.BoxRenderable(renderer, {
-    flexDirection: "column",
-    width: "100%",
-    height: "100%",
-    paddingLeft: 1,
-    paddingRight: 1,
-  });
-  for (const child of [header, panel, status, hints, promptRow]) {
-    root.add(child);
-  }
-  renderer.root.add(root);
+  const { promptLabel, input, promptRow } = buildPrompt(terminal);
+  mountColumn(terminal, [header, panel, status, hints, promptRow]);
   return { header, panel, columns, list, status, hints, promptLabel, input, promptRow };
 }
 
@@ -263,15 +209,9 @@ interface ScreenState {
   failed: boolean;
 }
 
-interface Screen {
-  readonly tui: Tui;
-  readonly renderer: CliRenderer;
-  readonly palette: Palette;
+interface Screen extends TerminalScreen {
   readonly view: ReturnType<typeof buildView>;
-  readonly events: Queue.Queue<ScreenEvent>;
   readonly state: ScreenState;
-  /** The invocation's program status: idle while the screen waits for a key. */
-  readonly status: StatusSession;
 }
 
 const faces = (screen: Screen) => screen.state.snapshot?.inventory.faces ?? [];
@@ -509,61 +449,25 @@ const reload = (screen: Screen) =>
     Effect.as(false),
   );
 
-/** Waits for Enter on the plain terminal, so a command's output stays readable until then. */
-async function waitForEnter(): Promise<void> {
-  const reader = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    await reader.question("\nPress Enter to return to fonts.");
-  } finally {
-    reader.close();
-  }
-}
-
-/**
- * Runs `argv` on the plain terminal, where the command's own output and prompts decide what
- * happens, then brings the screen back and reloads both sections. `label` names it in the
- * status line. Resolves to the command's exit code.
- *
- * A command that `reportsStatus` owns the program status while it runs and leaves its outcome
- * there until Enter; for any other, the screen reports it running, then at rest.
- */
-const runAttached = Effect.fn(function* (
+/** Runs `argv` on the plain terminal, then reloads both sections and reports how it ended. */
+const runAndReload = Effect.fn(function* (
   screen: Screen,
   argv: ReadonlyArray<string>,
   label: string,
-  reportsStatus = false,
+  reportsStatus: boolean,
 ) {
-  yield* tryPromise(() => screen.renderer.suspend());
-  // Suspending clears the window title, so the report comes after it.
-  screen.status.phase(`Running ${label}`);
-  const [command, ...args] = argv;
-  const result = yield* tryPromise(() => runCommand(command!, args)).pipe(
-    // A terminal that cannot be restored is a defect, not a command failure.
-    Effect.ensuring(
-      Effect.promise(async () => {
-        if (!reportsStatus) {
-          screen.status.idle("Press Enter to return to fonts");
-        }
-        await waitForEnter();
-        await screen.renderer.resume();
-      }),
-    ),
-  );
+  const code = yield* runAttached(screen, argv, { label, returnTo: "fonts", reportsStatus });
   yield* loadPublic(screen);
   // A failed reload keeps its own message; otherwise the command's outcome is the news.
   if (yield* loadInventory(screen)) {
-    report(
-      screen,
-      result.code === 0 ? `${label} finished.` : `${label} exited with ${result.code}.`,
-      result.code !== 0,
-    );
+    report(screen, code === 0 ? `${label} finished.` : `${label} exited with ${code}.`, code !== 0);
   }
-  return result.code;
+  return code;
 });
 
 /** Runs `outfitting-manager <args>`, from the binary or from source as this run was started. */
 const runSelf = (screen: Screen, args: ReadonlyArray<string>) =>
-  runAttached(
+  runAndReload(
     screen,
     [...selfInvocation(), ...args],
     `outfitting-manager ${args.join(" ")}`,
@@ -614,7 +518,12 @@ const addPublic = Effect.fn(function* (screen: Screen) {
     return false;
   }
   if (
-    (yield* runAttached(screen, [fontget, "add", ...ids], `fontget add ${ids.join(" ")}`)) === 0
+    (yield* runAndReload(
+      screen,
+      [fontget, "add", ...ids],
+      `fontget add ${ids.join(" ")}`,
+      false,
+    )) === 0
   ) {
     state.publicMarked = new Set();
   }
@@ -780,7 +689,7 @@ const publishPicked = Effect.fn(function* (screen: Screen) {
   }
   const files = chosen.map((path) => pick.sources.get(path) ?? path);
   const label = `outfitting-manager fonts publish (${files.length === 1 ? chosen[0] : `${files.length} fonts`} from ${pick.directory})`;
-  const code = yield* runAttached(
+  const code = yield* runAndReload(
     screen,
     [...selfInvocation(), "fonts", "publish", ...files],
     label,
@@ -875,79 +784,6 @@ function onSubmit(screen: Screen, value: string) {
   return directory === "" ? stay() : openPicker(screen, directory);
 }
 
-/**
- * The directory in a typed or pasted path. A folder dragged into a terminal arrives quoted
- * (`'/a b'`, `"C:\a b"`) or, on macOS and Linux, with backslash escapes (`/a\ b`); a leading
- * `~` is the home directory. Windows paths keep their backslashes.
- */
-export function typedDirectory(value: string, windows: boolean): string {
-  const trimmed = value.trim();
-  const quoted = /^(["'])(.*)\1$/s.exec(trimmed);
-  const path =
-    quoted !== null ? quoted[2]! : windows ? trimmed : trimmed.replaceAll(/\\(.)/g, "$1");
-  return path.replace(/^~(?=$|[/\\])/, homedir());
-}
-
-/** The folders in `directory`, following links to folders; none when it cannot be read. */
-async function folderNames(directory: string): Promise<string[]> {
-  const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
-  const names: string[] = [];
-  for (const entry of entries) {
-    const linked =
-      entry.isSymbolicLink() &&
-      (await stat(join(directory, entry.name)).then(
-        (target) => target.isDirectory(),
-        () => false,
-      ));
-    if (entry.isDirectory() || linked) {
-      names.push(entry.name);
-    }
-  }
-  return names.toSorted((left, right) => left.localeCompare(right));
-}
-
-/**
- * Completes the last folder of a typed path, as a shell's Tab does: one match completes with a
- * separator, several extend to their common start. `folders` lists the matches, or every folder
- * when the path ends in a separator. An empty prompt starts at the home folder; hidden folders
- * match only a name that starts with a dot. macOS and Windows match without case.
- */
-export async function completeDirectory(
-  value: string,
-  windows: boolean,
-): Promise<{ readonly value: string; readonly folders: ReadonlyArray<string> }> {
-  const separator = windows ? "\\" : "/";
-  const typed = value.trim() === "" ? `~${separator}` : value.trim();
-  const path = typedDirectory(typed, windows);
-  const partial = /[^/\\]*$/.exec(path)![0];
-  let prefix = path.slice(0, path.length - partial.length);
-  const fold = (name: string) => (process.platform === "linux" ? name : name.toLowerCase());
-  const folders = (await folderNames(prefix === "" ? "." : prefix)).filter(
-    (name) =>
-      fold(name).startsWith(fold(partial)) && (partial.startsWith(".") || !name.startsWith(".")),
-  );
-  if (typed.startsWith("~") && prefix.startsWith(homedir())) {
-    prefix = `~${prefix.slice(homedir().length)}`;
-  }
-  const [first] = folders;
-  if (first === undefined) {
-    return { value, folders };
-  }
-  if (folders.length === 1) {
-    return { value: `${prefix}${first}${separator}`, folders };
-  }
-  let common = first.length;
-  for (const name of folders) {
-    while (fold(name.slice(0, common)) !== fold(first.slice(0, common))) {
-      common -= 1;
-    }
-  }
-  return {
-    value: `${prefix}${common > partial.length ? first.slice(0, common) : partial}`,
-    folders,
-  };
-}
-
 /** The prompt's path completed in place, with the matching folders in the status line. */
 const completePrompt = Effect.fn(function* (screen: Screen) {
   const { input } = screen.view;
@@ -971,62 +807,24 @@ const completePrompt = Effect.fn(function* (screen: Screen) {
   return false;
 });
 
-/** `names` joined on one line of `width` columns, ending in how many did not fit. */
-function fitLine(names: ReadonlyArray<string>, width: number): string {
-  let line = "";
-  for (const [index, name] of names.entries()) {
-    const rest = names.length - index - 1;
-    const next = line === "" ? name : `${line}  ${name}`;
-    const more = rest === 0 ? "" : `  … ${rest} more`;
-    if (next.length + more.length > width && line !== "") {
-      return `${line}  … ${names.length - index} more`;
-    }
-    line = next;
+/** In list mode the screen owns every key but navigation; in a prompt, only the ones it handles. */
+function ownsKey({ state }: Screen, key: KeyEvent): boolean {
+  if (state.prompt === undefined) {
+    return !LIST_KEYS.has(key.name) || key.ctrl;
   }
-  return line;
-}
-
-/**
- * Sends the screen's keys to the event queue: in list mode every key but navigation, and in a
- * prompt only Escape and Ctrl+C. The focused list or input gets the rest.
- */
-function routeInput(screen: Screen) {
-  const { tui, renderer, view, events } = screen;
-  renderer.keyInput.on("keypress", (key: KeyEvent) => {
-    const owned =
-      screen.state.prompt === undefined
-        ? !LIST_KEYS.has(key.name) || key.ctrl
-        : key.name === "escape" ||
-          (key.ctrl && key.name === "c") ||
-          (screen.state.prompt === "publish" && key.name === "tab");
-    if (owned) {
-      key.preventDefault();
-      Queue.offerUnsafe(events, ScreenEvent.Key({ key }));
-    }
-  });
-  view.input.on(tui.InputRenderableEvents.ENTER, (value: string) => {
-    Queue.offerUnsafe(events, ScreenEvent.Submit({ value }));
-  });
-}
-
-/**
- * The fonts screen: the inventory as a list, with the fonts commands as keys. OpenTUI draws it;
- * this loop owns the state and runs one event at a time.
- */
-export const fontsScreen = Effect.gen(function* () {
-  const tui = yield* tryPromise(() => import("@opentui/core"));
-  const renderer = yield* Effect.acquireRelease(
-    tryPromise(() => tui.createCliRenderer({ exitOnCtrlC: false })),
-    (created) => Effect.sync(() => created.destroy()),
+  return (
+    key.name === "escape" ||
+    (key.ctrl && key.name === "c") ||
+    (state.prompt === "publish" && key.name === "tab")
   );
-  const palette = PALETTES[(yield* tryPromise(() => renderer.waitForThemeMode(500))) ?? "dark"];
+}
+
+/** The fonts screen: the inventory as a list, with the fonts commands as keys. */
+export const fontsScreen = Effect.gen(function* () {
+  const terminal = yield* openScreen;
   const screen: Screen = {
-    tui,
-    renderer,
-    palette,
-    view: buildView(tui, renderer, palette),
-    events: yield* Queue.unbounded<ScreenEvent>(),
-    status: yield* ProgramStatus,
+    ...terminal,
+    view: buildView(terminal),
     state: {
       loaded: false,
       snapshot: undefined,
@@ -1045,17 +843,12 @@ export const fontsScreen = Effect.gen(function* () {
       failed: false,
     },
   };
-  routeInput(screen);
+  routeInput(screen, screen.view.input, (key) => ownsKey(screen, key));
   yield* reload(screen);
-  render(screen);
-  let quit = false;
-  while (!quit) {
-    screen.status.idle("Browsing fonts");
-    const event = yield* Queue.take(screen.events);
-    quit = yield* ScreenEvent.$match(event, {
-      Key: ({ key }) => onKey(screen, key),
-      Submit: ({ value }) => onSubmit(screen, value),
-    });
-    render(screen);
-  }
+  yield* runScreen(screen, {
+    idle: "Browsing fonts",
+    render: () => render(screen),
+    onKey: (key) => onKey(screen, key),
+    onSubmit: (value) => onSubmit(screen, value),
+  });
 }).pipe(Effect.scoped);
