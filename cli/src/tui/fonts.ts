@@ -843,7 +843,7 @@ export const fontsScreen = Effect.gen(function* () {
       failed: false,
     },
   };
-  routeInput(screen, screen.view.input, (key) => ownsKey(screen, key));
+  routeInput(screen, [screen.view.input], (key) => ownsKey(screen, key));
   yield* reload(screen);
   yield* runScreen(screen, {
     idle: "Browsing fonts",

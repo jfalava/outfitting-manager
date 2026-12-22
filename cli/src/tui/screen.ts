@@ -4,7 +4,7 @@ import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
 import type { StatusSession } from "@jfalava/ui-effect-cli/status";
 import type * as OpenTui from "@opentui/core";
 import type { CliRenderer, InputRenderable, KeyEvent } from "@opentui/core";
-import { Data, Effect, Queue } from "effect";
+import { Data, Effect, Exit, Queue } from "effect";
 
 import { tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
@@ -91,16 +91,22 @@ export function buildPanel({ tui, renderer, palette }: Drawing, title: string) {
   });
 }
 
-/** One line that asks for text: a label and an input. */
-export function buildPrompt({ tui, renderer, palette }: Drawing) {
-  const promptLabel = new tui.TextRenderable(renderer, { content: "", fg: palette.accent });
-  const input = new tui.InputRenderable(renderer, {
+/** A text input that looks like the text around it. */
+export function buildInput({ tui, renderer, palette }: Drawing) {
+  return new tui.InputRenderable(renderer, {
     flexGrow: 1,
     textColor: palette.text,
     focusedTextColor: palette.text,
     backgroundColor: "transparent",
     focusedBackgroundColor: "transparent",
   });
+}
+
+/** One line that asks for text: a label and an input. */
+export function buildPrompt(drawing: Drawing) {
+  const { tui, renderer, palette } = drawing;
+  const promptLabel = new tui.TextRenderable(renderer, { content: "", fg: palette.accent });
+  const input = buildInput(drawing);
   const promptRow = new tui.BoxRenderable(renderer, { flexDirection: "row", height: 1 });
   promptRow.add(promptLabel);
   promptRow.add(input);
@@ -126,12 +132,12 @@ export function mountColumn(
 }
 
 /**
- * Sends the keys the screen `owns` to its event queue, and what the input submits. The focused
+ * Sends the keys the screen `owns` to its event queue, and what an input submits. The focused
  * list or input gets every other key.
  */
 export function routeInput(
   { tui, renderer, events }: TerminalScreen,
-  input: InputRenderable,
+  inputs: ReadonlyArray<InputRenderable>,
   owns: (key: KeyEvent) => boolean,
 ) {
   renderer.keyInput.on("keypress", (key: KeyEvent) => {
@@ -140,9 +146,11 @@ export function routeInput(
       Queue.offerUnsafe(events, ScreenEvent.Key({ key }));
     }
   });
-  input.on(tui.InputRenderableEvents.ENTER, (value: string) => {
-    Queue.offerUnsafe(events, ScreenEvent.Submit({ value }));
-  });
+  for (const input of inputs) {
+    input.on(tui.InputRenderableEvents.ENTER, (value: string) => {
+      Queue.offerUnsafe(events, ScreenEvent.Submit({ value }));
+    });
+  }
 }
 
 /** Draws, then runs one event at a time until a handler yields true. `idle` names the wait. */
@@ -185,27 +193,35 @@ async function waitForEnter(returnTo: string): Promise<void> {
  * `returnTo` the screen. Resolves to the command's exit code.
  *
  * A command that `reportsStatus` owns the program status while it runs and leaves its outcome
- * there until Enter; for any other, the screen reports it running, then at rest.
+ * there until Enter; for any other, the screen reports it running, then at rest. A command that
+ * `closes` the screen leaves the plain terminal as it is when it succeeds.
  */
 export const runAttached = Effect.fn(function* (
   screen: TerminalScreen,
   argv: ReadonlyArray<string>,
-  options: { readonly label: string; readonly returnTo: string; readonly reportsStatus: boolean },
+  options: {
+    readonly label: string;
+    readonly returnTo: string;
+    readonly reportsStatus: boolean;
+    readonly closes?: boolean;
+  },
 ) {
   yield* tryPromise(() => screen.renderer.suspend());
   // Suspending clears the window title, so the report comes after it.
   screen.status.phase(`Running ${options.label}`);
   const [command, ...args] = argv;
   const result = yield* tryPromise(() => runCommand(command!, args)).pipe(
-    // A terminal that cannot be restored is a defect, not a command failure.
-    Effect.ensuring(
-      Effect.promise(async () => {
-        if (!options.reportsStatus) {
-          screen.status.idle(`Press Enter to return to ${options.returnTo}`);
-        }
-        await waitForEnter(options.returnTo);
-        await screen.renderer.resume();
-      }),
+    Effect.onExit((exit) =>
+      options.closes === true && Exit.isSuccess(exit) && exit.value.code === 0
+        ? Effect.void
+        : // A terminal that cannot be restored is a defect, not a command failure.
+          Effect.promise(async () => {
+            if (!options.reportsStatus) {
+              screen.status.idle(`Press Enter to return to ${options.returnTo}`);
+            }
+            await waitForEnter(options.returnTo);
+            await screen.renderer.resume();
+          }),
     ),
   );
   return result.code;

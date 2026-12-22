@@ -2,6 +2,28 @@ import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+/** `path` with a leading `~` replaced by the home directory, as a shell does. */
+export const fromHome = (path: string) => path.replace(/^~(?=$|[/\\])/, homedir());
+
+/**
+ * The words in a typed line, split as a shell does: quotes keep spaces in a word, and so do
+ * backslashes, except on Windows, where they separate folders.
+ */
+export function typedWords(value: string, windows: boolean): string[] {
+  const words = windows
+    ? value.match(/(?:"[^"]*"?|'[^']*'?|[^\s"'])+/g)
+    : value.match(/(?:"[^"]*"?|'[^']*'?|\\.|[^\s"'\\])+/g);
+  return (words ?? []).map((word) =>
+    fromHome(
+      word.replaceAll(
+        windows ? /"([^"]*)"?|'([^']*)'?/g : /"([^"]*)"?|'([^']*)'?|\\(.)/g,
+        (_match, double?: string, single?: string, escaped?: string) =>
+          double ?? single ?? escaped ?? "",
+      ),
+    ),
+  );
+}
+
 /**
  * The directory in a typed or pasted path. A folder dragged into a terminal arrives quoted
  * (`'/a b'`, `"C:\a b"`) or, on macOS and Linux, with backslash escapes (`/a\ b`); a leading
@@ -12,7 +34,7 @@ export function typedDirectory(value: string, windows: boolean): string {
   const quoted = /^(["'])(.*)\1$/s.exec(trimmed);
   const path =
     quoted !== null ? quoted[2]! : windows ? trimmed : trimmed.replaceAll(/\\(.)/g, "$1");
-  return path.replace(/^~(?=$|[/\\])/, homedir());
+  return fromHome(path);
 }
 
 /** The folders in `directory`, following links to folders; none when it cannot be read. */

@@ -78,6 +78,9 @@
     "/docs/cli/terminal-integration",
     "/docs/cli/terminal-integration/index.md",
     "/docs/cli/terminal-integration/index.mdx",
+    "/docs/cli/tui",
+    "/docs/cli/tui/index.md",
+    "/docs/cli/tui/index.mdx",
     "/docs/cli/update",
     "/docs/cli/update/index.md",
     "/docs/cli/update/index.mdx",
@@ -150,6 +153,7 @@
     "/og/docs/cli/status.jpg",
     "/og/docs/cli/sync.jpg",
     "/og/docs/cli/terminal-integration.jpg",
+    "/og/docs/cli/tui.jpg",
     "/og/docs/cli/update.jpg",
     "/og/docs/cli/validate.jpg",
     "/og/docs/cli/winget.jpg",
@@ -173,5 +177,5 @@
     "docs": ""
   },
   "opaqueNamespaces": [],
-  "builtAt": "2026-12-22T09:15:41.504Z"
+  "builtAt": "2026-12-22T13:33:28.084Z"
 }

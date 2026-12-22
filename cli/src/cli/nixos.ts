@@ -12,6 +12,7 @@ import { nixosInitCommand } from "@/commands/setup/nixos";
 import { sourceCommand } from "@/commands/source";
 import { makeStatusCommand } from "@/commands/status";
 import { syncCommand } from "@/commands/sync";
+import { nixosTuiCommand } from "@/commands/tui";
 import { validateCommand } from "@/commands/validate";
 
 /**
@@ -35,6 +36,7 @@ export const makeNixosRootCommand = (currentVersion: string) =>
       reportCommand,
       fleetCommand,
       makeStatusCommand("nixos"),
+      nixosTuiCommand,
       provisionCommand,
       makeSelfUpdateCommand(currentVersion),
       makeDebugCommand("nixos"),
