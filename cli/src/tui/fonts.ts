@@ -434,9 +434,7 @@ const loadPublic = Effect.fn(function* (screen: Screen) {
       : "This profile declares no fonts manifest in config.toml.";
     return;
   }
-  const installed = yield* Effect.result(
-    Effect.tryPromise({ try: (signal) => installedFontgetFonts(signal), catch: toError }),
-  );
+  const installed = yield* Effect.result(installedFontgetFonts);
   state.fontget = Result.isSuccess(installed) ? installed.success : undefined;
   state.publicNote = Result.isFailure(installed)
     ? `Could not ask fontget what is installed: ${errorMessage(installed.failure)}`

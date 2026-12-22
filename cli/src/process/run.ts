@@ -84,12 +84,19 @@ export function runCommand(
       }
     }
 
-    child.on("error", (error) => {
+    const abandon = (error: Error) => {
       // What the command started can hold these open after it, which would keep this process alive.
       child.stdout?.destroy();
       child.stderr?.destroy();
       reject(error);
-    });
+    };
+    child.on("error", abandon);
+    // An abort emits `error` only while the command itself runs, not while its output is still held.
+    options.signal?.addEventListener(
+      "abort",
+      () => abandon(new Error(`${command} was stopped.`, { cause: options.signal?.reason })),
+      { once: true },
+    );
     child.on("close", (code) => {
       resolve({
         code: code ?? 1,
