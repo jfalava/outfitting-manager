@@ -127,6 +127,7 @@ export function buildInput({ tui, renderer, palette, paint }: Drawing) {
   paint(() => {
     input.textColor = palette.text;
     input.focusedTextColor = palette.text;
+    input.cursorColor = palette.text;
   });
   return input;
 }

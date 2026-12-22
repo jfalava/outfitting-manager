@@ -59,16 +59,16 @@ async function folderNames(directory: string): Promise<string[]> {
 /**
  * Completes the last folder of a typed path, as a shell's Tab does: one match completes with a
  * separator, several extend to their common start. `folders` lists the matches, or every folder
- * when the path ends in a separator. An empty prompt starts at the home folder; hidden folders
- * match only a name that starts with a dot. macOS and Windows match without case. The value
- * comes back as `typedDirectory` reads it: unquoted, with a backslash in a name escaped.
+ * when the path ends in a separator. An empty prompt, or only a quote, starts at the home folder;
+ * hidden folders match only a name that starts with a dot. macOS and Windows match without case.
+ * The value comes back as `typedDirectory` reads it: unquoted, with a backslash in a name escaped.
  */
 export async function completeDirectory(
   value: string,
   windows: boolean,
 ): Promise<{ readonly value: string; readonly folders: ReadonlyArray<string> }> {
   const separator = windows ? "\\" : "/";
-  const typed = value.trim() === "" ? `~${separator}` : value.trim();
+  const typed = typedDirectory(value, windows) === "" ? `~${separator}` : value.trim();
   const path = typedDirectory(typed, windows);
   const partial = /[^/\\]*$/.exec(path)![0];
   let prefix = path.slice(0, path.length - partial.length);

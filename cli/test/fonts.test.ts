@@ -570,6 +570,7 @@ describe("fonts helpers", () => {
       folders: ["Paper Mono"],
     });
     expect((await completeDirectory(`'${root}/Paper M`, false)).value).toBe(`${root}/Paper Mono/`);
+    expect(await completeDirectory("'", false)).toEqual(await completeDirectory("", false));
     // A trailing separator lists every visible folder; a dot opts into hidden ones.
     expect((await completeDirectory(`${root}/`, false)).folders).toEqual([
       "Paper Mono",
