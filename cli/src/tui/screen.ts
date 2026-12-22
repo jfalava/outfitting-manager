@@ -84,6 +84,12 @@ export const openScreen = Effect.gen(function* () {
   // Only with a listener here does OpenTUI ask for the colors again when the screen comes back, which
   // is how it learns of a switch while a command ran.
   renderer.on("palette", () => undefined);
+  // Windows Terminal announces no switch, but whoever changes the theme there comes back to this
+  // window, so ask then. A query fails only when the screen is away or closed.
+  renderer.on("focus", () => {
+    renderer.clearPaletteCache();
+    renderer.getPalette({ size: 1 }).catch(() => undefined);
+  });
   return {
     tui,
     renderer,
