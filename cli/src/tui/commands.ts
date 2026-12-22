@@ -44,14 +44,18 @@ const TABS = ["Commands", "Fleet", "Backups"] as const;
 const WINDOWS = process.platform === "win32";
 
 function buildView(terminal: TerminalScreen) {
-  const { tui, renderer, palette } = terminal;
-  const line = (options: { wrapMode?: "word" | "char"; fg?: string } = {}) =>
-    new tui.TextRenderable(renderer, {
+  const { tui, renderer, palette, paint } = terminal;
+  const line = (color: "text" | "muted" = "muted", wrapMode: "word" | "char" = "word") => {
+    const text = new tui.TextRenderable(renderer, {
       content: "",
       flexShrink: 0,
-      wrapMode: options.wrapMode ?? "word",
-      fg: options.fg ?? palette.muted,
+      wrapMode,
     });
+    paint(() => {
+      text.fg = palette[color];
+    });
+    return text;
+  };
   const header = line();
   const list = buildPanel(terminal, " Commands ");
   list.minHeight = 4;
@@ -72,12 +76,14 @@ function buildView(terminal: TerminalScreen) {
   field.left = NAME_WIDTH + 2;
   field.right = 0;
   field.visible = false;
-  field.backgroundColor = palette.cursorBg;
-  field.focusedBackgroundColor = palette.cursorBg;
+  paint(() => {
+    field.backgroundColor = palette.cursorBg;
+    field.focusedBackgroundColor = palette.cursorBg;
+  });
   rows.box.add(field);
-  const detail = line({ fg: palette.text });
+  const detail = line("text");
   const extra = line();
-  const command = line({ wrapMode: "char", fg: palette.text });
+  const command = line("text", "char");
   for (const part of [rows.box, detail, extra, command]) {
     side.add(part);
   }
@@ -302,9 +308,12 @@ function renderPick(screen: Screen, form: Form, pick: PickList) {
   view.detail.content = fieldAt(form)?.description ?? "";
 }
 
-function enterHint(field: Field | undefined): string {
+function enterHint({ node, values }: Form, field: Field | undefined): string {
   if (field === undefined) {
     return "enter run";
+  }
+  if (suggestionsFor(node, field, values) !== undefined) {
+    return "enter pick";
   }
   return { toggle: "enter toggle", choice: "enter pick", path: "enter type", text: "enter type" }[
     field.type
@@ -320,7 +329,7 @@ function formHints(form: Form): string {
     return `enter done · ${field?.type === "path" && !field.variadic ? "tab complete a folder · " : ""}esc undo`;
   }
   const clear = field !== undefined && (form.values.get(field.label) ?? "") !== "";
-  return `↑↓ move · ${enterHint(field)} · ${clear ? "backspace clear · " : ""}esc back`;
+  return `↑↓ move · ${enterHint(form, field)} · ${clear ? "backspace clear · " : ""}esc back`;
 }
 
 function listHints(screen: Screen): string {

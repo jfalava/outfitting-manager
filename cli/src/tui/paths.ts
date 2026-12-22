@@ -27,11 +27,12 @@ export function typedWords(value: string, windows: boolean): string[] {
 /**
  * The directory in a typed or pasted path. A folder dragged into a terminal arrives quoted
  * (`'/a b'`, `"C:\a b"`) or, on macOS and Linux, with backslash escapes (`/a\ b`); a leading
- * `~` is the home directory. Windows paths keep their backslashes.
+ * `~` is the home directory. The closing quote may be missing, as while typing. Windows paths
+ * keep their backslashes.
  */
 export function typedDirectory(value: string, windows: boolean): string {
   const trimmed = value.trim();
-  const quoted = /^(["'])(.*)\1$/s.exec(trimmed);
+  const quoted = /^(["'])(.*?)\1?$/s.exec(trimmed);
   const path =
     quoted !== null ? quoted[2]! : windows ? trimmed : trimmed.replaceAll(/\\(.)/g, "$1");
   return fromHome(path);
@@ -58,15 +59,16 @@ async function folderNames(directory: string): Promise<string[]> {
 /**
  * Completes the last folder of a typed path, as a shell's Tab does: one match completes with a
  * separator, several extend to their common start. `folders` lists the matches, or every folder
- * when the path ends in a separator. An empty prompt starts at the home folder; hidden folders
- * match only a name that starts with a dot. macOS and Windows match without case.
+ * when the path ends in a separator. An empty prompt, or only a quote, starts at the home folder;
+ * hidden folders match only a name that starts with a dot. macOS and Windows match without case.
+ * The value comes back as `typedDirectory` reads it: unquoted, with a backslash in a name escaped.
  */
 export async function completeDirectory(
   value: string,
   windows: boolean,
 ): Promise<{ readonly value: string; readonly folders: ReadonlyArray<string> }> {
   const separator = windows ? "\\" : "/";
-  const typed = value.trim() === "" ? `~${separator}` : value.trim();
+  const typed = typedDirectory(value, windows) === "" ? `~${separator}` : value.trim();
   const path = typedDirectory(typed, windows);
   const partial = /[^/\\]*$/.exec(path)![0];
   let prefix = path.slice(0, path.length - partial.length);
@@ -78,12 +80,14 @@ export async function completeDirectory(
   if (typed.startsWith("~") && prefix.startsWith(homedir())) {
     prefix = `~${prefix.slice(homedir().length)}`;
   }
+  const escaped = (completed: string) =>
+    windows ? completed : completed.replaceAll("\\", String.raw`\\`);
   const [first] = folders;
   if (first === undefined) {
     return { value, folders };
   }
   if (folders.length === 1) {
-    return { value: `${prefix}${first}${separator}`, folders };
+    return { value: escaped(`${prefix}${first}${separator}`), folders };
   }
   let common = first.length;
   for (const name of folders) {
@@ -92,7 +96,7 @@ export async function completeDirectory(
     }
   }
   return {
-    value: `${prefix}${common > partial.length ? first.slice(0, common) : partial}`,
+    value: escaped(`${prefix}${common > partial.length ? first.slice(0, common) : partial}`),
     folders,
   };
 }

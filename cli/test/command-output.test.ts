@@ -3,7 +3,7 @@ import { Writable } from "node:stream";
 import { createProgress } from "@jfalava/ui-effect-cli/progress";
 import { expect, test } from "vitest";
 
-import { logCommandOutput } from "@/process";
+import { logCommandOutput, runCommand } from "@/process";
 
 function captureStream(isTTY: boolean) {
   const chunks: string[] = [];
@@ -36,3 +36,15 @@ test("captured command output collapses download redraws and keeps diagnostics",
   expect(rendered).not.toContain("Downloading 42%");
   expect(rendered).toContain("Hash check failed\n    Expected: abc\n    Actual: def\n");
 });
+
+// The command has ended by then, but what it started still holds its output open.
+test.skipIf(process.platform === "win32")(
+  "aborting a command does not wait for what it left running",
+  async () => {
+    const abort = new AbortController();
+    setTimeout(() => abort.abort(), 500);
+    await expect(
+      runCommand("sh", ["-c", "sleep 3 & exit 0"], { inherit: false, signal: abort.signal }),
+    ).rejects.toThrow();
+  },
+);

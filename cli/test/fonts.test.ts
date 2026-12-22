@@ -40,22 +40,52 @@ function encodeUtf16Be(value: string): Uint8Array {
   return bytes;
 }
 
+interface NamedInstance {
+  readonly style: string;
+  readonly postscriptName?: string;
+}
+
+/** An `fvar` table with two axes, whose instances name themselves by name IDs from 300 on. */
+function makeFvar(instances: ReadonlyArray<NamedInstance>) {
+  const stored = instances.some((instance) => instance.postscriptName !== undefined);
+  const instanceSize = 4 + 2 * 4 + (stored ? 2 : 0);
+  const fvar = new Uint8Array(16 + 2 * 20 + instances.length * instanceSize);
+  const view = new DataView(fvar.buffer);
+  for (const [index, value] of [1, 0, 16, 2, 2, 20, instances.length, instanceSize].entries()) {
+    writeUint16(view, index * 2, value);
+  }
+  for (const [index, instance] of instances.entries()) {
+    const entry = 16 + 2 * 20 + index * instanceSize;
+    writeUint16(view, entry, 300 + index * 2);
+    if (stored) {
+      const nameId = instance.postscriptName === undefined ? 0xffff : 301 + index * 2;
+      writeUint16(view, entry + instanceSize - 2, nameId);
+    }
+  }
+  return fvar;
+}
+
 /**
  * A minimal OpenType font with a name table. `variable` adds an `fvar` table and an OS/2 table
- * whose fsSelection marks the default instance italic or upright.
+ * whose fsSelection marks the default instance italic or upright; a list names its instances.
  */
 function makeOpenType(
   family: string,
   style: string,
   postscriptName: string,
-  variable?: "upright" | "italic",
+  variable?: "upright" | "italic" | ReadonlyArray<NamedInstance>,
 ): Uint8Array {
+  const instances = typeof variable === "object" ? variable : [];
   const names = [
     { id: 1, value: family },
     { id: 2, value: style },
     { id: 6, value: postscriptName },
     { id: 16, value: family },
     { id: 17, value: style },
+    ...instances.flatMap((instance, index) => [
+      { id: 300 + index * 2, value: instance.style },
+      { id: 301 + index * 2, value: instance.postscriptName ?? "" },
+    ]),
   ];
   const encoded = names.map((name) => encodeUtf16Be(name.value));
   const stringBytes = encoded.reduce((total, bytes) => total + bytes.byteLength, 0);
@@ -85,7 +115,7 @@ function makeOpenType(
   if (variable !== undefined) {
     const os2 = new Uint8Array(78);
     writeUint16(new DataView(os2.buffer), 62, variable === "italic" ? 0b1 : 0b100_0000);
-    tables.push({ tag: "OS/2", bytes: os2 }, { tag: "fvar", bytes: new Uint8Array(16) });
+    tables.push({ tag: "OS/2", bytes: os2 }, { tag: "fvar", bytes: makeFvar(instances) });
   }
   const headerSize = 12 + 16 * tables.length;
   const font = new Uint8Array(
@@ -516,6 +546,7 @@ describe("fonts helpers", () => {
     );
     expect(typedDirectory(String.raw`C:\Users\me\Fonts`, true)).toBe(String.raw`C:\Users\me\Fonts`);
     expect(typedDirectory("~/fonts", false)).toBe(join(homedir(), "fonts"));
+    expect(typedDirectory("'/Users/me/My Fo", false)).toBe("/Users/me/My Fo");
   });
 
   test("completes folders in the publish prompt as a shell's tab does", async () => {
@@ -538,6 +569,8 @@ describe("fonts helpers", () => {
       value: `${root}/Paper Mono/`,
       folders: ["Paper Mono"],
     });
+    expect((await completeDirectory(`'${root}/Paper M`, false)).value).toBe(`${root}/Paper Mono/`);
+    expect(await completeDirectory("'", false)).toEqual(await completeDirectory("", false));
     // A trailing separator lists every visible folder; a dot opts into hidden ones.
     expect((await completeDirectory(`${root}/`, false)).folders).toEqual([
       "Paper Mono",
@@ -550,6 +583,21 @@ describe("fonts helpers", () => {
       folders: [],
     });
   });
+
+  // Windows allows no backslash in a name.
+  test.skipIf(process.platform === "win32")(
+    "completes a folder with a backslash in its name to a path the prompt accepts",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "complete-"));
+      const folder = join(root, String.raw`Odd\Name`);
+      await mkdir(join(folder, "inner"), { recursive: true });
+      const { value } = await completeDirectory(`${root}/Odd`, false);
+      expect(typedDirectory(value, false)).toBe(`${folder}/`);
+      expect(typedDirectory((await completeDirectory(value, false)).value, false)).toBe(
+        `${folder}/inner/`,
+      );
+    },
+  );
 });
 
 describe("fonts screen", () => {
@@ -668,5 +716,37 @@ describe("report fonts section", () => {
       unreadable: 1,
     });
     expect(await measureFonts({ ...context, platform: "linux" }, [shared])).toBeUndefined();
+  });
+
+  test("counts a variable font as every style it names, whether or not it stores their names", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "outfitting-fonts-variable-"));
+    await writeFile(
+      join(directory, "PaperMono[wght].ttf"),
+      makeOpenType("Paper Mono", "Regular", "PaperMono-Regular", [
+        { style: "Regular", postscriptName: "PaperMono-Regular" },
+        { style: "Extra Bold", postscriptName: "PaperMono-ExtraBold" },
+        { style: "Semi Bold" },
+      ]),
+    );
+    await writeFile(
+      join(directory, "InterDisplay[opsz,wght].ttf"),
+      makeOpenType("Inter Display", "Regular", "InterDisplay-Regular", [
+        { style: "Extra Bold Italic" },
+      ]),
+    );
+    const context = { platform: "macos", refresh: false, publish: false } as Parameters<
+      typeof measureFonts
+    >[0];
+    expect(await measureFonts(context, [directory])).toEqual({
+      directories: [directory],
+      postscript_names: [
+        "InterDisplay-ExtraBoldItalic",
+        "InterDisplay-Regular",
+        "PaperMono-ExtraBold",
+        "PaperMono-Regular",
+        "PaperMono-SemiBold",
+      ],
+      unreadable: 0,
+    });
   });
 });

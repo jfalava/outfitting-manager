@@ -2,11 +2,12 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 import { loadConfig } from "@/config/load";
 import { configuredProfile } from "@/config/profile";
 import { resolveOutfittingRepo } from "@/config/repo";
+import { toError, tryPromise } from "@/effect";
 import { runCommand } from "@/process/run";
 import { selectMacosByorProfile } from "@/source/contract";
 
@@ -56,31 +57,39 @@ const FontgetExport = Schema.Struct({
 });
 const decodeExport = Schema.decodeUnknownSync(FontgetExport);
 
+async function exportedFonts(fontget: string, directory: string, signal: AbortSignal) {
+  const file = join(directory, "fonts.json");
+  const result = await runCommand(fontget, ["export", "--output", file, "--force"], {
+    inherit: false,
+    signal,
+  });
+  if (result.code !== 0) {
+    throw new Error(`fontget export exited with ${result.code}: ${result.stderr.trim()}`);
+  }
+  const exported = decodeExport(JSON.parse(await readFile(file, "utf8")));
+  return new Map<string, ReadonlyArray<string>>(
+    exported.fonts.map((font) => [font.font_id, font.family_names]),
+  );
+}
+
 /**
  * The fonts FontGet finds installed, by FontGet ID, with their family names; undefined when
  * fontget is not on PATH. `fontget export` lists every installed font that matches its catalog,
  * whoever installed it. FontGet exits 0 on some failures, so a missing export file is an error.
+ * Interrupting it stops fontget and waits until the export is deleted.
  */
-export async function installedFontgetFonts(
-  signal?: AbortSignal,
-): Promise<Map<string, ReadonlyArray<string>> | undefined> {
+export const installedFontgetFonts = Effect.suspend(() => {
   const fontget = Bun.which("fontget");
   if (fontget === null) {
-    return undefined;
+    return Effect.undefined;
   }
-  const directory = await mkdtemp(join(tmpdir(), "outfitting-fontget-"));
-  try {
-    const file = join(directory, "fonts.json");
-    const result = await runCommand(fontget, ["export", "--output", file, "--force"], {
-      inherit: false,
-      signal,
-    });
-    if (result.code !== 0) {
-      throw new Error(`fontget export exited with ${result.code}: ${result.stderr.trim()}`);
-    }
-    const exported = decodeExport(JSON.parse(await readFile(file, "utf8")));
-    return new Map(exported.fonts.map((font) => [font.font_id, font.family_names]));
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-}
+  return Effect.acquireUseRelease(
+    tryPromise(() => mkdtemp(join(tmpdir(), "outfitting-fontget-"))),
+    (directory) =>
+      Effect.tryPromise({
+        try: (signal) => exportedFonts(fontget, directory, signal),
+        catch: toError,
+      }),
+    (directory) => Effect.promise(() => rm(directory, { recursive: true, force: true })),
+  );
+});

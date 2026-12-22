@@ -6,7 +6,7 @@ import type { FontsSection } from "@outfitting/contract";
 
 import { isNotFound } from "@/errors";
 import { FONT_EXTENSIONS } from "@/fonts/constants";
-import { readFontFileNames } from "@/fonts/names";
+import { readPostscriptNames } from "@/fonts/names";
 import type { MeasureContext } from "@/report/context";
 
 /** Where macOS looks for fonts for all users and for this user. */
@@ -56,10 +56,10 @@ async function fontFiles(directory: string): Promise<string[]> {
   return nested.flat();
 }
 
-/** A font file's PostScript name, or undefined when its name table cannot be read. */
-async function postscriptName(path: string): Promise<string | undefined> {
+/** A font file's PostScript names, or undefined when they cannot be read. */
+async function fileNames(path: string): Promise<string[] | undefined> {
   try {
-    return (await readFontFileNames(path)).postscriptName;
+    return await readPostscriptNames(path);
   } catch {
     return undefined;
   }
@@ -69,28 +69,29 @@ async function postscriptName(path: string): Promise<string | undefined> {
 async function postscriptNames(
   paths: ReadonlyArray<string>,
   signal: AbortSignal | undefined,
-): Promise<Array<string | undefined>> {
+): Promise<Array<string[] | undefined>> {
   const batches = Array.from({ length: Math.ceil(paths.length / READ_BATCH) }, (_, index) =>
     paths.slice(index * READ_BATCH, (index + 1) * READ_BATCH),
   );
-  return batches.reduce<Promise<Array<string | undefined>>>(async (done, batch) => {
+  return batches.reduce<Promise<Array<string[] | undefined>>>(async (done, batch) => {
     const names = await done;
     signal?.throwIfAborted();
-    return [...names, ...(await Promise.all(batch.map(postscriptName)))];
+    return [...names, ...(await Promise.all(batch.map(fileNames)))];
   }, Promise.resolve([]));
 }
 
 /**
  * The PostScript names of the fonts in `directories`, sorted and without repeats, and how many
  * font files had no readable name. Installed fonts match the inventory by PostScript name, since
- * installers used whatever file names and folders they liked.
+ * installers used whatever file names and folders they liked. A variable font counts as every
+ * style it names, since apps offer those like separate fonts.
  */
 export async function installedFonts(directories: ReadonlyArray<string>, signal?: AbortSignal) {
   const files = (await Promise.all(directories.map(fontFiles))).flat();
   const names = await postscriptNames(files, signal);
   const readable = names.filter((name) => name !== undefined);
   return {
-    postscriptNames: [...new Set(readable)].toSorted(),
+    postscriptNames: [...new Set(readable.flat())].toSorted(),
     unreadable: names.length - readable.length,
   };
 }

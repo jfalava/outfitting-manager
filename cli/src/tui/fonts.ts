@@ -147,7 +147,7 @@ const HINTS = {
 const LIST_KEYS = new Set(["up", "down", "j", "k"]);
 
 function buildView(terminal: TerminalScreen) {
-  const { tui, renderer, palette } = terminal;
+  const { tui, renderer, palette, paint } = terminal;
   const header = new tui.TextRenderable(renderer, { content: "Loading the fonts inventory…" });
   const list = new tui.SelectRenderable(renderer, {
     flexGrow: 1,
@@ -155,21 +155,24 @@ function buildView(terminal: TerminalScreen) {
     showScrollIndicator: true,
     backgroundColor: "transparent",
     focusedBackgroundColor: "transparent",
-    textColor: palette.text,
-    focusedTextColor: palette.text,
-    selectedBackgroundColor: palette.cursorBg,
-    selectedTextColor: palette.text,
   });
   const panel = buildPanel(terminal, " Private fonts ");
   const columns = new tui.TextRenderable(renderer, {
     content: HEADER_ROW,
-    fg: palette.muted,
     attributes: tui.TextAttributes.BOLD,
   });
   panel.add(columns);
   panel.add(list);
-  const status = new tui.TextRenderable(renderer, { content: "", fg: palette.muted });
-  const hints = new tui.TextRenderable(renderer, { content: HINTS.private, fg: palette.muted });
+  const status = new tui.TextRenderable(renderer, { content: "" });
+  const hints = new tui.TextRenderable(renderer, { content: HINTS.private });
+  paint(() => {
+    list.textColor = palette.text;
+    list.focusedTextColor = palette.text;
+    list.selectedBackgroundColor = palette.cursorBg;
+    list.selectedTextColor = palette.text;
+    columns.fg = palette.muted;
+    hints.fg = palette.muted;
+  });
   const { promptLabel, input, promptRow } = buildPrompt(terminal);
   mountColumn(terminal, [header, panel, status, hints, promptRow]);
   return { header, panel, columns, list, status, hints, promptLabel, input, promptRow };
@@ -434,9 +437,7 @@ const loadPublic = Effect.fn(function* (screen: Screen) {
       : "This profile declares no fonts manifest in config.toml.";
     return;
   }
-  const installed = yield* Effect.result(
-    Effect.tryPromise({ try: (signal) => installedFontgetFonts(signal), catch: toError }),
-  );
+  const installed = yield* Effect.result(installedFontgetFonts);
   state.fontget = Result.isSuccess(installed) ? installed.success : undefined;
   state.publicNote = Result.isFailure(installed)
     ? `Could not ask fontget what is installed: ${errorMessage(installed.failure)}`
