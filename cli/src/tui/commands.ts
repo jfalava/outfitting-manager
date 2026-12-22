@@ -308,9 +308,12 @@ function renderPick(screen: Screen, form: Form, pick: PickList) {
   view.detail.content = fieldAt(form)?.description ?? "";
 }
 
-function enterHint(field: Field | undefined): string {
+function enterHint({ node, values }: Form, field: Field | undefined): string {
   if (field === undefined) {
     return "enter run";
+  }
+  if (suggestionsFor(node, field, values) !== undefined) {
+    return "enter pick";
   }
   return { toggle: "enter toggle", choice: "enter pick", path: "enter type", text: "enter type" }[
     field.type
@@ -326,7 +329,7 @@ function formHints(form: Form): string {
     return `enter done · ${field?.type === "path" && !field.variadic ? "tab complete a folder · " : ""}esc undo`;
   }
   const clear = field !== undefined && (form.values.get(field.label) ?? "") !== "";
-  return `↑↓ move · ${enterHint(field)} · ${clear ? "backspace clear · " : ""}esc back`;
+  return `↑↓ move · ${enterHint(form, field)} · ${clear ? "backspace clear · " : ""}esc back`;
 }
 
 function listHints(screen: Screen): string {

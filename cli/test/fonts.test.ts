@@ -516,6 +516,7 @@ describe("fonts helpers", () => {
     );
     expect(typedDirectory(String.raw`C:\Users\me\Fonts`, true)).toBe(String.raw`C:\Users\me\Fonts`);
     expect(typedDirectory("~/fonts", false)).toBe(join(homedir(), "fonts"));
+    expect(typedDirectory("'/Users/me/My Fo", false)).toBe("/Users/me/My Fo");
   });
 
   test("completes folders in the publish prompt as a shell's tab does", async () => {
@@ -538,6 +539,7 @@ describe("fonts helpers", () => {
       value: `${root}/Paper Mono/`,
       folders: ["Paper Mono"],
     });
+    expect((await completeDirectory(`'${root}/Paper M`, false)).value).toBe(`${root}/Paper Mono/`);
     // A trailing separator lists every visible folder; a dot opts into hidden ones.
     expect((await completeDirectory(`${root}/`, false)).folders).toEqual([
       "Paper Mono",
@@ -550,6 +552,21 @@ describe("fonts helpers", () => {
       folders: [],
     });
   });
+
+  // Windows allows no backslash in a name.
+  test.skipIf(process.platform === "win32")(
+    "completes a folder with a backslash in its name to a path the prompt accepts",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "complete-"));
+      const folder = join(root, String.raw`Odd\Name`);
+      await mkdir(join(folder, "inner"), { recursive: true });
+      const { value } = await completeDirectory(`${root}/Odd`, false);
+      expect(typedDirectory(value, false)).toBe(`${folder}/`);
+      expect(typedDirectory((await completeDirectory(value, false)).value, false)).toBe(
+        `${folder}/inner/`,
+      );
+    },
+  );
 });
 
 describe("fonts screen", () => {
