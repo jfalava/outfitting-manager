@@ -38,7 +38,6 @@ export default defineConfig({
     "contract/**",
     "docs/**",
     "iac/**",
-    "router/**",
     "node_modules/**",
     "result/**",
     ...skippedDocs,

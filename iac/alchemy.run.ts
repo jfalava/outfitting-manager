@@ -1,6 +1,9 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
+import { defineRouter } from "@jfalava/router";
 import * as Alchemy from "alchemy";
+import { adopt } from "alchemy/AdoptPolicy";
 import * as Output from "alchemy/Output";
+import { retain } from "alchemy/RemovalPolicy";
 import * as Effect from "effect/Effect";
 
 import {
@@ -13,6 +16,7 @@ import {
   routerName,
   stackName,
 } from "./src/config";
+import { routerTable } from "./src/routes";
 import { defineManagedSecrets } from "./src/secrets";
 
 /** Existing account Secrets Store (provider always adopts; never deleted). */
@@ -45,6 +49,15 @@ const compatibility = {
 export const OutfittingApiKv = Cloudflare.KV.Namespace("OutfittingManagerApiKv", {
   title: kvTitle,
 });
+
+/**
+ * The router's country and crawler blocklists. Every stage of a deployment shares it, and
+ * destroying one keeps it. Worker names are unique in an account, so naming it after the router
+ * keeps two deployments from adopting the same namespace.
+ */
+export const RouterBlocklist = Cloudflare.KV.Namespace("RouterBlocklist", {
+  title: `${routerName}-blocklist`,
+}).pipe(adopt(true), retain());
 
 /** Existing D1 database + migrations from the api package. */
 export const OutfittingApiDb = Cloudflare.D1.Database("OutfittingManagerApiDb", {
@@ -110,13 +123,18 @@ export default Alchemy.Stack(
       },
     });
 
+    const routerServices = { API: api, DOCS_WORKER: docsWorker };
     const routerBase = {
       name: routerName,
-      main: "../router/src/index.ts",
+      main: import.meta.resolve("@jfalava/router/worker"),
       workersDev: deployDomain === undefined,
       observability: debugObservability,
       compatibility,
-      env: { API: api, DOCS_WORKER: docsWorker },
+      env: {
+        ...routerServices,
+        ROUTER_BLOCKLIST: yield* RouterBlocklist,
+        ROUTER: defineRouter(routerServices, routerTable),
+      },
     };
     const routerProps =
       deployDomain === undefined ? routerBase : { ...routerBase, domain: { name: deployDomain } };
