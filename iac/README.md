@@ -41,7 +41,14 @@ creates the namespace empty, which blocks nobody, and never changes its contents
 the Cloudflare dashboard. A malformed list answers 503 to every request, including the CLI's.
 
 The namespace is named after the router Worker, so deployments with different router names never
-share one. `destroy` keeps it; delete it by hand if you no longer need the lists.
+share one.
+
+## What `destroy` keeps
+
+`destroy` deletes the Workers but keeps the lockfiles KV and D1, the private-font bucket and the
+router's blocklist KV. Delete them by hand if you no longer need them. The policy counts only once a
+deploy has saved it to the stage's state: `bunx alchemy state read <stack>/<stage>/<logical id>`
+shows it as `removalPolicy`.
 
 ## Commands
 

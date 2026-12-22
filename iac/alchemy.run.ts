@@ -45,10 +45,14 @@ const compatibility = {
   flags: ["nodejs_compat" as const],
 };
 
+// The lockfiles, their database and the private fonts cannot be rebuilt from this repository.
+// `retain` keeps them when a stage is destroyed or a declaration here is dropped or renamed;
+// Alchemy would otherwise delete them.
+
 /** Existing lockfiles KV namespace (title match; deploy with --adopt). */
 export const OutfittingApiKv = Cloudflare.KV.Namespace("OutfittingManagerApiKv", {
   title: kvTitle,
-});
+}).pipe(retain());
 
 /**
  * The router's country and crawler blocklists. Every stage of a deployment shares it, and
@@ -63,12 +67,12 @@ export const RouterBlocklist = Cloudflare.KV.Namespace("RouterBlocklist", {
 export const OutfittingApiDb = Cloudflare.D1.Database("OutfittingManagerApiDb", {
   name: databaseName,
   migrations: "../api/migrations",
-});
+}).pipe(retain());
 
 /** Existing private fonts R2 bucket. */
 export const OutfittingPrivateFonts = Cloudflare.R2.Bucket("OutfittingManagerPrivateFonts", {
   name: privateFontsBucket,
-});
+}).pipe(retain());
 
 export const OutfittingApi = Cloudflare.Worker("OutfittingManagerApi", {
   name: apiName,
