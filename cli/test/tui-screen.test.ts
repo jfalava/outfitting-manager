@@ -13,11 +13,22 @@ const attached = (command: string) =>
       "-e",
       `
       import { BunRuntime } from "@effect/platform-bun";
-      import { Console, Effect } from "effect";
+      import { Console, Effect, Queue } from "effect";
       import { runAttached } from "./src/tui/screen";
       const screen = {
-        renderer: { suspend: async () => {}, resume: async () => console.log("resumed") },
+        renderer: {
+          on: () => {},
+          off: () => {},
+          clearPaletteCache: () => {},
+          getPalette: async () => {
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            console.log("terminal answered");
+          },
+          suspend: async () => {},
+          resume: async () => console.log("resumed"),
+        },
         status: { phase: () => {}, idle: () => {} },
+        events: Effect.runSync(Queue.unbounded()),
       };
       BunRuntime.runMain(
         runAttached(screen, ["sh", "-c", process.env.ATTACHED], {
@@ -44,4 +55,8 @@ test("Ctrl-C ends the command a screen runs, not the screen, which handles it ag
   expect(stdout).toContain("resumed\ncode 130\n");
   // The second signal arrives with no command running.
   expect(status).toBe(130);
+});
+
+test("a command starts only after the terminal has answered the screen, or it would read the answers", () => {
+  expect(attached("echo ran").stdout).toContain("terminal answered\nran\n");
 });

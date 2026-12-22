@@ -53,6 +53,31 @@ export interface TerminalScreen {
 }
 
 /**
+ * Waits until the terminal has answered everything the screen asked it. A terminal answers in
+ * order, so the answer to one more question comes after all the others. An answer that arrives once
+ * the screen has let go of the terminal lands at the shell prompt, or in the input of the command
+ * that runs next. The limit is for a terminal that never answers.
+ */
+const awaitReplies = Effect.fnUntraced(function* (renderer: CliRenderer) {
+  let focused: boolean;
+  const onFocus = () => {
+    focused = true;
+  };
+  renderer.on("focus", onFocus);
+  let answered: boolean;
+  do {
+    focused = false;
+    // It also fails when the screen is already away or closed, and then nothing reads the answers.
+    answered = yield* tryPromise(() => {
+      renderer.clearPaletteCache();
+      return renderer.getPalette({ size: 1 });
+    }).pipe(Effect.interruptible, Effect.timeout("1 second"), Effect.isSuccess);
+    // Getting the focus makes OpenTUI and the screen ask again, after the question above.
+  } while (answered && focused);
+  renderer.off("focus", onFocus);
+});
+
+/**
  * Takes over the terminal until the scope closes, in the terminal's light or dark palette, which
  * follows the terminal when it switches.
  */
@@ -70,7 +95,7 @@ export const openScreen = Effect.gen(function* () {
         exitSignals: ["SIGINT", "SIGTERM", "SIGQUIT", "SIGABRT", "SIGPIPE", "SIGBREAK", "SIGBUS"],
       }),
     ),
-    (created) => Effect.sync(() => created.destroy()),
+    (created) => awaitReplies(created).pipe(Effect.andThen(Effect.sync(() => created.destroy()))),
   );
   const mode = yield* tryPromise(() => renderer.waitForThemeMode(500));
   const palette: Palette = { ...PALETTES[mode ?? "dark"] };
@@ -286,7 +311,7 @@ async function withoutInterrupts<A>(work: () => Promise<A>): Promise<A> {
  * `closes` the screen leaves the plain terminal as it is when it succeeds.
  */
 export const runAttached = Effect.fn(function* (
-  screen: Pick<TerminalScreen, "renderer" | "status">,
+  screen: Pick<TerminalScreen, "renderer" | "status" | "events">,
   argv: ReadonlyArray<string>,
   options: {
     readonly label: string;
@@ -295,7 +320,10 @@ export const runAttached = Effect.fn(function* (
     readonly closes?: boolean;
   },
 ) {
+  yield* awaitReplies(screen.renderer);
   yield* tryPromise(() => screen.renderer.suspend());
+  // A key pressed twice would otherwise run the command again as soon as the screen is back.
+  yield* Queue.clear(screen.events);
   // Suspending clears the window title, so the report comes after it.
   screen.status.phase(`Running ${options.label}`);
   const [command, ...args] = argv;
