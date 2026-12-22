@@ -10,6 +10,7 @@ const NAME_ID_STYLE = 2;
 const NAME_ID_POSTSCRIPT = 6;
 const NAME_ID_TYPOGRAPHIC_FAMILY = 16;
 const NAME_ID_TYPOGRAPHIC_STYLE = 17;
+const NAME_ID_VARIATIONS_PREFIX = 25;
 
 const PLATFORM_UNICODE = 0;
 const PLATFORM_MACINTOSH = 1;
@@ -136,7 +137,7 @@ function pickName(records: ReadonlyArray<NamedString>, nameId: number): string |
   return matches.toSorted((left, right) => nameScore(right) - nameScore(left))[0]?.value;
 }
 
-function parseNameTable(bytes: Uint8Array): FontNameRecord {
+function nameRecords(bytes: Uint8Array): NamedString[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const count = readUint16(view, 2);
   const stringOffset = readUint16(view, 4);
@@ -156,7 +157,11 @@ function parseNameTable(bytes: Uint8Array): FontNameRecord {
     const value = decodeNameBytes(platformId, encodingId, bytes.subarray(offset, offset + length));
     records.push({ nameId, platformId, encodingId, languageId, value });
   }
+  return records;
+}
 
+function parseNameTable(bytes: Uint8Array): FontNameRecord {
+  const records = nameRecords(bytes);
   const family = pickName(records, NAME_ID_TYPOGRAPHIC_FAMILY) ?? pickName(records, NAME_ID_FAMILY);
   const style = pickName(records, NAME_ID_TYPOGRAPHIC_STYLE) ?? pickName(records, NAME_ID_STYLE);
   const postscriptName = pickName(records, NAME_ID_POSTSCRIPT);
@@ -293,10 +298,46 @@ async function readAt(file: FileHandle, position: number, length: number): Promi
 }
 
 /**
- * The names in the font file at `path`, as `readFontNames` reads them, from only its header,
- * table directory and name table: a few kilobytes instead of the whole file.
+ * PostScript names for a variable font's named instances, such as its Bold, from its `fvar` table.
+ * An instance without a stored name gets one from the font's prefix for variations, or else its
+ * family, and the instance's style, such as `Inter-Bold`. A static face of that style usually has
+ * this name. macOS lists the instance under another one, `Inter-Regular_Bold`.
  */
-export async function readFontFileNames(path: string): Promise<FontNameRecord> {
+function instanceNames(fvar: Uint8Array, records: ReadonlyArray<NamedString>): string[] {
+  const view = new DataView(fvar.buffer, fvar.byteOffset, fvar.byteLength);
+  const axisCount = readUint16(view, 8);
+  const axisSize = readUint16(view, 10);
+  const instanceCount = readUint16(view, 12);
+  const instanceSize = readUint16(view, 14);
+  const instances = readUint16(view, 4) + axisCount * axisSize;
+  // A style name, flags and a coordinate on each axis; the PostScript name after them is optional.
+  const postscriptOffset = 4 + axisCount * 4;
+  const plain = (name: string | undefined) => name?.replaceAll(/[^A-Za-z0-9]/g, "") ?? "";
+  const prefix = plain(
+    pickName(records, NAME_ID_VARIATIONS_PREFIX) ??
+      pickName(records, NAME_ID_TYPOGRAPHIC_FAMILY) ??
+      pickName(records, NAME_ID_FAMILY),
+  );
+  return Array.from({ length: instanceCount }, (_, index) => {
+    const instance = instances + index * instanceSize;
+    const stored =
+      instanceSize >= postscriptOffset + 2
+        ? pickName(records, readUint16(view, instance + postscriptOffset))
+        : undefined;
+    return stored ?? `${prefix}-${plain(pickName(records, readUint16(view, instance)))}`;
+  });
+}
+
+type FontTables = ReadonlyMap<string, { offset: number; length: number }>;
+
+/**
+ * What `read` makes of the font file at `path`, from only its header, table directory and name
+ * table, and what else it reads itself: a few kilobytes instead of the whole file.
+ */
+async function withFontFile<A>(
+  path: string,
+  read: (nameTable: Uint8Array, tables: FontTables, file: FileHandle) => A | Promise<A>,
+): Promise<A> {
   const file = await open(path, "r");
   try {
     const header = await readAt(file, 0, 12);
@@ -318,12 +359,7 @@ export async function readFontFileNames(path: string): Promise<FontNameRecord> {
     if (name === undefined) {
       throw new Error("Font is missing an OpenType name table.");
     }
-    const os2 = tables.get("OS/2");
-    const selection =
-      tables.has("fvar") && os2 !== undefined && os2.length >= OS2_FS_SELECTION + 2
-        ? readUint16(new DataView((await readAt(file, os2.offset + OS2_FS_SELECTION, 2)).buffer), 0)
-        : 0;
-    return faceNames(await readAt(file, name.offset, name.length), tables, () => selection);
+    return await read(await readAt(file, name.offset, name.length), tables, file);
   } catch (error) {
     throw new Error(`Unable to read OpenType names from ${path}: ${errorMessage(error)}`, {
       cause: error,
@@ -332,3 +368,30 @@ export async function readFontFileNames(path: string): Promise<FontNameRecord> {
     await file.close();
   }
 }
+
+/** The names in the font file at `path`, as `readFontNames` reads them. */
+export const readFontFileNames = (path: string): Promise<FontNameRecord> =>
+  withFontFile(path, async (nameTable, tables, file) => {
+    const os2 = tables.get("OS/2");
+    const selection =
+      tables.has("fvar") && os2 !== undefined && os2.length >= OS2_FS_SELECTION + 2
+        ? readUint16(new DataView((await readAt(file, os2.offset + OS2_FS_SELECTION, 2)).buffer), 0)
+        : 0;
+    return faceNames(nameTable, tables, () => selection);
+  });
+
+/**
+ * The PostScript names of the static faces that the font file at `path` stands for: its own and,
+ * for a variable font, one for each named instance.
+ */
+export const readPostscriptNames = (path: string): Promise<string[]> =>
+  withFontFile(path, async (nameTable, tables, file) => {
+    const { postscriptName } = parseNameTable(nameTable);
+    const fvar = tables.get("fvar");
+    return fvar === undefined
+      ? [postscriptName]
+      : [
+          postscriptName,
+          ...instanceNames(await readAt(file, fvar.offset, fvar.length), nameRecords(nameTable)),
+        ];
+  });

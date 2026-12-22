@@ -152,7 +152,7 @@ Browse the inventory in a full-screen view and run the commands above from the k
 
 The view needs the sync Worker URL and token already stored; it does not prompt for them. Run `outfitting-manager sync configure worker` and `sync configure token` first. NixOS builds leave out `fonts`, so they leave out `tui fonts` too; [`tui`](/docs/cli/tui/) itself is there.
 
-On macOS and Windows, a ✓ marks each face installed on this machine, and the header counts installed and missing faces. The view matches by PostScript name, so a face installed under another file name still counts. On macOS it looks in `/Library/Fonts` and `~/Library/Fonts`, like `report`; on Windows, in `C:\Windows\Fonts` and `%LOCALAPPDATA%\Microsoft\Windows\Fonts`. Linux does not check installed private fonts.
+On macOS and Windows, a ✓ marks each face installed on this machine, and the header counts installed and missing faces. The view matches by PostScript name, so a face installed under another file name still counts, and so does a style that an installed variable font names, such as its Bold. On macOS it looks in `/Library/Fonts` and `~/Library/Fonts`, like `report`; on Windows, in `C:\Windows\Fonts` and `%LOCALAPPDATA%\Microsoft\Windows\Fonts`. Linux does not check installed private fonts.
 
 ### Public fonts
 
