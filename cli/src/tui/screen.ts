@@ -7,6 +7,7 @@ import type { CliRenderer, InputRenderable, KeyEvent } from "@opentui/core";
 import { Data, Effect, Queue } from "effect";
 
 import { tryPromise } from "@/effect";
+import { CliFailure } from "@/errors";
 import { runCommand } from "@/process/run";
 
 const PALETTES = {
@@ -48,9 +49,19 @@ export interface TerminalScreen {
 
 /** Takes over the terminal until the scope closes, in the terminal's light or dark palette. */
 export const openScreen = Effect.gen(function* () {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    return yield* new CliFailure({ message: "tui needs an interactive terminal." });
+  }
   const tui = yield* tryPromise(() => import("@opentui/core"));
   const renderer = yield* Effect.acquireRelease(
-    tryPromise(() => tui.createCliRenderer({ exitOnCtrlC: false })),
+    tryPromise(() =>
+      tui.createCliRenderer({
+        exitOnCtrlC: false,
+        // SIGHUP is left out: OpenTUI would close only its renderer, and this process would
+        // outlive the terminal window it was drawn in.
+        exitSignals: ["SIGINT", "SIGTERM", "SIGQUIT", "SIGABRT", "SIGPIPE", "SIGBREAK", "SIGBUS"],
+      }),
+    ),
     (created) => Effect.sync(() => created.destroy()),
   );
   const palette = PALETTES[(yield* tryPromise(() => renderer.waitForThemeMode(500))) ?? "dark"];
