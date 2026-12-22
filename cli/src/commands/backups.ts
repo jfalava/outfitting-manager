@@ -58,8 +58,14 @@ export const printBackupJson = <S extends Schema.Constraint>(schema: S, value: S
   Schema.encodeEffect(Schema.fromJsonString(schema, { space: 2 }))(value).pipe(
     Effect.flatMap(Console.log),
   );
-const jobArgument = Argument.String("job").pipe(Argument.withSchema(Job));
+const jobArgument = Argument.String("job").pipe(
+  Argument.withSchema(Job),
+  Argument.withDescription("Job name from the selected profile's Rustic snapshots."),
+);
 const idArgument = Argument.String("snapshot-id").pipe(Argument.withSchema(SnapshotId));
+const candidateArgument = idArgument.pipe(
+  Argument.withDescription("Full ID of the snapshot that waits for review; see backups status."),
+);
 const selection = Flag.String("job").pipe(
   Flag.withSchema(Job),
   Flag.withDescription("Job name from the selected profile's Rustic snapshots."),
@@ -158,7 +164,12 @@ const snapshots = Command.make(
 
 const check = Command.make(
   "check",
-  { readData: Flag.Boolean("read-data").pipe(Flag.withDefault(false)) },
+  {
+    readData: Flag.Boolean("read-data").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Also verify the file data packs; this takes longer."),
+    ),
+  },
   Effect.fn("cli.check")(function* ({ readData }) {
     yield* configured(
       Effect.gen(function* () {
@@ -189,8 +200,16 @@ const check = Command.make(
 const maintenance = Command.make(
   "maintenance",
   {
-    apply: Flag.Boolean("apply").pipe(Flag.withDefault(false)),
-    acknowledgeHistory: Flag.Boolean("acknowledge-history").pipe(Flag.withDefault(false)),
+    apply: Flag.Boolean("apply").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Delete the snapshots the preview lists and prune, in two phases."),
+    ),
+    acknowledgeHistory: Flag.Boolean("acknowledge-history").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        "With --apply, go ahead when the repository holds snapshots this machine has no receipt for.",
+      ),
+    ),
   },
   Effect.fn("cli.maintenance")(function* ({ apply, acknowledgeHistory }) {
     yield* configured(
@@ -208,7 +227,7 @@ const maintenance = Command.make(
 
 const accept = Command.make(
   "accept",
-  { job: jobArgument, id: idArgument },
+  { job: jobArgument, id: candidateArgument },
   Effect.fn("cli.accept")(function* ({ job, id }) {
     yield* configured(
       Effect.gen(function* () {
@@ -220,7 +239,7 @@ const accept = Command.make(
 
 const reject = Command.make(
   "reject",
-  { job: jobArgument, id: idArgument },
+  { job: jobArgument, id: candidateArgument },
   Effect.fn("cli.reject")(function* ({ job, id }) {
     yield* configured(
       Effect.gen(function* () {
@@ -236,7 +255,15 @@ const reject = Command.make(
 
 const restore = Command.make(
   "restore",
-  { job: jobArgument, id: idArgument, destination: Argument.Directory("destination") },
+  {
+    job: jobArgument,
+    id: idArgument.pipe(
+      Argument.withDescription("Full ID of the snapshot to restore; see backups snapshots."),
+    ),
+    destination: Argument.Directory("destination").pipe(
+      Argument.withDescription("Folder to restore into. It must not exist yet."),
+    ),
+  },
   Effect.fn("cli.restore")(function* ({ job, id, destination }) {
     yield* configured(
       Effect.gen(function* () {
@@ -254,7 +281,11 @@ const secrets = Command.make("secrets").pipe(
   Command.withSubcommands([
     Command.make(
       "set",
-      { name: Argument.Literals("name", secretNames) },
+      {
+        name: Argument.Literals("name", secretNames).pipe(
+          Argument.withDescription("Which credential to store; its value is asked for next."),
+        ),
+      },
       Effect.fn("cli.secretsSet")(
         function* ({ name }) {
           const value = yield* secret(`Credential ${name}`, {
@@ -312,7 +343,9 @@ const secrets = Command.make("secrets").pipe(
 const schedule = Command.make(
   "schedule",
   {
-    binary: Flag.String("binary"),
+    binary: Flag.String("binary").pipe(
+      Flag.withDescription("Path of the installed outfitting-manager to run on schedule."),
+    ),
     launcher: Flag.String("launcher").pipe(
       Flag.withDescription(
         "Windows only: absolute path to the JScript launcher that starts pwsh without a console window.",
