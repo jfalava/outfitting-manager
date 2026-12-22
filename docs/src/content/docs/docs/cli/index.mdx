@@ -24,27 +24,29 @@ Compatible terminals can show Outfitting Manager progress and authentication upd
 
 ## Commands
 
-| Command                                                                             | Availability   | What it does                                                              |
-| ----------------------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------- |
-| [`init`](/docs/cli/init/)                                                           | All platforms  | Set up local state and check the selected source.                         |
-| [`apply`](/docs/cli/apply/)                                                         | All platforms  | Install packages declared for the selected profile.                       |
-| [`validate`](/docs/cli/validate/)                                                   | All platforms  | Check configuration and declared files.                                   |
-| [`config`](/docs/cli/config/)                                                       | All platforms  | Set up machine configuration or create a repo manifest.                   |
-| [`source`](/docs/cli/source/)                                                       | All platforms  | Print the selected source path.                                           |
-| [`status`](/docs/cli/status/)                                                       | All platforms  | Show the active configuration and source status.                          |
-| [`diff`](/docs/cli/diff/)                                                           | All platforms  | Compare installed packages with declarations.                             |
-| [`debug output`](/docs/cli/terminal-integration/#preview-command-output-and-status) | All platforms  | Preview command output and terminal status safely.                        |
-| [`update`](/docs/cli/update/)                                                       | All platforms  | Upgrade installed packages.                                               |
-| [`nix`](/docs/cli/nix/)                                                             | macOS, Linux   | Build or activate the configured Nix profile.                             |
-| [`sync`](/docs/cli/sync/)                                                           | All platforms  | Push, pull, and inspect saved state.                                      |
-| [`tui`](/docs/cli/tui/)                                                             | All platforms  | Browse and run every command from one full-screen list.                   |
-| [`report`](/docs/cli/report/)                                                       | All platforms  | Measure this machine's status and send it to the API.                     |
-| [`fleet`](/docs/cli/fleet/)                                                         | All platforms  | Show every machine's last reported status, or ask one to report over SSH. |
-| [`fonts`](/docs/cli/fonts/)                                                         | All platforms  | List and manage private fonts.                                            |
-| [`provision`](/docs/cli/provision/)                                                 | All platforms  | Deploy the Outfitting Manager service.                                    |
-| [`self-update`](/docs/cli/self-update/) (alias: `upgrade`)                          | All platforms  | Update the CLI.                                                           |
-| [`homebrew`](/docs/cli/homebrew/)                                                   | macOS          | Inspect the observed Homebrew inventory.                                  |
-| [`recover`](/docs/cli/recover/)                                                     | macOS, Linux   | Resume an interrupted Nix update.                                         |
-| [`winget`](/docs/cli/winget/)                                                       | Windows        | Install or remove WinGet packages.                                        |
-| [`scoop`](/docs/cli/scoop/)                                                         | Windows        | Install or remove Scoop packages.                                         |
-| [`backups`](/docs/cli/backups/)                                                     | macOS, Windows | Run backups, inspect snapshots, and manage retention.                     |
+Linux here means other distributions. NixOS has its own build, which leaves out the commands its [system flake replaces](/docs/platforms/nixos/commands/).
+
+| Command                                                                             | Availability          | What it does                                                              |
+| ----------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------- |
+| [`init`](/docs/cli/init/)                                                           | All platforms         | Set up local state and check the selected source.                         |
+| [`apply`](/docs/cli/apply/)                                                         | macOS, Linux, Windows | Install packages declared for the selected profile.                       |
+| [`validate`](/docs/cli/validate/)                                                   | All platforms         | Check configuration and declared files.                                   |
+| [`config`](/docs/cli/config/)                                                       | All platforms         | Set up machine configuration or create a repo manifest.                   |
+| [`source`](/docs/cli/source/)                                                       | All platforms         | Print the selected source path.                                           |
+| [`status`](/docs/cli/status/)                                                       | All platforms         | Show the active configuration and source status.                          |
+| [`diff`](/docs/cli/diff/)                                                           | macOS, Linux, Windows | Compare installed packages with declarations.                             |
+| [`debug output`](/docs/cli/terminal-integration/#preview-command-output-and-status) | All platforms         | Preview command output and terminal status safely.                        |
+| [`update`](/docs/cli/update/)                                                       | macOS, Linux, Windows | Upgrade installed packages.                                               |
+| [`nix`](/docs/cli/nix/)                                                             | macOS, Linux, NixOS   | Build or activate the configured Nix profile.                             |
+| [`sync`](/docs/cli/sync/)                                                           | All platforms         | Push, pull, and inspect saved state.                                      |
+| [`tui`](/docs/cli/tui/)                                                             | All platforms         | Browse and run every command from one full-screen list.                   |
+| [`report`](/docs/cli/report/)                                                       | All platforms         | Measure this machine's status and send it to the API.                     |
+| [`fleet`](/docs/cli/fleet/)                                                         | All platforms         | Show every machine's last reported status, or ask one to report over SSH. |
+| [`fonts`](/docs/cli/fonts/)                                                         | macOS, Linux, Windows | List and manage private fonts.                                            |
+| [`provision`](/docs/cli/provision/)                                                 | All platforms         | Deploy the Outfitting Manager service.                                    |
+| [`self-update`](/docs/cli/self-update/) (alias: `upgrade`)                          | All platforms         | Update the CLI.                                                           |
+| [`homebrew`](/docs/cli/homebrew/)                                                   | macOS                 | Inspect the observed Homebrew inventory.                                  |
+| [`recover`](/docs/cli/recover/)                                                     | macOS, Linux, NixOS   | Resume an interrupted Nix update.                                         |
+| [`winget`](/docs/cli/winget/)                                                       | Windows               | Install or remove WinGet packages.                                        |
+| [`scoop`](/docs/cli/scoop/)                                                         | Windows               | Install or remove Scoop packages.                                         |
+| [`backups`](/docs/cli/backups/)                                                     | All platforms         | Run backups, inspect snapshots, and manage retention.                     |

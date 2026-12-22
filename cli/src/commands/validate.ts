@@ -138,7 +138,7 @@ export const validateCommand = Command.make(
     platform: Flag.String("platform").pipe(
       Flag.optional,
       Flag.withDescription(
-        "Platform to validate when the contract declares more than one (linux|windows|macos).",
+        "Platform to validate when the contract declares more than one (linux|windows|macos|nixos).",
       ),
     ),
   },
