@@ -10,6 +10,7 @@ const nimbusConfig = defineNimbusConfig({
   description: "Command reference, setup files, and platform operations for Outfitting Manager.",
   locale: "en",
   github: "https://github.com/jfalava/outfitting-manager",
+  socialImage: "/og.jpg",
   socialImageAlt: "Outfitting Manager by JFA",
   sidebar: {
     items: [

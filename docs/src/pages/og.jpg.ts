@@ -8,6 +8,6 @@ export const prerender = true;
 export async function GET() {
   return new Response(
     await drawCard({ path: "/", title: config.title, description: config.description }),
-    { headers: { "Content-Type": "image/png" } },
+    { headers: { "Content-Type": "image/jpeg" } },
   );
 }

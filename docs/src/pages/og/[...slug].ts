@@ -6,11 +6,11 @@ import { drawCard } from "./_card";
 // Prerender every card as a static asset.
 export const prerender = true;
 
-// One card per page, written at the page's `ogImageUrl`: each key is the path under /og/, `.png`
-// included.
+// One card per page. Each key is the page's path under /og/, which Nimbus ends in `.png`; these
+// cards are JPEGs.
 export const getStaticPaths = (async () =>
   Object.entries(await getOgImagePages()).map(([slug, page]) => ({
-    params: { slug },
+    params: { slug: slug.replace(/\.png$/, ".jpg") },
     props: { page },
   }))) satisfies GetStaticPaths;
 
@@ -24,5 +24,5 @@ export const GET: APIRoute<{ page: Page }> = async ({ props: { page } }) =>
       section: await getPageSection(page),
       description: page.description,
     }),
-    { headers: { "Content-Type": "image/png" } },
+    { headers: { "Content-Type": "image/jpeg" } },
   );
