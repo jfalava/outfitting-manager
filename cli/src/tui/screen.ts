@@ -29,7 +29,7 @@ const PALETTES = {
   },
 } as const;
 
-export type Palette = (typeof PALETTES)[keyof typeof PALETTES];
+export type Palette = Record<keyof (typeof PALETTES)["dark"], string>;
 
 export type Tui = typeof OpenTui;
 
@@ -43,13 +43,19 @@ const ScreenEvent = Data.taggedEnum<ScreenEvent>();
 export interface TerminalScreen {
   readonly tui: Tui;
   readonly renderer: CliRenderer;
-  readonly palette: Palette;
+  /** The colors of the terminal's current theme. They change in place when it switches. */
+  readonly palette: Readonly<Palette>;
+  /** Sets colors that no render sets: `apply` runs now and again whenever the palette changes. */
+  readonly paint: (apply: () => void) => void;
   readonly events: Queue.Queue<ScreenEvent>;
   /** The invocation's program status: idle while the screen waits for a key. */
   readonly status: StatusSession;
 }
 
-/** Takes over the terminal until the scope closes, in the terminal's light or dark palette. */
+/**
+ * Takes over the terminal until the scope closes, in the terminal's light or dark palette, which
+ * follows the terminal when it switches.
+ */
 export const openScreen = Effect.gen(function* () {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     return yield* new CliFailure({ message: "tui needs an interactive terminal." });
@@ -66,48 +72,72 @@ export const openScreen = Effect.gen(function* () {
     ),
     (created) => Effect.sync(() => created.destroy()),
   );
-  const palette = PALETTES[(yield* tryPromise(() => renderer.waitForThemeMode(500))) ?? "dark"];
+  const mode = yield* tryPromise(() => renderer.waitForThemeMode(500));
+  const palette: Palette = { ...PALETTES[mode ?? "dark"] };
+  const painted: Array<() => void> = [];
+  renderer.on("theme_mode", (next: OpenTui.ThemeMode) => {
+    Object.assign(palette, PALETTES[next]);
+    for (const apply of painted) {
+      apply();
+    }
+  });
+  // Only with a listener here does OpenTUI ask for the colors again when the screen comes back, which
+  // is how it learns of a switch while a command ran.
+  renderer.on("palette", () => undefined);
   return {
     tui,
     renderer,
     palette,
+    paint: (apply) => {
+      painted.push(apply);
+      apply();
+    },
     events: yield* Queue.unbounded<ScreenEvent>(),
     status: yield* ProgramStatus,
   } satisfies TerminalScreen;
 });
 
-type Drawing = Pick<TerminalScreen, "tui" | "renderer" | "palette">;
+type Drawing = Pick<TerminalScreen, "tui" | "renderer" | "palette" | "paint">;
 
 /** A rounded box with a title on its border; it grows to fill the column it is in. */
-export function buildPanel({ tui, renderer, palette }: Drawing, title: string) {
-  return new tui.BoxRenderable(renderer, {
+export function buildPanel({ tui, renderer, palette, paint }: Drawing, title: string) {
+  const panel = new tui.BoxRenderable(renderer, {
     flexGrow: 1,
     flexDirection: "column",
     border: true,
     borderStyle: "rounded",
-    borderColor: palette.muted,
     title,
-    titleColor: palette.accent,
     paddingLeft: 1,
     paddingRight: 1,
   });
+  paint(() => {
+    panel.borderColor = palette.muted;
+    panel.titleColor = palette.accent;
+  });
+  return panel;
 }
 
 /** A text input that looks like the text around it. */
-export function buildInput({ tui, renderer, palette }: Drawing) {
-  return new tui.InputRenderable(renderer, {
+export function buildInput({ tui, renderer, palette, paint }: Drawing) {
+  const input = new tui.InputRenderable(renderer, {
     flexGrow: 1,
-    textColor: palette.text,
-    focusedTextColor: palette.text,
     backgroundColor: "transparent",
     focusedBackgroundColor: "transparent",
   });
+  paint(() => {
+    input.textColor = palette.text;
+    input.focusedTextColor = palette.text;
+  });
+  return input;
 }
 
 /** One line that asks for text: a label and an input. */
 export function buildPrompt(drawing: Drawing) {
-  const { tui, renderer, palette } = drawing;
-  const promptLabel = new tui.TextRenderable(renderer, { content: "", fg: palette.accent });
+  const { tui, renderer, palette, paint } = drawing;
+  const promptLabel = new tui.TextRenderable(renderer, { content: "" });
+  paint(() => {
+    promptLabel.fg = palette.accent;
+  });
   const input = buildInput(drawing);
   const promptRow = new tui.BoxRenderable(renderer, { flexDirection: "row", height: 1 });
   promptRow.add(promptLabel);
@@ -166,6 +196,7 @@ export const runScreen = <E, R>(
   },
 ) =>
   Effect.gen(function* () {
+    screen.renderer.on("theme_mode", () => view.render());
     view.render();
     let quit = false;
     while (!quit) {

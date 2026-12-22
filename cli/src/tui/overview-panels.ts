@@ -24,7 +24,7 @@ export function overviewCursor({ overview, cursor }: OverviewState): number {
 
 /** A list of machines or jobs, over a panel with everything known about the selected one. */
 export function buildOverviewPanels(terminal: TerminalScreen) {
-  const { tui, renderer, palette } = terminal;
+  const { tui, renderer, palette, paint } = terminal;
   const { muted, plain, warning, row } = painter(terminal);
 
   const list = buildPanel(terminal, "");
@@ -43,6 +43,11 @@ export function buildOverviewPanels(terminal: TerminalScreen) {
   scroll.focusable = false;
   detail.add(scroll);
   let drawn: OverviewRow | undefined;
+  /** The drawn lines have the colors of the palette before. */
+  let stale = false;
+  paint(() => {
+    stale = true;
+  });
 
   const listRow = ({ name, note, summary, warns }: OverviewRow, selected: boolean) => {
     const room = renderer.width - NAME_WIDTH - NOTE_WIDTH - ROW_MARGIN;
@@ -78,9 +83,10 @@ export function buildOverviewPanels(terminal: TerminalScreen) {
   };
 
   const drawDetail = (selected: OverviewRow) => {
-    if (selected === drawn) {
+    if (selected === drawn && !stale) {
       return;
     }
+    stale = false;
     if (selected.name !== drawn?.name) {
       scroll.scrollTo(0);
     }
