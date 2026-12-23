@@ -1,14 +1,11 @@
-import { createInterface } from "node:readline/promises";
-
 import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
 import type { StatusSession } from "@jfalava/ui-effect-cli/status";
 import type * as OpenTui from "@opentui/core";
 import type { CliRenderer, InputRenderable, KeyEvent } from "@opentui/core";
-import { Data, Effect, Exit, Queue } from "effect";
+import { Data, Effect, Queue } from "effect";
 
 import { tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
-import { runCommand } from "@/process/run";
 
 const PALETTES = {
   dark: {
@@ -55,8 +52,8 @@ export interface TerminalScreen {
 /**
  * Waits until the terminal has answered everything the screen asked it. A terminal answers in
  * order, so the answer to one more question comes after all the others. An answer that arrives once
- * the screen has let go of the terminal lands at the shell prompt, or in the input of the command
- * that runs next. The limit is for a terminal that never answers.
+ * the screen has let go of the terminal lands at the shell prompt. The limit is for a terminal that
+ * never answers.
  */
 const awaitReplies = Effect.fnUntraced(function* (renderer: CliRenderer) {
   let focused: boolean;
@@ -67,7 +64,7 @@ const awaitReplies = Effect.fnUntraced(function* (renderer: CliRenderer) {
   let answered: boolean;
   do {
     focused = false;
-    // It also fails when the screen is already away or closed, and then nothing reads the answers.
+    // It also fails when the screen is already closed, and then nothing reads the answers.
     answered = yield* tryPromise(() => {
       renderer.clearPaletteCache();
       return renderer.getPalette({ size: 1 });
@@ -106,11 +103,8 @@ export const openScreen = Effect.gen(function* () {
       apply();
     }
   });
-  // Only with a listener here does OpenTUI ask for the colors again when the screen comes back, which
-  // is how it learns of a switch while a command ran.
-  renderer.on("palette", () => undefined);
   // Windows Terminal announces no switch, but whoever changes the theme there comes back to this
-  // window, so ask then. A query fails only when the screen is away or closed.
+  // window, so ask then. A query fails only when the screen is closed.
   renderer.on("focus", () => {
     renderer.clearPaletteCache();
     renderer.getPalette({ size: 1 }).catch(() => undefined);
@@ -195,9 +189,13 @@ export function mountColumn(
   renderer.root.add(root);
 }
 
+/** Whether a command's panel covers the screen. It has the keyboard until it closes. */
+const commandIsOpen = ({ tui, renderer }: Pick<TerminalScreen, "tui" | "renderer">) =>
+  renderer.currentFocusedRenderable instanceof tui.EmbeddedTerminalRenderable;
+
 /**
  * Sends the keys the screen `owns` to its event queue, and what an input submits. The focused
- * list or input gets every other key.
+ * list or input gets every other key, and a command's panel gets all of them.
  */
 export function routeInput(
   { tui, renderer, events }: TerminalScreen,
@@ -205,7 +203,7 @@ export function routeInput(
   owns: (key: KeyEvent) => boolean,
 ) {
   renderer.keyInput.on("keypress", (key: KeyEvent) => {
-    if (owns(key)) {
+    if (!commandIsOpen({ tui, renderer }) && owns(key)) {
       key.preventDefault();
       Queue.offerUnsafe(events, ScreenEvent.Key({ key }));
     }
@@ -228,7 +226,12 @@ export const runScreen = <E, R>(
   },
 ) =>
   Effect.gen(function* () {
-    screen.renderer.on("theme_mode", () => view.render());
+    screen.renderer.on("theme_mode", () => {
+      // Drawing gives the keyboard back to the screen's own list or input.
+      if (!commandIsOpen(screen)) {
+        view.render();
+      }
+    });
     view.render();
     let quit = false;
     while (!quit) {
@@ -256,97 +259,3 @@ export const cancellable = <A, E, R>(screen: TerminalScreen, work: Effect.Effect
   });
   return Effect.raceFirst(work, cancelled);
 };
-
-/**
- * Waits on the plain terminal, so a command's output stays readable. True for Enter; false for
- * Ctrl-C, or Ctrl-D, which quits.
- */
-async function waitForEnter(returnTo: string): Promise<boolean> {
-  const reader = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    await reader.question(`\nPress Enter to return to ${returnTo}.`);
-    return true;
-  } catch (error) {
-    if (error instanceof Error && error.name === "AbortError") {
-      process.stdout.write("\n");
-      return false;
-    }
-    throw error;
-  } finally {
-    reader.close();
-  }
-}
-
-/**
- * Leaves Ctrl-C to the command that `work` runs. The terminal sends it to this process too, where
- * the runtime's own handler would end the screen along with the command.
- */
-async function withoutInterrupts<A>(work: () => Promise<A>): Promise<A> {
-  const handlers = process.listeners("SIGINT");
-  const ignore = () => undefined;
-  // Never without a handler: the signal would then end the process.
-  process.on("SIGINT", ignore);
-  for (const handler of handlers) {
-    process.removeListener("SIGINT", handler);
-  }
-  try {
-    return await work();
-  } finally {
-    for (const handler of handlers) {
-      process.on("SIGINT", handler);
-    }
-    process.removeListener("SIGINT", ignore);
-  }
-}
-
-/**
- * Runs `argv` on the plain terminal, where the command's own output and prompts decide what
- * happens, then waits for Enter and brings the screen back. `label` names the command and
- * `returnTo` the screen. Resolves to the command's exit code, or to undefined when the user quits
- * with Ctrl-C instead of returning; the screen must then close. Ctrl-C while the command runs
- * reaches only the command.
- *
- * A command that `reportsStatus` owns the program status while it runs and leaves its outcome
- * there until Enter; for any other, the screen reports it running, then at rest. A command that
- * `closes` the screen leaves the plain terminal as it is when it succeeds.
- */
-export const runAttached = Effect.fn(function* (
-  screen: Pick<TerminalScreen, "renderer" | "status" | "events">,
-  argv: ReadonlyArray<string>,
-  options: {
-    readonly label: string;
-    readonly returnTo: string;
-    readonly reportsStatus: boolean;
-    readonly closes?: boolean;
-  },
-) {
-  yield* awaitReplies(screen.renderer);
-  yield* tryPromise(() => screen.renderer.suspend());
-  // A key pressed twice would otherwise run the command again as soon as the screen is back.
-  yield* Queue.clear(screen.events);
-  // Suspending clears the window title, so the report comes after it.
-  screen.status.phase(`Running ${options.label}`);
-  const [command, ...args] = argv;
-  const rest = () => screen.status.idle(`Press Enter to return to ${options.returnTo}`);
-  let quit = false;
-  const result = yield* tryPromise(() => withoutInterrupts(() => runCommand(command!, args))).pipe(
-    Effect.onExit((exit) =>
-      options.closes === true && Exit.isSuccess(exit) && exit.value.code === 0
-        ? Effect.void
-        : // A terminal that cannot be restored is a defect, not a command failure.
-          Effect.promise(async () => {
-            if (!options.reportsStatus) {
-              rest();
-            }
-            if (await waitForEnter(options.returnTo)) {
-              await screen.renderer.resume();
-            } else {
-              // At rest, so quitting clears the status as it does from the screen.
-              rest();
-              quit = true;
-            }
-          }),
-    ),
-  );
-  return quit ? undefined : result.code;
-});
