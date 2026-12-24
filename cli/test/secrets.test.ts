@@ -123,6 +123,18 @@ test.each([
   );
 });
 
+test("a denied Keychain dialog names the item and says what to choose", async () => {
+  setEnv({ AMP_ORB: undefined, OUTFITTING_SYNC_TOKEN: undefined });
+  // What Bun throws on macOS after Deny.
+  const denied = Object.assign(new Error("User canceled the operation. (code: -128)"), {
+    code: "ERR_SECRETS_USER_CANCELED",
+  });
+  vi.stubGlobal("Bun", { secrets: { get: () => Promise.reject(denied) } });
+  await expect(Effect.runPromise(apiToken)).rejects.toThrow(
+    /^Access to the Keychain item outfitting-sync was denied\..*Always Allow\.$/,
+  );
+});
+
 describe("orb environment credentials", () => {
   test("treats AMP_ORB=1 as an Amp orb", () => {
     setEnv({ AMP_ORB: "1" });

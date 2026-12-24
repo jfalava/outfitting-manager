@@ -1022,7 +1022,8 @@ test("rejecting the exact candidate keeps the accepted anchors and backs the job
   const rejected = await f.run(
     Effect.flatMap(MacBackup, (service) => service.reject("documents", review!.candidate!.id)),
   );
-  expect(rejected.outcome).toBe("failed");
+  expect(rejected.outcome).toBe("rejected");
+  expect(rejected.error).toBeUndefined();
   expect(rejected.current).toEqual(initial?.current);
   expect(rejected.candidate).toBeUndefined();
   expect(rejected.alertedAt).toBeUndefined();

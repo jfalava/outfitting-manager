@@ -54,6 +54,10 @@ function formatJobResult(state: JobState, command: string, now: number): string 
       return ui.error(
         `${ui.key(job)} failed: ${withoutInfo(error ?? "no reason was recorded")}\n${ui.muted(lastBackup(state, now))}`,
       );
+    case "rejected":
+      return ui.info(
+        `${ui.key(job)}: you rejected its new backup, so it backs up again in its next scheduled slot\n${ui.muted(lastBackup(state, now))}`,
+      );
     default:
       return ui.info(
         `${ui.key(job)} started ${age(now, state.startedAt)} and has not finished\n${ui.muted(lastBackup(state, now))}`,

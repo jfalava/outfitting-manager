@@ -18,6 +18,10 @@ irm https://outfitting.jfa.dev/install.ps1 | iex
 curl -fsSL https://outfitting.jfa.dev/install.sh | sh
 ```
 
+## Use
+
+Run `outfitting-manager tui` to browse and run every command, and to see your fleet and backups, in one full-screen view. The [CLI reference](https://outfitting.jfa.dev/docs/cli/) describes each command.
+
 ## Repository
 
 This repository is a monorepo:
