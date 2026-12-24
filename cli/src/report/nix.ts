@@ -43,7 +43,7 @@ async function selectedFlake(context: MeasureContext): Promise<NixFlakeRepo | un
  * Returns whether it was pushed: without a configured Worker it is only built.
  */
 async function pushNewestLock(repo: NixFlakeRepo, run: MeasureContext["run"]): Promise<boolean> {
-  const credentials = await configuredCredentials();
+  const credentials = await Effect.runPromise(configuredCredentials);
   if (credentials === undefined) {
     return false;
   }

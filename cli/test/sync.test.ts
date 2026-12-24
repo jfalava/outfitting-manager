@@ -130,7 +130,7 @@ describe("sync command helpers", () => {
       // A Windows pipe may end lines with CRLF.
       keychain.acceptForwardedCredentials("https://fleet.example/api/\r\nforwarded-token\r\n");
       const expected = { workerUrl: "https://fleet.example/api", token: "forwarded-token" };
-      expect(await keychain.configuredCredentials()).toEqual(expected);
+      expect(await Effect.runPromise(keychain.configuredCredentials)).toEqual(expected);
       expect(await Effect.runPromise(keychain.resolveLockfileCredentials)).toEqual(expected);
     } finally {
       vi.unstubAllEnvs();

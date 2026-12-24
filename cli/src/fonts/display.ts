@@ -2,7 +2,6 @@ import { confirm } from "@jfalava/ui-effect-cli/prompt";
 import { Console, Effect } from "effect";
 import type { Prompt } from "effect/cli";
 
-import { tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
 import type { FontFace } from "@/fonts/names";
 import type { FaceChange, PlannedFace } from "@/fonts/plan";
@@ -52,7 +51,7 @@ export function printInventoryFaces(faces: ReadonlyArray<FontFace>): Effect.Effe
 
 export function printFontTarget(bucket: string) {
   return Effect.gen(function* () {
-    const workerUrl = yield* tryPromise(baseUrl);
+    const workerUrl = yield* baseUrl;
     yield* Console.log(`Font bucket: ${ui.key(bucket)}\nInventory API: ${ui.key(workerUrl)}`);
   });
 }

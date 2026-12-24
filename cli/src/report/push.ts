@@ -101,7 +101,7 @@ export const pushStatus = (fresh: Sections, options: PushStatusOptions = {}) =>
     // this push lands and bring it back.
     return yield* withThisMachineId((machine) =>
       Effect.gen(function* () {
-        const credentials = yield* tryPromise(configuredCredentials);
+        const credentials = yield* configuredCredentials;
         if (credentials === undefined) {
           return { status: "unconfigured", machine } satisfies PushStatusResult;
         }

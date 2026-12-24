@@ -118,6 +118,7 @@ export function printDiff(result: Awaited<ReturnType<typeof collectDiff>>): Effe
 
 function runDiff(options: RunDiffOptions) {
   return Effect.gen(function* () {
+    const services = yield* Effect.context();
     const result = yield* withProgress(
       `${platformLabel(options.platform)} diff`,
       0,
@@ -129,6 +130,7 @@ function runDiff(options: RunDiffOptions) {
             profiles: Option.isSome(options.profile) ? options.profile.value.split(",") : undefined,
             offline: options.offline,
             refresh: options.refresh,
+            services,
             onProgress: (update) => showDiffProgress(progress, update),
           }),
         ),

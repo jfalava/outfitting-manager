@@ -103,7 +103,7 @@ export const r2StoredBucket = Effect.gen(function* () {
   if (inAmpOrb()) {
     return undefined;
   }
-  const stored = yield* tryPromise(() => storedSecret(SECRET_SERVICE, BUCKET_SECRET_NAME));
+  const stored = yield* storedSecret(SECRET_SERVICE, BUCKET_SECRET_NAME);
   return stored?.trim() || undefined;
 });
 
@@ -117,7 +117,7 @@ const r2Endpoint = Effect.gen(function* () {
       message: "OUTFITTING_S3_ENDPOINT is required in a headless environment.",
     });
   }
-  const stored = yield* tryPromise(() => storedSecret(SECRET_SERVICE, ENDPOINT_SECRET_NAME));
+  const stored = yield* storedSecret(SECRET_SERVICE, ENDPOINT_SECRET_NAME);
   if (stored) {
     return normalizeR2Endpoint(stored);
   }
@@ -180,8 +180,8 @@ export const r2Credentials = Effect.gen(function* () {
   }
 
   const endpoint = yield* r2Endpoint;
-  const storedId = yield* tryPromise(() => storedSecret(SECRET_SERVICE, ACCESS_KEY_SECRET_NAME));
-  const storedKey = yield* tryPromise(() => storedSecret(SECRET_SERVICE, SECRET_KEY_SECRET_NAME));
+  const storedId = yield* storedSecret(SECRET_SERVICE, ACCESS_KEY_SECRET_NAME);
+  const storedKey = yield* storedSecret(SECRET_SERVICE, SECRET_KEY_SECRET_NAME);
   const keys =
     storedId && storedKey
       ? { accessKeyId: storedId, secretAccessKey: storedKey }

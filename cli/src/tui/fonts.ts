@@ -390,7 +390,7 @@ const scanInstalled = Effect.fn(function* (screen: Screen) {
 const loadInventory = Effect.fn(function* (screen: Screen) {
   // Reading the inventory prompts for missing sync credentials, which would draw under the
   // screen; refuse instead and name the commands that store them.
-  if ((yield* tryPromise(configuredCredentials)) === undefined) {
+  if ((yield* configuredCredentials) === undefined) {
     report(
       screen,
       "No sync Worker URL or token is stored. Run `outfitting-manager sync configure worker` and `sync configure token`, then press g.",
