@@ -26,7 +26,8 @@ $headers = @{
     'User-Agent' = 'outfitting-manager-installer'
     'X-GitHub-Api-Version' = '2022-11-28'
 }
-$releases = @(Invoke-RestMethod -Uri "https://api.github.com/repos/$repository/releases?per_page=30" -Headers $headers)
+# Invoke-RestMethod returns the list as one object, so @() around it would hide the releases from the pipeline.
+$releases = Invoke-RestMethod -Uri "https://api.github.com/repos/$repository/releases?per_page=30" -Headers $headers
 $matchingReleases = @(
     $releases | Where-Object {
         $_.draft -eq $false -and

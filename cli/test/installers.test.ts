@@ -339,7 +339,8 @@ $statements = $ast.EndBlock.Statements
 $start = $statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.VariablePath.UserPath -eq 'repository' } | Select-Object -First 1
 $end = $statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.VariablePath.UserPath -eq 'temporaryDirectory' } | Select-Object -First 1
 if (-not $start -or -not $end) { throw 'Selection boundaries not found' }
-function Invoke-RestMethod { param($Uri, $Headers); Get-Content -LiteralPath $env:RELEASES -Raw | ConvertFrom-Json }
+# Like the real cmdlet, return a JSON array as one object instead of its items.
+function Invoke-RestMethod { param($Uri, $Headers); Get-Content -LiteralPath $env:RELEASES -Raw | ConvertFrom-Json -NoEnumerate }
 $selection = $ast.Extent.Text.Substring($start.Extent.StartOffset, $end.Extent.StartOffset - $start.Extent.StartOffset)
 . ([scriptblock]::Create($selection))
 @{ tag = $release.tag_name; archive = $archiveAsset.browser_download_url; checksums = $checksumsAsset.browser_download_url; signature = $signatureAsset.browser_download_url } | ConvertTo-Json -Compress
