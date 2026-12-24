@@ -56,20 +56,23 @@ export const storedSecret = (service: string, name: string) =>
       try {
         return await Bun.secrets.get({ service, name });
       } catch (error) {
-        if (isUnavailableSecretsStore(error)) {
+        if (secretsErrorCode(error) === "ERR_SECRETS_PLATFORM_ERROR") {
           return null;
+        }
+        // Bun reports this only on macOS, when a Keychain dialog was denied.
+        if (secretsErrorCode(error) === "ERR_SECRETS_USER_CANCELED") {
+          throw new CliFailure({
+            message: `Access to the Keychain item ${service} was denied. Try again and choose Always Allow.`,
+            cause: error,
+          });
         }
         throw error;
       }
     }),
   );
 
-function isUnavailableSecretsStore(cause: unknown): boolean {
-  if (!(cause instanceof Error) || !("code" in cause)) {
-    return false;
-  }
-  return cause.code === "ERR_SECRETS_PLATFORM_ERROR";
-}
+const secretsErrorCode = (cause: unknown) =>
+  cause instanceof Error && "code" in cause ? cause.code : undefined;
 
 /** Prompt for a keychain value. Secret input is masked; a blank answer fails with `missing`. */
 export function promptCredential(message: string, secret: boolean, missing: string) {
