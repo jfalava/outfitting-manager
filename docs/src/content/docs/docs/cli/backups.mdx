@@ -156,7 +156,7 @@ outfitting-manager backups accept project-data 0123456789abcdef0123456789abcdef0
 
 **Syntax:** `outfitting-manager backups reject <job> <snapshot-id>`
 
-Discard a `review-required` candidate after inspection. The receipt becomes `failed`, keeps its accepted recovery anchors, and stops review reminders. The job backs up again in its next scheduled slot; if the shrinkage is real, the new candidate needs review again.
+Discard a `review-required` candidate after inspection. The receipt becomes `rejected`, keeps its accepted recovery anchors, and stops review reminders. The job backs up again in its next scheduled slot; if the shrinkage is real, the new candidate needs review again.
 
 ```sh
 outfitting-manager backups reject project-data 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef

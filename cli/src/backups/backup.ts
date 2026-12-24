@@ -1013,12 +1013,9 @@ export class Backup extends Context.Service<
           if (state?.outcome !== "review-required" || state.candidate?.id !== id) {
             return yield* localFailure("Only the exact review-required candidate can be rejected.");
           }
-          const { candidate: _candidate, alertedAt: _alertedAt, ...rest } = state;
-          const rejected: JobState = {
-            ...rest,
-            outcome: "failed",
-            error: `Candidate ${id} was rejected; ${job} backs up again in its next scheduled slot.`,
-          };
+          // The error is the review's reason, which the rejection settles.
+          const { candidate: _candidate, alertedAt: _alertedAt, error: _error, ...rest } = state;
+          const rejected: JobState = { ...rest, outcome: "rejected" };
           yield* writeState(rejected);
           return rejected;
         },

@@ -84,6 +84,7 @@ export const JobState = Schema.Struct({
     "accepted-unchanged",
     "failed",
     "review-required",
+    "rejected",
   ]),
   error: Schema.optionalKey(Schema.String),
   acceptedAt: Schema.optionalKey(Schema.DateTimeUtcFromString),

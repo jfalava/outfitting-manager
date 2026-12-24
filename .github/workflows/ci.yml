@@ -29,6 +29,7 @@ jobs:
       pull-requests: read
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      installer: ${{ steps.filter.outputs.installer }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -46,6 +47,9 @@ jobs:
               - "!.zed/**"
               - "!.vscode/**"
               - "!.github/dependabot.yml"
+            installer:
+              - "docs/public/install.ps1"
+              - ".github/workflows/ci.yml"
 
   check:
     needs: changes
@@ -62,3 +66,38 @@ jobs:
           restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-
       - run: bun install --frozen-lockfile
       - run: bun run check
+
+  # Installs the latest release on Windows the way users do. The installer tests in `check` run on
+  # Linux, so they stub GitHub's answers and never reach the registry.
+  installer:
+    needs: changes
+    if: ${{ needs.changes.outputs.installer == 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install twice and compare the user PATH
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          # Without a token, the release list counts against a limit shared by the runner's address.
+          $PSDefaultParameterValues['Invoke-RestMethod:Authentication'] = 'Bearer'
+          $PSDefaultParameterValues['Invoke-RestMethod:Token'] = ConvertTo-SecureString $env:GITHUB_TOKEN -AsPlainText -Force
+
+          $registry = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+          $original = '%LOCALAPPDATA%\Example\bin;%USERPROFILE%\go\bin'
+          $registry.SetValue('Path', $original, 'ExpandString')
+          $expected = "$original;$env:LOCALAPPDATA\Programs\OutfittingManager"
+
+          # The second run finds its folder on PATH and must not add it again.
+          foreach ($attempt in 1..2) {
+            Get-Content -Raw docs/public/install.ps1 | Invoke-Expression
+            $actual = $registry.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+            $kind = $registry.GetValueKind('Path')
+            Write-Host "Install ${attempt}: $kind $actual"
+            if ($actual -cne $expected -or $kind -ne 'ExpandString') {
+              throw "Install $attempt should have left the user PATH as ExpandString $expected"
+            }
+          }
+          outfitting-manager --version

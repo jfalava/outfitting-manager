@@ -11,7 +11,7 @@ Use `sync` to save and retrieve machine state. It does not install, upgrade, or 
 
 Configure the sync Worker URL or API token. The URL and token are stored in the OS keychain when configured interactively.
 
-On macOS, the first command that reads the keychain after an upgrade opens a dialog asking for access, because macOS ties an approval to one exact build. Choose **Always Allow**; there may be one dialog for each saved value. A command that waits longer than a second for the keychain prints which item it is waiting for.
+On macOS, the first command that reads the keychain after an upgrade opens a dialog asking for access, because macOS ties an approval to one exact build. Choose **Always Allow**; there may be one dialog for each saved value. If you deny one, the command stops and names the item; run it again to get the dialog back. A command that waits longer than a second for the keychain prints which item it is waiting for.
 
 ### `configure worker`
 

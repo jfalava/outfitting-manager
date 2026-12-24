@@ -54,9 +54,10 @@ test("a failed backup gives the reason and how old the last good one is", () => 
 test("status shows every configured job, also one that never ran or never finished", () => {
   const text = stripVTControlCharacters(
     formatStatus(
-      ["documents", "photos", "notes"],
+      ["documents", "photos", "notes", "music"],
       [
         state("running", { ...accepted, job: "photos" }),
+        state("rejected", { ...accepted, job: "music" }),
         state("accepted-unchanged", { ...accepted, startedAt: DateTime.makeUnsafe(NOW) }),
       ],
       COMMAND,
@@ -67,7 +68,8 @@ test("status shows every configured job, also one that never ran or never finish
     /^. documents: last backup 3h ago · 1,500 files, 1\.5 GiB · snapshot a{8}$/m,
   );
   expect(text).toMatch(/photos started just now and has not finished\n +last backup 3h ago$/m);
-  expect(text).toMatch(/notes: no backup yet$/);
+  expect(text).toMatch(/notes: no backup yet$/m);
+  expect(text).toMatch(/music: you rejected its new backup, .*\n +last backup 3h ago$/);
 });
 
 test("a due job that was skipped is not reported as not due", () => {
