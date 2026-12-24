@@ -2,6 +2,7 @@ import type { FleetResponse } from "@outfitting/contract";
 import { DateTime, Effect } from "effect";
 
 import { Backup } from "@/backups/backup";
+import { age, size } from "@/backups/display";
 import { backupLive } from "@/backups/live";
 import type { JobState } from "@/backups/model";
 import { Settings } from "@/backups/settings";
@@ -9,7 +10,7 @@ import { aboutMachine, fleetView, machineReport, NO_MACHINES } from "@/report/di
 import type { ReportLine } from "@/report/display";
 import { readFleet } from "@/report/fleet";
 import { savedCredentials, SyncCredentials } from "@/sync/keychain";
-import { age, heldBackups, size } from "@/tui/suggestions";
+import { heldBackups } from "@/tui/suggestions";
 
 /** A key that opens a command's form with values filled in. It never runs the command. */
 export interface Shortcut {

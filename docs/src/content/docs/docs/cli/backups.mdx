@@ -39,6 +39,8 @@ outfitting-manager backups status
 
 Run backup jobs immediately. By default, all jobs in the active profile are executed. Does not perform retention or pruning.
 
+Prints one result per job: its files and size, why it failed, or the commands that accept or reject a backup on hold. For JSON, read the receipts with [`status`](#status) afterwards.
+
 ```sh
 # Run all backup jobs
 outfitting-manager backups run
@@ -56,6 +58,8 @@ outfitting-manager backups run --job project-data
 **Syntax:** `outfitting-manager backups run-due`
 
 Run backup jobs that are currently due and perform a weekly repository integrity check if due. Jobs are due once per day after 10:00 on macOS, 09:00 on Windows, or 00:00 on Linux, or once per slot when the profile sets `intervalHours`. Weekly checks run after Sunday 15:00, even when a job failed. While a candidate waits for review, `run-due` sends a reminder once per local day until you `accept` or `reject` it. A lock held by another running operation skips the run without an alert; a stale lock alerts once per day.
+
+Prints the same results as `run`, or `No backup is due.` with the age of each job's last backup.
 
 ```sh
 outfitting-manager backups run-due
@@ -155,7 +159,7 @@ outfitting-manager backups reject project-data 0123456789abcdef0123456789abcdef0
 
 **Syntax:** `outfitting-manager backups restore <job> <snapshot-id> <destination>`
 
-Restore a snapshot into a new directory. The destination path must not already exist and cannot overlap any backup source path.
+Restore a snapshot into a new directory. The destination path must not already exist and cannot overlap any backup source path. Files keep their full original path inside the destination.
 
 ```sh
 outfitting-manager backups restore project-data 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef ~/Desktop/restored-project-data

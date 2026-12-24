@@ -89,7 +89,7 @@ const processAlive = (pid: number) => {
   }
 };
 
-const backupDue = (state: JobState | undefined, now: DateTime.Utc, config: SettingsData) =>
+export const backupDue = (state: JobState | undefined, now: DateTime.Utc, config: SettingsData) =>
   isDue(state?.acceptedAt, now, DateTime.zoneMakeLocal(), {
     hour: config.dailyHour,
     intervalHours: config.intervalHours,
@@ -124,7 +124,8 @@ function shrinkageReview(
     : undefined;
 }
 
-function managerCommand(config: SettingsData): string {
+/** The start of a `backups` command for this configuration and profile. */
+export function managerCommand(config: SettingsData): string {
   return [
     config.configPath === undefined
       ? "outfitting-manager"
@@ -132,6 +133,19 @@ function managerCommand(config: SettingsData): string {
     "backups",
     ...(config.backupProfile === undefined ? [] : ["--profile", config.backupProfile]),
   ].join(" ");
+}
+
+/** The commands that inspect, accept or reject a job's held backup. */
+export function reviewCommands({ job, candidate }: JobState, command: string): string[] {
+  return [
+    `Inspect: ${command} snapshots --job ${job}`,
+    ...(candidate === undefined
+      ? []
+      : [
+          `Accept: ${command} accept ${job} ${candidate.id}`,
+          `Reject: ${command} reject ${job} ${candidate.id}`,
+        ]),
+  ];
 }
 
 function reviewMessage(state: JobState, command: string): string {
@@ -146,9 +160,7 @@ function reviewMessage(state: JobState, command: string): string {
     current === undefined
       ? undefined
       : `Last accepted ${current.id}: ${current.files} files, ${current.bytes} bytes.`,
-    `Inspect: ${command} snapshots --job ${job}`,
-    candidate === undefined ? undefined : `Accept: ${command} accept ${job} ${candidate.id}`,
-    candidate === undefined ? undefined : `Reject: ${command} reject ${job} ${candidate.id}`,
+    ...reviewCommands(state, command),
   ]
     .filter((line) => line !== undefined)
     .join("\n");
@@ -221,7 +233,12 @@ export class Backup extends Context.Service<
     ): Effect.Effect<ReadonlyArray<string>, BackupError>;
     accept(job: Job, id: string): Effect.Effect<JobState, BackupError>;
     reject(job: Job, id: string): Effect.Effect<JobState, BackupError>;
-    restore(job: Job, id: string, destination: string): Effect.Effect<void, BackupError>;
+    /** Returns the snapshot it restored. */
+    restore(
+      job: Job,
+      id: string,
+      destination: string,
+    ): Effect.Effect<SnapshotMetadata, BackupError>;
   }
 >()("backup/Backup") {
   static readonly layer = Layer.effect(
@@ -1034,6 +1051,7 @@ export class Backup extends Context.Service<
           }
           yield* validate(snapshot, job);
           yield* invoke(["restore", id, target, "--no-ownership"]);
+          return snapshot;
         },
         Effect.scoped,
         Effect.mapError((error) =>

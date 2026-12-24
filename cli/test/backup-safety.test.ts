@@ -1346,7 +1346,12 @@ test.skipIf(rustic === undefined)(
     const destination = join(f.root, "restored");
     await f.run(
       Effect.gen(function* () {
-        yield* (yield* MacBackup).restore("project-data", first[0]!.current!.id, destination);
+        const { id: restored } = yield* (yield* MacBackup).restore(
+          "project-data",
+          first[0]!.current!.id,
+          destination,
+        );
+        expect(restored).toBe(first[0]!.current!.id);
       }),
     );
     const restoredPath = process.platform === "win32" ? doc.replace(":", "") : doc.slice(1);
