@@ -53,7 +53,7 @@ Some values come from a list, so you don't have to paste an ID:
 | Backup jobs                                  | The selected backup profile, with the last result of each.                                                          |
 | Snapshots for `restore`                      | The backup repository. This takes the repository lock for a moment, as `backups snapshots` does. Set the job first. |
 | Jobs and snapshots for `accept` and `reject` | The backups that wait for review on this machine. Picking one fills in the other.                                   |
-| Machines for `fleet refresh`                 | The last reports, as in `fleet show`.                                                                               |
+| Machines for `fleet refresh` and `remove`    | The last reports, as in `fleet show`.                                                                               |
 | Generations for `nix rollback`               | The NixOS generations on this host.                                                                                 |
 | Profiles and lockfile kinds                  | `config.toml`, and the kinds the CLI knows.                                                                         |
 

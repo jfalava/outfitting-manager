@@ -71,12 +71,13 @@ function client() {
       machine: string,
       fingerprint: string | null = first,
       heads: Record<string, string> | null = {},
+      takeOver = false,
     ) =>
       app.request(
         `${base}/machines/${machinePath(machine)}`,
         {
           method: "DELETE",
-          headers: headers(fingerprint),
+          headers: headers(fingerprint, takeOver),
           body: heads === null ? undefined : JSON.stringify({ heads }),
         },
         env,
@@ -255,5 +256,22 @@ describe("DELETE /machines/:machine", () => {
     expect((await api.deleteMachine("held", second)).status).toBe(409);
     expect((await api.deleteMachine("outfitting", first)).status).toBe(400);
     expect((await api.status()).map(({ machine }) => machine)).toEqual(["held"]);
+  });
+
+  test("taking over deletes another machine's ID, and a refused delete leaves it with its machine", async () => {
+    const api = client();
+    await api.pushLockfile("old-laptop", "v1\n", first);
+    // The laptop is still in use: it pushes after the caller read its lockfiles.
+    await api.pushLockfile("old-laptop", "v2\n", first);
+    expect(
+      (await api.deleteMachine("old-laptop", second, { nix: hashOf("v1\n") }, true)).status,
+    ).toBe(412);
+    expect((await api.pushLockfile("old-laptop", "v3\n", first)).status).toBe(200);
+
+    expect(
+      (await api.deleteMachine("old-laptop", second, { nix: hashOf("v3\n") }, true)).status,
+    ).toBe(204);
+    expect((await api.pullLockfile("old-laptop")).status).toBe(404);
+    expect((await api.deleteMachine("outfitting", second, {}, true)).status).toBe(400);
   });
 });

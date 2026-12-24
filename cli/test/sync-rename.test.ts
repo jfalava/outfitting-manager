@@ -4,10 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 
+import { BunServices } from "@effect/platform-bun";
 import { Effect } from "effect";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { pushLockfile } from "@/sync";
+import { removeMachine } from "@/sync/remove";
 import { renameMachine } from "@/sync/rename";
 
 const temps: string[] = [];
@@ -15,6 +17,7 @@ const temps: string[] = [];
 afterEach(async () => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   await Promise.all(temps.splice(0).map((dir) => rm(dir, { force: true, recursive: true })));
 });
 
@@ -277,5 +280,51 @@ describe("sync rename", () => {
     await Effect.runPromise(renameMachine(options));
     expect(deleted).toEqual(["old-id"]);
     expect(lockfiles).toEqual({ "new-id": { nix: "v2\n" } });
+  });
+});
+
+describe("fleet remove", () => {
+  const remove = async (machine: string, hook?: Parameters<typeof fakeWorker>[2]) => {
+    await machineSetup("unused");
+    vi.stubEnv("OUTFITTING_MACHINE_ID", "this-mac");
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const lockfiles: Record<string, Record<string, string>> = {
+      "this-mac": { nix: "mine\n" },
+      "old-laptop": { nix: "old lock\n", bun: "old bun\n" },
+      outfitting: { nix: "newest\n" },
+    };
+    const { deleted } = fakeWorker(lockfiles, ["this-mac", "status-only"], hook);
+    const run = Effect.runPromise(
+      removeMachine({ machine, yes: true }).pipe(Effect.provide(BunServices.layer)),
+    );
+    return { run, deleted, lockfiles };
+  };
+
+  test.each(["old-laptop", "status-only"])("deletes %s and nothing else", async (machine) => {
+    const { run, deleted } = await remove(machine);
+    await run;
+    expect(deleted).toEqual([machine]);
+  });
+
+  test.each([
+    ["this machine", "this-mac", "is this machine"],
+    ["the fleet ID", "outfitting", "fleet-wide"],
+    ["an ID nobody reported", "old-latpop", "has nothing for old-latpop"],
+  ])("refuses %s", async (_, machine, message) => {
+    const { run, deleted } = await remove(machine);
+    await expect(run).rejects.toThrow(message);
+    expect(deleted).toEqual([]);
+  });
+
+  test("keeps a machine that pushes before the delete arrives", async () => {
+    let lockfiles: Record<string, Record<string, string>> = {};
+    const started = await remove("old-laptop", (method) => {
+      if (method === "DELETE") {
+        lockfiles["old-laptop"] = { nix: "pushed meanwhile\n" };
+      }
+    });
+    ({ lockfiles } = started);
+    await expect(started.run).rejects.toThrow("still in use and was kept");
+    expect(started.deleted).toEqual([]);
   });
 });

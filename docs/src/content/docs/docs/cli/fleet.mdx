@@ -1,11 +1,11 @@
 ---
 title: fleet
-description: Show every machine's last reported status, or ask one to report again.
+description: Show every machine's last reported status, ask one to report again, or remove one.
 sidebar:
   order: 136
 ---
 
-**Syntax:** `outfitting-manager fleet <show|refresh>`
+**Syntax:** `outfitting-manager fleet <show|refresh|remove>`
 
 Available on macOS, Linux (including NixOS) and Windows.
 
@@ -54,3 +54,19 @@ To use another SSH user or address for a machine every time, set it in `config.t
 [fleet.targets]
 jfa-mac-mini = "jfalava@jfa-mac-mini"
 ```
+
+## `remove`
+
+**Syntax:** `outfitting-manager fleet remove <machine> [--yes]`
+
+Remove a machine that is gone, such as one you sold or reinstalled under another ID. This deletes its reported status and its saved lockfiles with their history from the sync Worker. It cannot be undone.
+
+```sh
+outfitting-manager fleet remove old-laptop
+```
+
+| Option  | Description               |
+| ------- | ------------------------- |
+| `--yes` | Remove it without asking. |
+
+It shows when the machine last reported and which lockfiles it has, then asks. It refuses the machine you run it on, and keeps a machine that pushes a lockfile while you decide. A removed machine that is still in use appears again with its next report, without its lockfile history. Its entry in `[fleet.targets]`, if any, stays in your `config.toml`.

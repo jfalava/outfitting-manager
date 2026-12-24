@@ -126,6 +126,27 @@ export async function claimedBatch<Row>(
   );
 }
 
+/**
+ * Whether this request may delete `machine`, or the response refusing it. A request that takes over
+ * another machine's ID claims nothing: when the delete is then refused because that machine still
+ * pushes, the ID must stay with it.
+ */
+export async function refuseDelete(
+  c: Context<AppEnv>,
+  machine: string,
+): Promise<Response | undefined> {
+  const decision = decideWrite(
+    readIdentity((name) => c.req.header(name)),
+    machine,
+    true,
+  );
+  if ("claim" in decision && decision.claim?.takeOver === true) {
+    return undefined;
+  }
+  const claimed = await claimedBatch(c, machine, true, () => []);
+  return claimed instanceof Response ? claimed : undefined;
+}
+
 // Whether `machine`'s current lockfiles are exactly the JSON object of hashes by kind.
 const HEADS_MATCH_SQL = `(SELECT COUNT(*) FROM lockfile_heads WHERE machine = ?1)
     = (SELECT COUNT(*) FROM json_each(?2))

@@ -29,6 +29,7 @@ import {
   printLockfilePush,
   printNoLocalLockfiles,
 } from "@/sync/display";
+import { removeOutput } from "@/sync/remove";
 import { renameOutput } from "@/sync/rename";
 import { ui } from "@/ui";
 
@@ -688,6 +689,12 @@ function statusPreviews(platform: HostPlatform, machine: string): OutputPreview[
           },
           reported,
         ),
+      ),
+    ),
+    sample("fleet remove", () =>
+      lines(
+        removeOutput.plan("preview-server", "41d ago", ["nix", "bun"]),
+        removeOutput.removed("preview-server"),
       ),
     ),
     sample("fleet refresh", () =>
