@@ -11,7 +11,7 @@ import { describeFiles, findFontFiles } from "@/fonts/plan";
 import { declaredFontgetList, installedFontgetFonts } from "@/fonts/public";
 import type { FontgetList } from "@/fonts/public";
 import { installedFonts, macosFontDirectories, windowsFontDirectories } from "@/report/fonts";
-import { configuredCredentials } from "@/sync/keychain";
+import { configuredCredentials, SyncCredentials } from "@/sync/keychain";
 import { runInPanel } from "@/tui/command-panel";
 import { completeDirectory, fitLine, typedDirectory } from "@/tui/paths";
 import {
@@ -390,7 +390,8 @@ const scanInstalled = Effect.fn(function* (screen: Screen) {
 const loadInventory = Effect.fn(function* (screen: Screen) {
   // Reading the inventory prompts for missing sync credentials, which would draw under the
   // screen; refuse instead and name the commands that store them.
-  if ((yield* configuredCredentials) === undefined) {
+  const credentials = yield* configuredCredentials;
+  if (credentials === undefined) {
     report(
       screen,
       "No sync Worker URL or token is stored. Run `outfitting-manager sync configure worker` and `sync configure token`, then press g.",
@@ -398,7 +399,10 @@ const loadInventory = Effect.fn(function* (screen: Screen) {
     );
     return;
   }
-  const loaded = yield* Effect.result(pullInventory);
+  const loaded = yield* pullInventory.pipe(
+    Effect.provideService(SyncCredentials, Effect.succeed(credentials)),
+    Effect.result,
+  );
   if (Result.isFailure(loaded)) {
     report(screen, `Could not read the fonts inventory: ${errorMessage(loaded.failure)}`, true);
     return;

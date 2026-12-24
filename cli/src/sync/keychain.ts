@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Context, Effect } from "effect";
 
 import { toError, tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
@@ -116,11 +116,27 @@ export const apiToken = Effect.gen(function* () {
   return stored || (yield* promptAndStoreApiToken);
 });
 
-export const resolveLockfileCredentials = Effect.gen(function* () {
+const readCredentials = Effect.gen(function* () {
   const workerUrl = yield* baseUrl;
   const token = yield* apiToken;
   return { workerUrl, token } satisfies LockfileCredentials;
 });
+
+/** Where a request without explicit credentials gets them. */
+export const SyncCredentials = Context.Reference<typeof readCredentials>(
+  "outfitting-manager/SyncCredentials",
+  { defaultValue: () => readCredentials },
+);
+
+/** The Worker URL and token, asking for a token when none is stored. */
+export const resolveLockfileCredentials = Effect.flatten(SyncCredentials);
+
+/**
+ * Runs a command that reads its credentials at most once, when its first request needs them. Each
+ * read can open a Keychain dialog on macOS, and one command can send a request per machine.
+ */
+export const withCredentialsReadOnce = <A, E, R>(command: Effect.Effect<A, E, R>) =>
+  Effect.provideServiceEffect(command, SyncCredentials, Effect.cached(readCredentials));
 
 /**
  * The saved Worker URL and token without prompting, or undefined when either is not configured.

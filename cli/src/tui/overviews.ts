@@ -8,7 +8,7 @@ import { Settings } from "@/backups/settings";
 import { aboutMachine, fleetView, machineReport, NO_MACHINES } from "@/report/display";
 import type { ReportLine } from "@/report/display";
 import { readFleet } from "@/report/fleet";
-import { savedCredentials } from "@/sync/keychain";
+import { savedCredentials, SyncCredentials } from "@/sync/keychain";
 import { age, heldBackups, size } from "@/tui/suggestions";
 
 /** A key that opens a command's form with values filled in. It never runs the command. */
@@ -158,9 +158,12 @@ export type OverviewName = "Fleet" | "Backups";
 /** The screens beside the command list, by name, and how each one reads its rows. */
 export const OVERVIEWS: Readonly<Record<OverviewName, Effect.Effect<Overview, unknown>>> = {
   Fleet: Effect.gen(function* () {
-    // `readFleet` asks for missing credentials, which would draw under the screen.
-    yield* savedCredentials;
-    const fleet = yield* readFleet;
+    // `readFleet` asks for missing credentials, which would draw under the screen. Read the saved
+    // ones each time: `sync configure` can change them while the screen is open.
+    const credentials = yield* savedCredentials;
+    const fleet = yield* readFleet.pipe(
+      Effect.provideService(SyncCredentials, Effect.succeed(credentials)),
+    );
     return fleetOverview(fleet, DateTime.toEpochMillis(yield* DateTime.now));
   }),
   Backups: Effect.gen(function* () {

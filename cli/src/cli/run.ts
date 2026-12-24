@@ -9,6 +9,7 @@ import { CliError, Command } from "effect/cli";
 
 import { normalizeCommandAlias } from "@/arguments";
 import { CliFailure, errorMessage } from "@/errors";
+import { withCredentialsReadOnce } from "@/sync/keychain";
 import { RootCommand } from "@/tui/command-tree";
 import { ui } from "@/ui";
 
@@ -63,6 +64,7 @@ export const runCli = <Name extends string, Input, ContextInput, E, R>(
     ),
     Effect.provide([commandHelpLayer(command), BunServices.layer]),
     Effect.scoped,
+    withCredentialsReadOnce,
     Effect.catchCause((cause) => {
       if (Cause.hasInterruptsOnly(cause)) {
         return Effect.interrupt;
