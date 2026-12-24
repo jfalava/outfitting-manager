@@ -5,13 +5,16 @@ import { stringify } from "smol-toml";
 
 import {
   formatAccepted,
+  formatMaintenance,
   formatNothingRan,
   formatRejected,
   formatRestored,
   formatRun,
+  formatSnapshots,
 } from "@/backups/display";
 import { formatLaunchAgent } from "@/backups/launchd";
-import { JobState, SnapshotGroups, secretNames } from "@/backups/model";
+import { JobState, secretNames } from "@/backups/model";
+import type { SnapshotMetadata } from "@/backups/model";
 import type { SettingsData } from "@/backups/settings";
 import { formatSystemdUnits } from "@/backups/systemd";
 import { formatScheduledTask } from "@/backups/windows";
@@ -778,6 +781,15 @@ function backupPreviews(platform: HostPlatform): OutputPreview[] {
     current: { id: HASH, tree: "b".repeat(64), files: 2431, bytes: 187_654_321 },
     knownIds: [HASH],
   };
+  const snapshot: SnapshotMetadata = {
+    id: HASH,
+    tree: "b".repeat(64),
+    hostname: settings.hostname,
+    paths: [`${home}/Documents`],
+    tags: ["documents"],
+    time: DateTime.makeUnsafe(TIME),
+    summary: { total_files_processed: 2431, total_bytes_processed: 187_654_321 },
+  };
   const candidate = { id: "d".repeat(64), tree: "e".repeat(64), files: 812, bytes: 51_234_567 };
   const now = Date.parse("2026-10-26T12:00:00Z");
   const ran = formatRun(
@@ -850,23 +862,13 @@ function backupPreviews(platform: HostPlatform): OutputPreview[] {
     sample(
       "backups snapshots",
       (empty) =>
-        printBackupJson(SnapshotGroups, [
-          {
-            snapshots: empty
-              ? []
-              : [
-                  {
-                    id: HASH,
-                    tree: "b".repeat(64),
-                    hostname: settings.hostname,
-                    paths: [`${home}/Documents`],
-                    tags: ["documents"],
-                    time: DateTime.makeUnsafe(TIME),
-                    summary: { total_files_processed: 2431, total_bytes_processed: 187_654_321 },
-                  },
-                ],
-          },
-        ]),
+        lines(
+          formatSnapshots(
+            empty ? [] : [snapshot],
+            { job: undefined, hostname: settings.hostname },
+            now,
+          ),
+        ),
       { empty: true },
     ),
     sample("backups check", (_empty, delay) =>
@@ -879,26 +881,22 @@ function backupPreviews(platform: HostPlatform): OutputPreview[] {
       }),
     ),
     sample("backups restore", () =>
-      lines(
-        formatRestored(
-          "documents",
-          {
-            id: HASH,
-            tree: "b".repeat(64),
-            hostname: settings.hostname,
-            paths: [`${home}/Documents`],
-            tags: ["documents"],
-            time: DateTime.makeUnsafe(TIME),
-            summary: { total_files_processed: 2431, total_bytes_processed: 187_654_321 },
-          },
-          `${home}/Recovered Documents`,
-          now,
-        ),
-      ),
+      lines(formatRestored("documents", snapshot, `${home}/Recovered Documents`, now)),
     ),
     sample(
       "backups maintenance",
-      (empty) => json({ applied: false, removedSnapshots: empty ? [] : ["d".repeat(64)] }),
+      (empty) =>
+        lines(
+          formatMaintenance(
+            { removed: empty ? [] : [snapshot], unrecorded: 0 },
+            {
+              applied: false,
+              command: "outfitting-manager backups --profile personal",
+              hostname: settings.hostname,
+            },
+            now,
+          ),
+        ),
       { empty: true },
     ),
     sample(

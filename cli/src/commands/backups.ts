@@ -17,21 +17,16 @@ import { Argument, Command, Flag } from "effect/cli";
 import { Backup, backupDue, managerCommand } from "@/backups/backup";
 import {
   formatAccepted,
+  formatMaintenance,
   formatNothingRan,
   formatRejected,
   formatRestored,
   formatRun,
+  formatSnapshots,
 } from "@/backups/display";
 import { launchAgent } from "@/backups/launchd";
 import { backupLive } from "@/backups/live";
-import {
-  BackupError,
-  Job,
-  JobState,
-  SnapshotGroups,
-  SnapshotId,
-  secretNames,
-} from "@/backups/model";
+import { BackupError, Job, JobState, SnapshotId, secretNames } from "@/backups/model";
 import type { Processes } from "@/backups/process";
 import { Secrets } from "@/backups/secrets";
 import { Settings } from "@/backups/settings";
@@ -177,9 +172,11 @@ const snapshots = Command.make(
   Effect.fn("cli.snapshots")(function* ({ job }) {
     yield* configured(
       Effect.gen(function* () {
-        yield* printBackupJson(SnapshotGroups, [
-          { snapshots: yield* (yield* Backup).snapshots(Option.getOrUndefined(job)) },
-        ]);
+        const { hostname } = yield* Settings;
+        const selected = Option.getOrUndefined(job);
+        const found = yield* (yield* Backup).snapshots(selected);
+        const now = DateTime.toEpochMillis(yield* DateTime.now);
+        yield* Console.log(formatSnapshots(found, { job: selected, hostname }, now));
       }),
     );
   }),
@@ -237,8 +234,16 @@ const maintenance = Command.make(
   Effect.fn("cli.maintenance")(function* ({ apply, acknowledgeHistory }) {
     yield* configured(
       Effect.gen(function* () {
-        const ids = yield* (yield* Backup).maintenance(apply, acknowledgeHistory);
-        yield* Console.log(JSON.stringify({ applied: apply, removedSnapshots: ids }, null, 2));
+        const settings = yield* Settings;
+        const result = yield* (yield* Backup).maintenance(apply, acknowledgeHistory);
+        const now = DateTime.toEpochMillis(yield* DateTime.now);
+        yield* Console.log(
+          formatMaintenance(
+            result,
+            { applied: apply, command: managerCommand(settings), hostname: settings.hostname },
+            now,
+          ),
+        );
       }),
     );
   }),

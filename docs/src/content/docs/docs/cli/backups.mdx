@@ -69,10 +69,12 @@ outfitting-manager backups run-due
 
 **Syntax:** `outfitting-manager backups snapshots [--job <job>]`
 
-List repository snapshots for this host, optionally filtered by job.
+List the snapshots in the repository, from every host that backs up to it. With `--job`, list only this host's snapshots of that job.
+
+Prints them under their job, newest first, with the date, files, size, and the full ID that `restore` takes.
 
 ```sh
-# List all snapshots for this host
+# List all snapshots in the repository
 outfitting-manager backups snapshots
 
 # List snapshots for a specific job
@@ -106,6 +108,8 @@ outfitting-manager backups check --read-data
 **Syntax:** `outfitting-manager backups maintenance [--apply] [--acknowledge-history]`
 
 Preview or apply snapshot retention and pruning. By default, previews planned snapshot deletions while protecting accepted recovery anchors. Use `--apply` to apply retention and run two-phase pruning. A failed `--apply` sends an alert; a failed preview does not.
+
+Prints the snapshots it deleted, or would delete, under their job.
 
 Retention inherits Rustic `[forget]` with optional per-job Outfitting Manager counter overrides. Overlapping job-identity tags block retention. Receipts for removed jobs block `--apply` until reconciled; `--acknowledge-history` does not bypass these safeguards.
 

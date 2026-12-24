@@ -1,6 +1,7 @@
 import { DateTime } from "effect";
 
 import { reviewCommands } from "@/backups/backup";
+import type { MaintenanceResult } from "@/backups/backup";
 import type { JobState, SnapshotMetadata } from "@/backups/model";
 import { formatAge } from "@/report/display";
 import { ui } from "@/ui";
@@ -111,5 +112,87 @@ export function formatRestored(
     ui.success(`Restored ${ui.key(job)} to ${ui.key(destination)}`),
     ui.muted(`  ${facts.filter((fact) => fact !== undefined).join(" · ")}`),
     "  The files keep their original path inside it. Compare them before you rely on this backup.",
+  ].join("\n");
+}
+
+const localTime = DateTime.formatLocal({ locale: "sv-SE", dateStyle: "short", timeStyle: "short" });
+
+/** Snapshots under their job, newest first, with the whole IDs that `backups restore` takes. */
+function snapshotsByJob(
+  snapshots: ReadonlyArray<SnapshotMetadata>,
+  hostname: string,
+  now: number,
+): string {
+  // This machine's jobs first, then those of other hosts that share the repository.
+  const ordered = [
+    ...snapshots.filter((snapshot) => snapshot.hostname === hostname),
+    ...snapshots.filter((snapshot) => snapshot.hostname !== hostname),
+  ];
+  const groups = Map.groupBy(ordered, ({ tags, hostname: host }) => {
+    const job = tags.length === 0 ? "No job" : tags.join(", ");
+    return host === hostname ? job : `${job} on ${host}`;
+  });
+  return [...groups]
+    .flatMap(([job, group]) => [
+      ui.heading(job),
+      ...group
+        .toSorted((left, right) => DateTime.Order(right.time, left.time))
+        .flatMap(({ id, summary, time }) => [
+          `  ${localTime(time)}${details([
+            age(now, time),
+            summary === undefined
+              ? undefined
+              : size({
+                  files: summary.total_files_processed,
+                  bytes: summary.total_bytes_processed,
+                }),
+          ])}`,
+          `    ${ui.hash(id ?? "no ID")}`,
+        ]),
+    ])
+    .join("\n");
+}
+
+export const formatSnapshots = (
+  snapshots: ReadonlyArray<SnapshotMetadata>,
+  { job, hostname }: { job: string | undefined; hostname: string },
+  now: number,
+) =>
+  snapshots.length === 0
+    ? ui.muted(
+        job === undefined
+          ? "The repository has no snapshots yet."
+          : `The repository has no snapshots of ${job} from this machine yet.`,
+      )
+    : snapshotsByJob(snapshots, hostname, now);
+
+const count = (snapshots: ReadonlyArray<SnapshotMetadata>) =>
+  `${snapshots.length} snapshot${snapshots.length === 1 ? "" : "s"}`;
+
+/** What `backups maintenance` deleted, or would delete with `--apply`. */
+export function formatMaintenance(
+  { removed, unrecorded }: MaintenanceResult,
+  { applied, command, hostname }: { applied: boolean; command: string; hostname: string },
+  now: number,
+): string {
+  const list = removed.length === 0 ? [] : [snapshotsByJob(removed, hostname, now)];
+  if (applied) {
+    const deleted =
+      removed.length === 0 ? "No snapshot was old enough to delete" : `Deleted ${count(removed)}`;
+    return [ui.success(`${deleted}; pruned unused data.`), ...list].join("\n");
+  }
+  if (removed.length === 0) {
+    return "Preview: no snapshot is old enough to delete.";
+  }
+  return [
+    `Preview: ${count(removed)} would be deleted. Nothing has changed.`,
+    ...list,
+    ...(unrecorded === 0
+      ? []
+      : [
+          `${unrecorded} snapshot${unrecorded === 1 ? " has" : "s have"} no receipt on this machine, so --apply needs --acknowledge-history.`,
+          `List all snapshots: ${command} snapshots`,
+        ]),
+    `Delete and prune: ${command} maintenance --apply${unrecorded === 0 ? "" : " --acknowledge-history"}`,
   ].join("\n");
 }

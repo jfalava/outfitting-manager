@@ -217,6 +217,13 @@ function acceptedHistory(
   return history;
 }
 
+export interface MaintenanceResult {
+  /** The snapshots it deleted or, without `apply`, would delete. */
+  readonly removed: ReadonlyArray<SnapshotMetadata>;
+  /** How many snapshots no local receipt records; any make `apply` need `acknowledgeHistory`. */
+  readonly unrecorded: number;
+}
+
 export class Backup extends Context.Service<
   Backup,
   {
@@ -230,7 +237,7 @@ export class Backup extends Context.Service<
     maintenance(
       apply: boolean,
       acknowledgeHistory: boolean,
-    ): Effect.Effect<ReadonlyArray<string>, BackupError>;
+    ): Effect.Effect<MaintenanceResult, BackupError>;
     accept(job: Job, id: string): Effect.Effect<JobState, BackupError>;
     reject(job: Job, id: string): Effect.Effect<JobState, BackupError>;
     /** Returns the snapshot it restored. */
@@ -868,7 +875,7 @@ export class Backup extends Context.Service<
         ) {
           return yield* localFailure("Retention preview does not match the repository inventory.");
         }
-        const removed: string[] = [];
+        const removed: SnapshotMetadata[] = [];
         for (const item of items) {
           yield* validate(item.snapshot, job);
           if (!item.keep && item.snapshot.id !== undefined) {
@@ -877,7 +884,7 @@ export class Backup extends Context.Service<
                 "Retention proposed deleting an accepted recovery anchor.",
               );
             }
-            removed.push(item.snapshot.id);
+            removed.push(item.snapshot);
           }
         }
         return removed;
@@ -927,7 +934,7 @@ export class Backup extends Context.Service<
               `${unknown.length} historical/unmanaged snapshots require explicit --acknowledge-history after reviewing the preview.`,
             );
           }
-          const removed: Array<string> = [];
+          const removed: Array<SnapshotMetadata> = [];
           const keepArgs = [
             ...anchors.map((anchor) => anchor.id),
             ...(config.profile.forget["keep-id"] ?? []),
@@ -957,7 +964,7 @@ export class Backup extends Context.Service<
             yield* verifyStates(states);
             yield* invoke(["prune", "--max-unused", "10%"]);
           }
-          return removed;
+          return { removed, unrecorded: unknown.length };
         },
         Effect.scoped,
         Effect.mapError((error) =>

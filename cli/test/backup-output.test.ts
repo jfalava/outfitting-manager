@@ -3,8 +3,8 @@ import { stripVTControlCharacters } from "node:util";
 import { DateTime } from "effect";
 import { expect, test } from "vitest";
 
-import { formatNothingRan, formatRun } from "@/backups/display";
-import type { JobState } from "@/backups/model";
+import { formatMaintenance, formatNothingRan, formatRun, formatSnapshots } from "@/backups/display";
+import type { JobState, SnapshotMetadata } from "@/backups/model";
 
 const NOW = Date.parse("2026-12-24T12:00:00Z");
 const HOUR = 3_600_000;
@@ -52,4 +52,48 @@ test("a due job that was skipped is not reported as not due", () => {
     );
   expect(nothing(false)).toBe("No backup is due.\n  documents: last backup 3h ago");
   expect(nothing(true)).toBe("No backup ran.\n  documents: last backup 3h ago, skipped for now");
+});
+
+const snapshot = (letter: string, hours: number, extra: Partial<SnapshotMetadata> = {}) => ({
+  id: letter.repeat(64),
+  tree: "f".repeat(64),
+  hostname: "host",
+  paths: ["/documents"],
+  tags: ["documents"],
+  time: DateTime.makeUnsafe(NOW - hours * HOUR),
+  ...extra,
+});
+
+test("snapshots list whole IDs, newest first, and keep another host's apart", () => {
+  const text = stripVTControlCharacters(
+    formatSnapshots(
+      [snapshot("b", 5, { hostname: "laptop" }), snapshot("a", 9), snapshot("c", 2)],
+      { job: undefined, hostname: "host" },
+      NOW,
+    ),
+  );
+  expect(text.split("\n").filter((line) => !/ago/.test(line))).toEqual([
+    "documents",
+    `    ${"c".repeat(64)}`,
+    `    ${"a".repeat(64)}`,
+    "documents on laptop",
+    `    ${"b".repeat(64)}`,
+  ]);
+});
+
+test("maintenance says whether its snapshots are gone, and suggests a command that works", () => {
+  const text = (applied: boolean, unrecorded = 0) =>
+    stripVTControlCharacters(
+      formatMaintenance(
+        { removed: [snapshot("a", 9)], unrecorded },
+        { applied, command: COMMAND, hostname: "host" },
+        NOW,
+      ),
+    );
+  expect(text(false)).toMatch(/^Preview: 1 snapshot would be deleted\. Nothing has changed\./);
+  expect(text(false)).toMatch(/fixture maintenance --apply$/);
+  expect(text(false, 2)).toMatch(/fixture maintenance --apply --acknowledge-history$/);
+  expect(text(true)).toMatch(/Deleted 1 snapshot; pruned unused data\./);
+  expect(text(true)).toContain("a".repeat(64));
+  expect(text(true)).not.toContain("--apply");
 });
