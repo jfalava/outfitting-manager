@@ -1,6 +1,7 @@
 import { withActivity, withProgress } from "@jfalava/ui-effect-cli/progress";
 import type { JsonValue, RestartsSection } from "@outfitting/contract";
-import { Console, DateTime, Effect, Schema } from "effect";
+import { Console, DateTime, Effect } from "effect";
+import type { Schema } from "effect";
 import { stringify } from "smol-toml";
 
 import {
@@ -11,14 +12,14 @@ import {
   formatRestored,
   formatRun,
   formatSnapshots,
+  formatStatus,
 } from "@/backups/display";
 import { formatLaunchAgent } from "@/backups/launchd";
-import { JobState, secretNames } from "@/backups/model";
-import type { SnapshotMetadata } from "@/backups/model";
+import { secretNames } from "@/backups/model";
+import type { JobState, SnapshotMetadata } from "@/backups/model";
 import type { SettingsData } from "@/backups/settings";
 import { formatSystemdUnits } from "@/backups/systemd";
 import { formatScheduledTask } from "@/backups/windows";
-import { printBackupJson } from "@/commands/backups";
 import { printDiff } from "@/commands/diff";
 import { printProvisioned } from "@/commands/provision";
 import { formatStatusConfiguration } from "@/commands/status";
@@ -792,23 +793,21 @@ function backupPreviews(platform: HostPlatform): OutputPreview[] {
   };
   const candidate = { id: "d".repeat(64), tree: "e".repeat(64), files: 812, bytes: 51_234_567 };
   const now = Date.parse("2026-10-26T12:00:00Z");
-  const ran = formatRun(
-    [
-      receipt,
-      { ...receipt, job: "notes", outcome: "accepted-unchanged" },
-      {
-        ...receipt,
-        job: "photos",
-        outcome: "review-required",
-        error:
-          "File count or logical bytes fell by more than 50%. Inspect the candidate before accepting it.",
-        candidate,
-      },
-      { ...receipt, job: "projects", outcome: "failed", error: "rustic exited with status 1" },
-    ],
-    "outfitting-manager backups --profile personal",
-    now,
-  );
+  const command = "outfitting-manager backups --profile personal";
+  const states: JobState[] = [
+    receipt,
+    { ...receipt, job: "notes", outcome: "accepted-unchanged" },
+    {
+      ...receipt,
+      job: "photos",
+      outcome: "review-required",
+      error:
+        "File count or logical bytes fell by more than 50%. Inspect the candidate before accepting it.",
+      candidate,
+    },
+    { ...receipt, job: "projects", outcome: "failed", error: "rustic exited with status 1" },
+  ];
+  const ran = formatRun(states, command, now);
   previews.push(
     sample(
       "backups run",
@@ -832,7 +831,15 @@ function backupPreviews(platform: HostPlatform): OutputPreview[] {
     ),
     sample(
       "backups status",
-      (empty) => printBackupJson(Schema.Array(JobState), empty ? [] : [receipt]),
+      (empty) =>
+        lines(
+          formatStatus(
+            states.map(({ job }) => job),
+            empty ? [] : states,
+            command,
+            now,
+          ),
+        ),
       { empty: true },
     ),
     sample("backups accept", () => lines(formatAccepted({ ...receipt, current: candidate }))),
@@ -891,7 +898,7 @@ function backupPreviews(platform: HostPlatform): OutputPreview[] {
             { removed: empty ? [] : [snapshot], unrecorded: 0 },
             {
               applied: false,
-              command: "outfitting-manager backups --profile personal",
+              command,
               hostname: settings.hostname,
             },
             now,

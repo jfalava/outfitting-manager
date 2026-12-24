@@ -23,6 +23,7 @@ import {
   formatRestored,
   formatRun,
   formatSnapshots,
+  formatStatus,
 } from "@/backups/display";
 import { launchAgent } from "@/backups/launchd";
 import { backupLive } from "@/backups/live";
@@ -57,7 +58,7 @@ const configured = Effect.fn("configured")(function* <A, E>(
   return yield* program.pipe(Effect.provide(backupLive(Option.getOrUndefined(options.profile))));
 });
 
-export const printBackupJson = <S extends Schema.Constraint>(schema: S, value: S["Type"]) =>
+const printBackupJson = <S extends Schema.Constraint>(schema: S, value: S["Type"]) =>
   Schema.encodeEffect(Schema.fromJsonString(schema, { space: 2 }))(value).pipe(
     Effect.flatMap(Console.log),
   );
@@ -152,17 +153,30 @@ const due = Command.make(
 
 const status = Command.make(
   "status",
-  {},
-  Effect.fn("cli.status")(function* () {
+  {
+    json: Flag.Boolean("json").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Print the receipts as JSON."),
+    ),
+  },
+  Effect.fn("cli.status")(function* ({ json }) {
     yield* configured(
       Effect.gen(function* () {
-        yield* printBackupJson(Schema.Array(JobState), yield* (yield* Backup).status);
+        const states = yield* (yield* Backup).status;
+        if (json) {
+          return yield* printBackupJson(Schema.Array(JobState), states);
+        }
+        const settings = yield* Settings;
+        const now = DateTime.toEpochMillis(yield* DateTime.now);
+        return yield* Console.log(
+          formatStatus(settings.jobs, states, managerCommand(settings), now),
+        );
       }),
     );
   }),
 ).pipe(
   Command.withDescription(
-    "Read local receipts without accessing native credentials or the repository",
+    "Show each job's last backup from local receipts, without credentials or the repository",
   ),
 );
 

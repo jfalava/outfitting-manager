@@ -25,13 +25,21 @@ outfitting-manager backups doctor
 
 ## `status`
 
-**Syntax:** `outfitting-manager backups status`
+**Syntax:** `outfitting-manager backups status [--json]`
 
-Read local backup receipts and print current outcomes, timestamps, and recovery anchors without accessing native credentials or the remote repository.
+Show how each job stands on this machine: its last backup, why it failed, or the commands that accept or reject a backup on hold. Reads local receipts only, without accessing native credentials or the remote repository. The exit code does not depend on what it shows.
 
 ```sh
+# Show every job
 outfitting-manager backups status
+
+# Print the receipts, with every timestamp and snapshot ID
+outfitting-manager backups status --json
 ```
+
+| Option   | Description                 |
+| -------- | --------------------------- |
+| `--json` | Print the receipts as JSON. |
 
 ## `run`
 
@@ -39,7 +47,7 @@ outfitting-manager backups status
 
 Run backup jobs immediately. By default, all jobs in the active profile are executed. Does not perform retention or pruning.
 
-Prints one result per job: its files and size, why it failed, or the commands that accept or reject a backup on hold. For JSON, read the receipts with [`status`](#status) afterwards.
+Prints one result per job: its files and size, why it failed, or the commands that accept or reject a backup on hold. For JSON, read the receipts with [`status --json`](#status) afterwards.
 
 ```sh
 # Run all backup jobs

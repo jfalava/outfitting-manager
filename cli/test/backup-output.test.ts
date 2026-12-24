@@ -3,7 +3,13 @@ import { stripVTControlCharacters } from "node:util";
 import { DateTime } from "effect";
 import { expect, test } from "vitest";
 
-import { formatMaintenance, formatNothingRan, formatRun, formatSnapshots } from "@/backups/display";
+import {
+  formatMaintenance,
+  formatNothingRan,
+  formatRun,
+  formatSnapshots,
+  formatStatus,
+} from "@/backups/display";
 import type { JobState, SnapshotMetadata } from "@/backups/model";
 
 const NOW = Date.parse("2026-12-24T12:00:00Z");
@@ -43,6 +49,25 @@ test("a failed backup gives the reason and how old the last good one is", () => 
     /documents failed: rustic backup exited 1: \[ERROR\] connection refused\n +last backup 3h ago$/,
   );
   expect(run(state("failed", { error }))).toMatch(/no backup yet$/);
+});
+
+test("status shows every configured job, also one that never ran or never finished", () => {
+  const text = stripVTControlCharacters(
+    formatStatus(
+      ["documents", "photos", "notes"],
+      [
+        state("running", { ...accepted, job: "photos" }),
+        state("accepted-unchanged", { ...accepted, startedAt: DateTime.makeUnsafe(NOW) }),
+      ],
+      COMMAND,
+      NOW,
+    ),
+  );
+  expect(text).toMatch(
+    /^. documents: last backup 3h ago · 1,500 files, 1\.5 GiB · snapshot a{8}$/m,
+  );
+  expect(text).toMatch(/photos started just now and has not finished\n +last backup 3h ago$/m);
+  expect(text).toMatch(/notes: no backup yet$/);
 });
 
 test("a due job that was skipped is not reported as not due", () => {

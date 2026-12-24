@@ -55,13 +55,37 @@ function formatJobResult(state: JobState, command: string, now: number): string 
         `${ui.key(job)} failed: ${withoutInfo(error ?? "no reason was recorded")}\n${ui.muted(lastBackup(state, now))}`,
       );
     default:
-      return ui.info(`${ui.key(job)} is still running.`);
+      return ui.info(
+        `${ui.key(job)} started ${age(now, state.startedAt)} and has not finished\n${ui.muted(lastBackup(state, now))}`,
+      );
   }
 }
 
 /** What `backups run` and `run-due` print when they ran a job or found one held. */
 export const formatRun = (states: ReadonlyArray<JobState>, command: string, now: number) =>
   states.map((state) => formatJobResult(state, command, now)).join("\n");
+
+/** What `backups status` prints: how each configured job stands on this machine. */
+export const formatStatus = (
+  jobs: ReadonlyArray<string>,
+  states: ReadonlyArray<JobState>,
+  command: string,
+  now: number,
+) =>
+  jobs
+    .map((job) => {
+      const state = states.find((candidate) => candidate.job === job);
+      if (state === undefined) {
+        return ui.info(`${ui.key(job)}: no backup yet`);
+      }
+      const { current, outcome } = state;
+      return outcome === "accepted-changed" || outcome === "accepted-unchanged"
+        ? ui.success(
+            `${ui.key(job)}: ${lastBackup(state, now)}${details(current === undefined ? [] : [size(current), `snapshot ${shortId(current.id)}`])}`,
+          )
+        : formatJobResult(state, command, now);
+    })
+    .join("\n");
 
 /**
  * What they print when no job ran. `skipped` jobs are still due: a program that their policy

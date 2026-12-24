@@ -154,10 +154,8 @@ test("shared tables, machine-readable output and status progress", async () => {
   expect(history.stdout).toContain("CREATED_AT\tSIZE\tHASH");
   expect(history.stdout).toContain("2026-10-25T10:00:00Z\t968");
   vi.mocked(console.log).mockClear();
-  const backup = await run(["backups", "status"]);
-  expect(JSON.parse(backup.stdout)).toMatchObject([
-    { job: "documents", outcome: "accepted-changed" },
-  ]);
+  const backup = await run(["backups", "doctor"]);
+  expect(JSON.parse(backup.stdout)).toMatchObject({ jobs: ["documents"] });
   const apply = await run(["apply"]);
   expect(apply.statuses).toContain("progress=33");
   expect(apply.statuses).toContain("progress=66");
