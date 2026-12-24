@@ -6,8 +6,11 @@ import { join } from "node:path";
 import type { RestartsSection } from "@outfitting/contract";
 import { Effect, Exit, Fiber } from "effect";
 import type { Schema } from "effect";
+import { Command } from "effect/cli";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { runCli } from "@/cli/run";
+import { fleetCommand } from "@/commands/report";
 import { loadConfig } from "@/config";
 import type { ManagerConfig } from "@/config";
 import { CliFailure } from "@/errors";
@@ -25,6 +28,7 @@ import {
 import { mergeSections, pushStatus } from "@/report/push";
 import { planRefresh, refuseRefresh } from "@/report/refresh";
 import { reportAfterRun, restartsAndReportAfterRun } from "@/report/report";
+import { OVERVIEWS } from "@/tui/overviews";
 
 let root: string;
 let saved: string;
@@ -584,6 +588,55 @@ describe("readFleet", () => {
   test("fails on a failed font inventory when a machine reports fonts", async () => {
     fleetWorker({ fonts: { postscript_names: [], unreadable: 0 } });
     await expect(Effect.runPromise(readFleet)).rejects.toThrow("inventory down");
+  });
+
+  // On macOS every read can open a Keychain dialog, and one `fleet show` sends four requests here.
+  describe("with credentials in the OS store", () => {
+    const store = () => {
+      const requested = fleetWorker({
+        nix: { flake: "nixos", lock_kind: "nix", newest_lock_pushed: false },
+      });
+      vi.stubEnv("OUTFITTING_SYNC_URL", undefined);
+      vi.stubEnv("OUTFITTING_SYNC_TOKEN", undefined);
+      vi.stubEnv("AMP_ORB", undefined);
+      const reads: string[] = [];
+      vi.stubGlobal("Bun", {
+        secrets: {
+          get: async ({ name }: { name: string }) => {
+            reads.push(name);
+            return name === "sync-url" ? "https://worker.example" : "token";
+          },
+        },
+      });
+      return { reads, requested };
+    };
+
+    test("fleet show reads each one once", async () => {
+      const { reads, requested } = store();
+      const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      try {
+        const root = Command.make("outfitting-manager").pipe(
+          Command.withSubcommands([fleetCommand]),
+        );
+        await Effect.runPromise(
+          runCli(root, "1.0.0", ["fleet", "show", "--json"], { isTTY: false, write: () => {} }),
+        );
+        expect(String(log.mock.calls[0]?.[0])).toContain('"box"');
+      } finally {
+        log.mockRestore();
+      }
+      expect(requested).toHaveLength(4);
+      expect(reads.toSorted()).toEqual(["sync-token", "sync-url"]);
+    });
+
+    test("the tui Fleet screen reads each one once per refresh", async () => {
+      const { reads } = store();
+      const { rows } = await Effect.runPromise(OVERVIEWS.Fleet);
+      expect(rows.map(({ name }) => name)).toEqual(["box"]);
+      expect(reads.toSorted()).toEqual(["sync-token", "sync-url"]);
+      await Effect.runPromise(OVERVIEWS.Fleet);
+      expect(reads).toHaveLength(4);
+    });
   });
 });
 

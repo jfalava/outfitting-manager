@@ -14,6 +14,13 @@ if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne [Sys
 
 $repository = 'jfalava/outfitting-manager'
 $archiveName = 'outfitting-manager-windows-x64.zip'
+# Checks release signatures; cli/src/upgrade/signature.ts and install.sh hold the same key.
+$publicKey = @'
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEyn2aWSefn20Msv5MNKRJlIy1C7qi
+DIOv/FdQXlbjm89pzudKalwjFPuUpBXaKLQBZDmbr5dKiSafzu8+ShwyLA==
+-----END PUBLIC KEY-----
+'@
 $headers = @{
     Accept = 'application/vnd.github+json'
     'User-Agent' = 'outfitting-manager-installer'
@@ -36,29 +43,50 @@ if ($null -eq $release) {
 }
 
 $assetNames = @($release.assets | ForEach-Object { $_.name })
-foreach ($requiredAsset in @($archiveName, "$archiveName.sha256")) {
+foreach ($requiredAsset in @($archiveName, 'SHA256SUMS', 'SHA256SUMS.sig')) {
     if ($assetNames -notcontains $requiredAsset) {
         throw "Release $($release.tag_name) is missing $requiredAsset."
     }
 }
 
 $archiveAsset = $release.assets | Where-Object { $_.name -eq $archiveName } | Select-Object -First 1
-$checksumAsset = $release.assets | Where-Object { $_.name -eq "$archiveName.sha256" } | Select-Object -First 1
+$checksumsAsset = $release.assets | Where-Object { $_.name -eq 'SHA256SUMS' } | Select-Object -First 1
+$signatureAsset = $release.assets | Where-Object { $_.name -eq 'SHA256SUMS.sig' } | Select-Object -First 1
 $temporaryDirectory = Join-Path ([System.IO.Path]::GetTempPath()) "outfitting-manager-install-$([guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Path $temporaryDirectory | Out-Null
 $stagedBinary = $null
 
 try {
     $archivePath = Join-Path $temporaryDirectory $archiveName
-    $checksumPath = "$archivePath.sha256"
+    $checksumsPath = Join-Path $temporaryDirectory 'SHA256SUMS'
+    $signaturePath = "$checksumsPath.sig"
+    Invoke-WebRequest -Uri $checksumsAsset.browser_download_url -OutFile $checksumsPath -Headers $headers
+    Invoke-WebRequest -Uri $signatureAsset.browser_download_url -OutFile $signaturePath -Headers $headers
     Invoke-WebRequest -Uri $archiveAsset.browser_download_url -OutFile $archivePath -Headers $headers
-    Invoke-WebRequest -Uri $checksumAsset.browser_download_url -OutFile $checksumPath -Headers $headers
 
-    $checksumText = Get-Content -LiteralPath $checksumPath -Raw
-    if ($checksumText -notmatch '(?im)^\s*([0-9a-f]{64})(?:\s|$)') {
-        throw "Invalid SHA-256 file for $archiveName."
+    $verifier = [System.Security.Cryptography.ECDsa]::Create()
+    $verifier.ImportFromPem($publicKey)
+    $signed = $verifier.VerifyData(
+        [System.IO.File]::ReadAllBytes($checksumsPath),
+        [System.IO.File]::ReadAllBytes($signaturePath),
+        [System.Security.Cryptography.HashAlgorithmName]::SHA256,
+        [System.Security.Cryptography.DSASignatureFormat]::Rfc3279DerSequence
+    )
+    if (-not $signed) {
+        throw "The signature of release $($release.tag_name) is not valid."
     }
-    $expectedHash = $Matches[1].ToLowerInvariant()
+    # The file starts with its tag, so an older signed release cannot pass for a newer one.
+    $signedTag, $checksumLines = Get-Content -LiteralPath $checksumsPath
+    if ($signedTag -cne $release.tag_name) {
+        throw "Release $($release.tag_name) carries the signed checksums of $signedTag."
+    }
+    $expectedHash = $checksumLines |
+        Where-Object { ($_ -split '\s+', 2)[1] -ceq $archiveName } |
+        ForEach-Object { ($_ -split '\s+', 2)[0] } |
+        Select-Object -First 1
+    if (-not $expectedHash) {
+        throw "The signed checksums of release $($release.tag_name) do not list $archiveName."
+    }
     $actualHash = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($actualHash -ne $expectedHash) {
         throw "SHA-256 verification failed for $archiveName."

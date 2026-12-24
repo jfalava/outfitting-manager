@@ -2,10 +2,14 @@ import { ProgramStatus } from "@jfalava/ui-effect-cli/status";
 import { Effect, Option } from "effect";
 import { Argument, Command } from "effect/cli";
 
+import { KeychainNotice } from "@/secrets";
 import { commandsScreen } from "@/tui/commands";
 import { fontsScreen } from "@/tui/fonts";
 
 const DESCRIPTION = "Browse and run every command from one full-screen list.";
+
+/** A printed line would land in the middle of the screen; the program status still reports the wait. */
+const withoutKeychainNotice = Effect.provideService(KeychainNotice, () => Effect.void);
 
 /**
  * Ends the process once the screen has closed. What the screen was still reading may be a call that
@@ -33,10 +37,13 @@ export const tuiCommand = Command.make(
     ),
   },
   ({ screen }) =>
-    Effect.suspend(() => (Option.isSome(screen) ? fontsScreen : commandsScreen)).pipe(thenExit),
+    Effect.suspend(() => (Option.isSome(screen) ? fontsScreen : commandsScreen)).pipe(
+      withoutKeychainNotice,
+      thenExit,
+    ),
 ).pipe(Command.withDescription(DESCRIPTION));
 
 /** The NixOS system flake owns fonts, so NixOS has no fonts screen. */
-export const nixosTuiCommand = Command.make("tui", {}, () => commandsScreen.pipe(thenExit)).pipe(
-  Command.withDescription(DESCRIPTION),
-);
+export const nixosTuiCommand = Command.make("tui", {}, () =>
+  commandsScreen.pipe(withoutKeychainNotice, thenExit),
+).pipe(Command.withDescription(DESCRIPTION));

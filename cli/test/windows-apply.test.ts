@@ -806,6 +806,89 @@ describe("Windows BYOR apply", () => {
     );
   });
 
+  test("checks Scoop script shims by the target they name", async () => {
+    const output = vi.spyOn(console, "log").mockImplementation(() => {});
+    const stateRoot = await tempRoot("outfitting-windows-scoop-script-state-");
+    const repo = await tempRoot("outfitting-windows-scoop-script-repo-");
+    const scoopRoot = join(stateRoot, "scoop");
+    const shims = join(scoopRoot, "shims");
+    const prefixOf = (name: string) => join(scoopRoot, "apps", name, "current");
+    await mkdir(shims, { recursive: true });
+    // Each package declares one script; `names` is the target its shim records.
+    const packages = [
+      {
+        name: "ani-cli",
+        bin: "ani-cli",
+        exists: true,
+        names: join(prefixOf("ani-cli"), "ani-cli"),
+      },
+      { name: "gone", bin: "gone.ps1", exists: false, names: join(prefixOf("gone"), "gone.ps1") },
+      { name: "taken", bin: "taken.py", exists: true, names: join(prefixOf("other"), "taken.py") },
+      { name: "shimless", bin: "shimless.bat", exists: true, names: undefined },
+    ];
+    for (const { name, bin, exists, names } of packages) {
+      await mkdir(prefixOf(name), { recursive: true });
+      await writeFile(join(prefixOf(name), "scoop-install.json"), '{"architecture":"64bit"}');
+      await writeFile(join(prefixOf(name), "scoop-manifest.json"), JSON.stringify({ bin }));
+      if (exists) {
+        await writeFile(join(prefixOf(name), bin), "script");
+      }
+      // The first lines Scoop 0.6.0 writes for cmd and for sh.
+      await writeFile(join(shims, name), `#!/bin/sh\n# ${names}\n`);
+      if (names !== undefined) {
+        await writeFile(join(shims, `${name}.cmd`), `@rem ${names}\r\n@echo off\r\n`);
+      }
+    }
+    await writeFile(join(repo, "apps.list"), "Acme.Editor\n");
+    await writeFile(
+      join(repo, "scoop.txt"),
+      packages.map(({ name }) => `package "${name}"`).join("\n"),
+    );
+    await writeFile(
+      join(stateRoot, "config.toml"),
+      [
+        "schema = 2",
+        "[source]",
+        `path = ${JSON.stringify(repo)}`,
+        "[windows]",
+        'profiles = ["work"]',
+        "[windows.shared.scoop]",
+        'manifest = "scoop.txt"',
+        "[profiles.work.windows.winget]",
+        'manifest = "apps.list"',
+        "",
+      ].join("\n"),
+    );
+
+    await Effect.runPromise(
+      applyWindows({
+        config: await loadConfig({ stateRoot }),
+        confirm: Effect.succeed(false),
+        // `where` lists the shim without extension first.
+        which: async (command) => (command === "winget" ? "winget.exe" : join(shims, command)),
+        run: async (_command, args) => {
+          if (args[0] === "export") return wingetExport(args, ["Acme.Editor"]);
+          if (args.includes("export")) {
+            const apps = packages.map(({ name }) => ({
+              Name: name,
+              Source: "test",
+              Version: "1.0",
+              Info: "",
+            }));
+            return ok(JSON.stringify({ apps, buckets: [] }));
+          }
+          return ok(prefixOf(args.at(-1) ?? ""));
+        },
+      }),
+    );
+
+    const plan = output.mock.calls.flat().join("\n");
+    expect(plan).not.toContain("ani-cli");
+    expect(plan).toContain("repair Scoop (local): gone (missing gone.ps1)");
+    expect(plan).toContain("could not verify Scoop package: taken:");
+    expect(plan).toContain("repair Scoop (local): shimless (missing shimless.bat)");
+  });
+
   test("reports a Scoop repair as failed when update exits successfully but the binary stays missing", async () => {
     const stateRoot = await tempRoot("outfitting-windows-scoop-repair-failed-state-");
     const repo = await tempRoot("outfitting-windows-scoop-repair-failed-repo-");

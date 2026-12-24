@@ -1,15 +1,21 @@
+import { createPublicKey, generateKeyPairSync, sign } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 
 import { Effect } from "effect";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { extractZipBinary } from "@/upgrade/archive";
-import { checksumFromFile, downloadBytesEffect, replaceRunningExecutable } from "@/upgrade/install";
+import {
+  downloadBytesEffect,
+  installReleaseEffect,
+  replaceRunningExecutable,
+} from "@/upgrade/install";
 import { executablePath, releaseAssetFor } from "@/upgrade/platform";
 import { latestCliReleaseEffect } from "@/upgrade/release";
+import { RELEASE_PUBLIC_KEY, signedChecksum } from "@/upgrade/signature";
 import { isNewerVersion, parseCliVersion } from "@/upgrade/version";
 
 function appendBytes(parts: ReadonlyArray<Uint8Array>): Uint8Array {
@@ -125,11 +131,78 @@ describe("self-update command helpers", () => {
     }
   });
 
-  test("parses release checksum files", () => {
-    expect(checksumFromFile(`${"A".repeat(64)}  outfitting-manager-linux-x64.zip\n`)).toBe(
-      "a".repeat(64),
+  test("takes a checksum only from a file signed with the release key for that release", () => {
+    const keys = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const publicKey = keys.publicKey.export({ type: "spki", format: "pem" }).toString();
+    const checksums = Buffer.from(
+      `v1.2.0\n${"a".repeat(64)}  x-linux.zip\n${"b".repeat(64)}  linux.zip\n`,
     );
-    expect(() => checksumFromFile("not-a-checksum")).toThrow("invalid");
+    const signature = sign("sha256", checksums, keys.privateKey);
+    const release = { tag: "v1.2.0", archive: "linux.zip" };
+    expect(signedChecksum(checksums, signature, release, publicKey)).toBe("b".repeat(64));
+
+    const forged = Buffer.from(checksums.toString().replace(/b/g, "c"));
+    expect(() => signedChecksum(forged, signature, release, publicKey)).toThrow("not valid");
+    expect(() => signedChecksum(checksums, new Uint8Array(), release, publicKey)).toThrow(
+      "not valid",
+    );
+    // An older signed release published again under a newer tag.
+    expect(() =>
+      signedChecksum(checksums, signature, { ...release, tag: "v1.3.0" }, publicKey),
+    ).toThrow("carries the signed checksums of v1.2.0");
+    expect(() =>
+      signedChecksum(checksums, signature, { ...release, archive: "mac.zip" }, publicKey),
+    ).toThrow("do not list mac.zip");
+  });
+
+  test("installs nothing from a release that another key signed", async () => {
+    const root = await mkdtemp(join(tmpdir(), "outfitting-upgrade-"));
+    const targetPath = join(root, "outfitting-manager");
+    const checksums = Buffer.from(`v9.0.0\n${"a".repeat(64)}  linux.zip\n`);
+    const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const files: Record<string, Uint8Array> = {
+      "/SHA256SUMS": checksums,
+      "/SHA256SUMS.sig": sign("sha256", checksums, privateKey),
+    };
+    vi.stubGlobal(
+      "fetch",
+      async (url: string) => new Response(Uint8Array.from(files[new URL(url).pathname] ?? [])),
+    );
+    try {
+      await writeFile(targetPath, "running");
+      await expect(
+        Effect.runPromise(
+          installReleaseEffect(
+            {
+              version: "9.0.0",
+              tag: "v9.0.0",
+              assetName: "linux.zip",
+              assetUrl: "https://example.test/linux.zip",
+              checksumsUrl: "https://example.test/SHA256SUMS",
+              signatureUrl: "https://example.test/SHA256SUMS.sig",
+              executableName: "outfitting-manager",
+            },
+            targetPath,
+          ),
+        ),
+      ).rejects.toThrow("The signature of release v9.0.0 is not valid");
+      expect(await readdir(root)).toEqual(["outfitting-manager"]);
+      expect(await readFile(targetPath, "utf8")).toBe("running");
+    } finally {
+      vi.unstubAllGlobals();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("self-update and both installers hold the same P-256 release key", async () => {
+    expect(createPublicKey(RELEASE_PUBLIC_KEY).asymmetricKeyDetails?.namedCurve).toBe("prime256v1");
+    for (const installer of ["install.sh", "install.ps1"]) {
+      const script = await readFile(
+        new URL(`../../docs/public/${installer}`, import.meta.url),
+        "utf8",
+      );
+      expect(script).toContain(RELEASE_PUBLIC_KEY.trim());
+    }
   });
 
   test("extracts the expected executable from a deflated ZIP archive", () => {
@@ -183,10 +256,8 @@ describe("self-update command helpers", () => {
                 name: asset,
                 browser_download_url: "https://example.test/archive",
               },
-              {
-                name: `${asset}.sha256`,
-                browser_download_url: "https://example.test/archive-checksum",
-              },
+              { name: "SHA256SUMS", browser_download_url: "https://example.test/sums" },
+              { name: "SHA256SUMS.sig", browser_download_url: "https://example.test/sums.sig" },
             ],
           },
         ]),
@@ -197,8 +268,11 @@ describe("self-update command helpers", () => {
       Effect.runPromise(latestCliReleaseEffect(asset, "outfitting-manager", fetcher)),
     ).resolves.toEqual({
       version: "0.16.0",
+      tag: "v0.16.0",
+      assetName: asset,
       assetUrl: "https://example.test/archive",
-      checksumUrl: "https://example.test/archive-checksum",
+      checksumsUrl: "https://example.test/sums",
+      signatureUrl: "https://example.test/sums.sig",
       executableName: "outfitting-manager",
     });
     expect(requestUrl).toBe(
@@ -220,10 +294,8 @@ describe("self-update command helpers", () => {
             tag_name: tag,
             assets: [
               { name: asset, browser_download_url: `https://example.test/${tag}.zip` },
-              {
-                name: `${asset}.sha256`,
-                browser_download_url: `https://example.test/${tag}.sha256`,
-              },
+              { name: "SHA256SUMS", browser_download_url: `https://example.test/${tag}` },
+              { name: "SHA256SUMS.sig", browser_download_url: `https://example.test/${tag}.sig` },
             ],
           })),
         ),
@@ -245,17 +317,20 @@ describe("self-update command helpers", () => {
             tag_name: "cli-v0.3.0",
             assets: [
               { name: asset, browser_download_url: "https://example.test/old.zip" },
-              { name: `${asset}.sha256`, browser_download_url: "https://example.test/old.sha256" },
+              { name: "SHA256SUMS", browser_download_url: "https://example.test/old" },
+              { name: "SHA256SUMS.sig", browser_download_url: "https://example.test/old.sig" },
             ],
           },
         ]),
       );
     await expect(
       Effect.runPromise(latestCliReleaseEffect(asset, "outfitting-manager", fetcher)),
-    ).rejects.toThrow(`Release cli-v0.4.0 does not contain ${asset} and its checksum.`);
+    ).rejects.toThrow(
+      `Release cli-v0.4.0 does not contain ${asset}, SHA256SUMS and SHA256SUMS.sig.`,
+    );
   });
 
-  test("rejects releases that only have bare binaries", async () => {
+  test("rejects a release without signed checksums", async () => {
     const fetcher = async () =>
       new Response(
         JSON.stringify([
@@ -265,11 +340,11 @@ describe("self-update command helpers", () => {
             tag_name: "cli-v0.3.4",
             assets: [
               {
-                name: "outfitting-manager-linux-x64",
-                browser_download_url: "https://example.test/binary",
+                name: "outfitting-manager-linux-x64.zip",
+                browser_download_url: "https://example.test/archive",
               },
               {
-                name: "outfitting-manager-linux-x64.sha256",
+                name: "outfitting-manager-linux-x64.zip.sha256",
                 browser_download_url: "https://example.test/checksum",
               },
             ],

@@ -16,6 +16,12 @@ export interface RunCommandOptions {
   input?: string;
   /** Kills the command when it aborts, and rejects once the command is gone. */
   signal?: AbortSignal | undefined;
+  /**
+   * With inherit false, start the command without this terminal. Captured stdio does not keep a
+   * command from opening the terminal itself (CONIN$, /dev/tty) to ask something: the question
+   * goes to the captured output, and the command takes this process's keys while it waits.
+   */
+  detached?: boolean;
 }
 
 export interface RunCommandResult {
@@ -55,6 +61,7 @@ export function runCommand(
       env: options.env ?? process.env,
       stdio: stdioFor(inherit, options.input),
       signal: options.signal,
+      detached: options.detached,
       // A command can ignore SIGTERM, and an abort waits for its exit.
       killSignal: "SIGKILL",
     }) as ReturnType<typeof spawn> & ChildProcessEvents;

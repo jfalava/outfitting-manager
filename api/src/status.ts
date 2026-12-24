@@ -12,7 +12,7 @@ import { Schema } from "effect";
 import type { Context, Hono } from "hono";
 
 import { jsonEncoded } from "@/http";
-import { claimedBatch, deleteMachine } from "@/machines";
+import { claimedBatch, deleteMachine, refuseDelete } from "@/machines";
 import type { AppEnv } from "@/routes";
 
 /** A section measured further ahead than this is refused, so a fast clock cannot pin it. */
@@ -150,7 +150,7 @@ export function registerStatusRoutes(app: Hono<AppEnv>): void {
   });
 
   /**
-   * Forget a machine ID entirely: the last step of `sync rename`. An ID no fingerprint holds yet,
+   * Forget a machine ID entirely, for `fleet remove` and the last step of `sync rename`. An ID no fingerprint holds yet,
    * such as one only an older CLI pushed, is claimed by this request first. Deletes nothing, with
    * 412, when the machine's current lockfiles are not the ones the body names.
    */
@@ -167,9 +167,9 @@ export function registerStatusRoutes(app: Hono<AppEnv>): void {
         400,
       );
     }
-    const claimed = await claimedBatch(c, machine, true, () => []);
-    if (claimed instanceof Response) {
-      return claimed;
+    const refused = await refuseDelete(c, machine);
+    if (refused !== undefined) {
+      return refused;
     }
     if ((await deleteMachine(c.env, machine, body.heads)) === "changed") {
       return jsonEncoded(

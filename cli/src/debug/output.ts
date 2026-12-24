@@ -1,14 +1,25 @@
 import { withActivity, withProgress } from "@jfalava/ui-effect-cli/progress";
 import type { JsonValue, RestartsSection } from "@outfitting/contract";
-import { Console, DateTime, Effect, Schema } from "effect";
+import { Console, DateTime, Effect } from "effect";
+import type { Schema } from "effect";
 import { stringify } from "smol-toml";
 
+import {
+  formatAccepted,
+  formatMaintenance,
+  formatNothingRan,
+  formatRejected,
+  formatRestored,
+  formatRun,
+  formatSnapshots,
+  formatStatus,
+} from "@/backups/display";
 import { formatLaunchAgent } from "@/backups/launchd";
-import { JobState, SnapshotGroups, secretNames } from "@/backups/model";
+import { secretNames } from "@/backups/model";
+import type { JobState, SnapshotMetadata } from "@/backups/model";
 import type { SettingsData } from "@/backups/settings";
 import { formatSystemdUnits } from "@/backups/systemd";
 import { formatScheduledTask } from "@/backups/windows";
-import { printBackupJson } from "@/commands/backups";
 import { printDiff } from "@/commands/diff";
 import { printProvisioned } from "@/commands/provision";
 import { formatStatusConfiguration } from "@/commands/status";
@@ -29,6 +40,7 @@ import {
   printLockfilePush,
   printNoLocalLockfiles,
 } from "@/sync/display";
+import { removeOutput } from "@/sync/remove";
 import { renameOutput } from "@/sync/rename";
 import { ui } from "@/ui";
 
@@ -690,6 +702,12 @@ function statusPreviews(platform: HostPlatform, machine: string): OutputPreview[
         ),
       ),
     ),
+    sample("fleet remove", () =>
+      lines(
+        removeOutput.plan("preview-server", "41d ago", ["nix", "bun"]),
+        removeOutput.removed("preview-server"),
+      ),
+    ),
     sample("fleet refresh", () =>
       lines(
         ui.heading(refreshingMessage("preview-server", "preview-server")),
@@ -764,25 +782,68 @@ function backupPreviews(platform: HostPlatform): OutputPreview[] {
     current: { id: HASH, tree: "b".repeat(64), files: 2431, bytes: 187_654_321 },
     knownIds: [HASH],
   };
-  for (const action of ["status", "run", "run-due", "accept", "reject"]) {
-    previews.push(
-      sample(
-        `backups ${action}`,
-        (empty) =>
-          action === "accept"
-            ? printBackupJson(JobState, receipt)
-            : action === "reject"
-              ? printBackupJson(JobState, {
-                  ...receipt,
-                  outcome: "failed",
-                  error: `Candidate ${"d".repeat(64)} was rejected; documents backs up again in its next scheduled slot.`,
-                })
-              : printBackupJson(Schema.Array(JobState), empty ? [] : [receipt]),
-        action === "accept" || action === "reject" ? {} : { empty: true },
-      ),
-    );
-  }
+  const snapshot: SnapshotMetadata = {
+    id: HASH,
+    tree: "b".repeat(64),
+    hostname: settings.hostname,
+    paths: [`${home}/Documents`],
+    tags: ["documents"],
+    time: DateTime.makeUnsafe(TIME),
+    summary: { total_files_processed: 2431, total_bytes_processed: 187_654_321 },
+  };
+  const candidate = { id: "d".repeat(64), tree: "e".repeat(64), files: 812, bytes: 51_234_567 };
+  const now = Date.parse("2026-10-26T12:00:00Z");
+  const command = "outfitting-manager backups --profile personal";
+  const states: JobState[] = [
+    receipt,
+    { ...receipt, job: "notes", outcome: "accepted-unchanged" },
+    {
+      ...receipt,
+      job: "photos",
+      outcome: "review-required",
+      error:
+        "File count or logical bytes fell by more than 50%. Inspect the candidate before accepting it.",
+      candidate,
+    },
+    { ...receipt, job: "projects", outcome: "failed", error: "rustic exited with status 1" },
+  ];
+  const ran = formatRun(states, command, now);
   previews.push(
+    sample(
+      "backups run",
+      (empty) =>
+        lines(
+          empty
+            ? formatNothingRan([{ job: "documents", state: receipt, skipped: true }], now)
+            : ran,
+        ),
+      { empty: true },
+    ),
+    sample(
+      "backups run-due",
+      (empty) =>
+        lines(
+          empty
+            ? formatNothingRan([{ job: "documents", state: receipt, skipped: false }], now)
+            : ran,
+        ),
+      { empty: true },
+    ),
+    sample(
+      "backups status",
+      (empty) =>
+        lines(
+          formatStatus(
+            states.map(({ job }) => job),
+            empty ? [] : states,
+            command,
+            now,
+          ),
+        ),
+      { empty: true },
+    ),
+    sample("backups accept", () => lines(formatAccepted({ ...receipt, current: candidate }))),
+    sample("backups reject", () => lines(formatRejected(receipt, now))),
     sample("backups doctor", () =>
       json({
         platform: platform === "macos" ? "darwin" : platform === "windows" ? "win32" : "linux",
@@ -808,23 +869,13 @@ function backupPreviews(platform: HostPlatform): OutputPreview[] {
     sample(
       "backups snapshots",
       (empty) =>
-        printBackupJson(SnapshotGroups, [
-          {
-            snapshots: empty
-              ? []
-              : [
-                  {
-                    id: HASH,
-                    tree: "b".repeat(64),
-                    hostname: settings.hostname,
-                    paths: [`${home}/Documents`],
-                    tags: ["documents"],
-                    time: DateTime.makeUnsafe(TIME),
-                    summary: { total_files_processed: 2431, total_bytes_processed: 187_654_321 },
-                  },
-                ],
-          },
-        ]),
+        lines(
+          formatSnapshots(
+            empty ? [] : [snapshot],
+            { job: undefined, hostname: settings.hostname },
+            now,
+          ),
+        ),
       { empty: true },
     ),
     sample("backups check", (_empty, delay) =>
@@ -837,13 +888,22 @@ function backupPreviews(platform: HostPlatform): OutputPreview[] {
       }),
     ),
     sample("backups restore", () =>
-      lines(
-        `Restored ${HASH} to ${home}/Recovered Documents. Compare the recovered files before relying on this backup.`,
-      ),
+      lines(formatRestored("documents", snapshot, `${home}/Recovered Documents`, now)),
     ),
     sample(
       "backups maintenance",
-      (empty) => json({ applied: false, removedSnapshots: empty ? [] : ["d".repeat(64)] }),
+      (empty) =>
+        lines(
+          formatMaintenance(
+            { removed: empty ? [] : [snapshot], unrecorded: 0 },
+            {
+              applied: false,
+              command,
+              hostname: settings.hostname,
+            },
+            now,
+          ),
+        ),
       { empty: true },
     ),
     sample(

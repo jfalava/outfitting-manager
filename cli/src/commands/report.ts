@@ -12,6 +12,7 @@ import { planRefresh, refreshingMessage, refuseRefresh } from "@/report/refresh"
 import { measureSections, SECTIONS, warnFailures } from "@/report/report";
 import { resolveLockfileCredentials } from "@/sync";
 import { acceptForwardedCredentials } from "@/sync/keychain";
+import { removeMachine } from "@/sync/remove";
 import { ui } from "@/ui";
 
 import packageJson from "../../package.json" with { type: "json" };
@@ -233,9 +234,27 @@ const showCommand = Command.make(
   ),
 );
 
+const removeCommand = Command.make(
+  "remove",
+  {
+    machine: Argument.String("machine").pipe(
+      Argument.withDescription("Machine ID, as fleet lists it."),
+    ),
+    yes: Flag.Boolean("yes").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Remove it without asking."),
+    ),
+  },
+  removeMachine,
+).pipe(
+  Command.withDescription(
+    "Remove a machine that is gone: its status, and its lockfiles with their history.",
+  ),
+);
+
 export const fleetCommand = Command.make("fleet").pipe(
   Command.withDescription(
-    "Show what every machine last reported, or ask one to report again over SSH.",
+    "Show what every machine last reported, ask one to report again over SSH, or remove one.",
   ),
-  Command.withSubcommands([showCommand, refreshCommand]),
+  Command.withSubcommands([showCommand, refreshCommand, removeCommand]),
 );

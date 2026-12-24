@@ -3,6 +3,11 @@ set -eu
 
 repository="jfalava/outfitting-manager"
 releases_api="https://api.github.com/repos/$repository/releases?per_page=30"
+# Checks release signatures; cli/src/upgrade/signature.ts and install.ps1 hold the same key.
+public_key='-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEyn2aWSefn20Msv5MNKRJlIy1C7qi
+DIOv/FdQXlbjm89pzudKalwjFPuUpBXaKLQBZDmbr5dKiSafzu8+ShwyLA==
+-----END PUBLIC KEY-----'
 
 fail() {
   printf 'Error: %s\n' "$1" >&2
@@ -12,6 +17,7 @@ fail() {
 command -v curl >/dev/null 2>&1 || fail "curl is required."
 command -v unzip >/dev/null 2>&1 || fail "unzip is required."
 command -v jq >/dev/null 2>&1 || fail "jq is required."
+command -v openssl >/dev/null 2>&1 || fail "openssl is required."
 [ -n "${HOME:-}" ] || fail 'HOME is not set.'
 
 os=$(uname -s)
@@ -68,22 +74,27 @@ jq '
 tag=$(jq -r '.tag_name' "$tmp_dir/release.json")
 [ -n "$tag" ] || fail "No stable CLI release was found."
 
-for required_asset in "$asset" "$asset.sha256"; do
+for required_asset in "$asset" SHA256SUMS SHA256SUMS.sig; do
   jq -e --arg name "$required_asset" \
     '[.assets[]?.name] | index($name) != null' "$tmp_dir/release.json" >/dev/null || \
     fail "Release $tag is missing $required_asset."
 done
 
 release_url="https://github.com/$repository/releases/download/$tag"
-curl --fail --location --silent --show-error --retry 3 \
-  -H 'User-Agent: outfitting-manager-installer' \
-  "$release_url/$asset" --output "$tmp_dir/$asset"
-curl --fail --location --silent --show-error --retry 3 \
-  -H 'User-Agent: outfitting-manager-installer' \
-  "$release_url/$asset.sha256" --output "$tmp_dir/$asset.sha256"
+for file in SHA256SUMS SHA256SUMS.sig "$asset"; do
+  curl --fail --location --silent --show-error --retry 3 \
+    -H 'User-Agent: outfitting-manager-installer' \
+    "$release_url/$file" --output "$tmp_dir/$file"
+done
 
-expected=$(awk 'NF { print tolower($1); exit }' "$tmp_dir/$asset.sha256")
-printf '%s\n' "$expected" | grep -Eq '^[0-9a-f]{64}$' || fail "Invalid SHA-256 file for $asset."
+printf '%s\n' "$public_key" > "$tmp_dir/release-key.pem"
+openssl dgst -sha256 -verify "$tmp_dir/release-key.pem" -signature "$tmp_dir/SHA256SUMS.sig" \
+  "$tmp_dir/SHA256SUMS" >/dev/null 2>&1 || fail "The signature of release $tag is not valid."
+# The file starts with its tag, so an older signed release cannot pass for a newer one.
+signed_tag=$(awk 'NR == 1 { print; exit }' "$tmp_dir/SHA256SUMS")
+[ "$signed_tag" = "$tag" ] || fail "Release $tag carries the signed checksums of $signed_tag."
+expected=$(awk -v name="$asset" 'NR > 1 && $2 == name { print $1; exit }' "$tmp_dir/SHA256SUMS")
+[ -n "$expected" ] || fail "The signed checksums of release $tag do not list $asset."
 
 if command -v sha256sum >/dev/null 2>&1; then
   actual=$(sha256sum "$tmp_dir/$asset" | awk '{ print tolower($1) }')

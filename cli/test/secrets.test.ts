@@ -1,4 +1,5 @@
-import { Effect, Redacted } from "effect";
+import { Effect, Fiber, Redacted } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { secretNames, type BackupCredentials } from "@/backups/model";
@@ -99,6 +100,29 @@ test.each(["darwin", "win32"] as const)(
   },
 );
 
+test.each([
+  ["darwin", [expect.stringMatching(/Keychain item outfitting-sync\..*\n$/)]],
+  ["linux", []],
+])("on %s, a token read that a dialog holds up says so once", async (platform, expected) => {
+  setEnv({ AMP_ORB: undefined, OUTFITTING_SYNC_TOKEN: undefined });
+  vi.spyOn(process, "platform", "get").mockReturnValue(platform as NodeJS.Platform);
+  const approval = Promise.withResolvers<string>();
+  vi.stubGlobal("Bun", { secrets: { get: () => approval.promise } });
+  const notices: unknown[] = [];
+  vi.spyOn(process.stderr, "write").mockImplementation((chunk) => notices.push(chunk) > 0);
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const read = yield* Effect.forkChild(apiToken);
+      yield* TestClock.adjust(900);
+      expect(notices).toEqual([]);
+      yield* TestClock.adjust(60_000);
+      expect(notices).toEqual(expected);
+      approval.resolve("approved-token");
+      expect(yield* Fiber.join(read)).toBe("approved-token");
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+});
+
 describe("orb environment credentials", () => {
   test("treats AMP_ORB=1 as an Amp orb", () => {
     setEnv({ AMP_ORB: "1" });
@@ -115,7 +139,7 @@ describe("orb environment credentials", () => {
       OUTFITTING_SYNC_URL: "https://example.workers.dev/api/",
     });
     expect(await Effect.runPromise(apiToken)).toBe("orb-token");
-    expect(await baseUrl()).toBe("https://example.workers.dev/api");
+    expect(await Effect.runPromise(baseUrl)).toBe("https://example.workers.dev/api");
   });
 
   test("reads lockfiles credentials from env without requiring an Amp orb", async () => {
@@ -125,7 +149,7 @@ describe("orb environment credentials", () => {
       OUTFITTING_SYNC_URL: "https://example.workers.dev/api/",
     });
     expect(await Effect.runPromise(apiToken)).toBe("host-token");
-    expect(await baseUrl()).toBe("https://example.workers.dev/api");
+    expect(await Effect.runPromise(baseUrl)).toBe("https://example.workers.dev/api");
   });
 
   test("requires the lockfiles Worker URL in a headless environment", async () => {
@@ -133,7 +157,7 @@ describe("orb environment credentials", () => {
       AMP_ORB: "1",
       OUTFITTING_SYNC_URL: undefined,
     });
-    await expect(baseUrl()).rejects.toThrow(
+    await expect(Effect.runPromise(baseUrl)).rejects.toThrow(
       "OUTFITTING_SYNC_URL is required in a headless environment.",
     );
   });
@@ -146,7 +170,7 @@ describe("orb environment credentials", () => {
     vi.stubGlobal("Bun", {
       secrets: { get: vi.fn().mockResolvedValue(null) },
     });
-    await expect(baseUrl()).rejects.toThrow(
+    await expect(Effect.runPromise(baseUrl)).rejects.toThrow(
       "Sync Worker URL is not configured. Run 'outfitting-manager sync configure worker' first.",
     );
   });

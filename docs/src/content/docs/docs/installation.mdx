@@ -5,25 +5,27 @@ description: Install the outfitting-manager CLI on Linux, macOS, or Windows.
 
 Install the latest supported CLI release with the command for your platform.
 
-The installer selects the newest stable `vMAJOR.MINOR.PATCH` release (releases up to 0.15.3 are tagged `cli-vMAJOR.MINOR.PATCH`). If that release is missing your platform's ZIP or SHA-256 file, installation fails with the release tag rather than installing an older version.
+The installer selects the newest stable `vMAJOR.MINOR.PATCH` release (releases up to 0.15.3 are tagged `cli-vMAJOR.MINOR.PATCH`). If that release is missing your platform's ZIP or its signed checksums, installation fails with the release tag rather than installing an older version.
+
+Each release has a `SHA256SUMS` file that names its version and lists its ZIPs, signed with the project's release key. The installers and [`self-update`](/docs/cli/self-update/) hold the public key and install nothing when the signature, the version or the ZIP does not match. Releases up to 0.32.0 are not signed.
 
 ## Linux
 
-Requires `curl`, `unzip`, `jq`, and `sha256sum` or `shasum`. For Debian or Ubuntu, install the prerequisites first:
+Requires `curl`, `unzip`, `jq`, `openssl`, and `sha256sum` or `shasum`. For Debian or Ubuntu, install the prerequisites first:
 
 ```sh
-sudo apt-get install curl unzip jq coreutils
+sudo apt-get install curl unzip jq openssl coreutils
 ```
 
 ```sh
 curl -fsSL https://outfitting.jfa.dev/install.sh | sh
 ```
 
-> **Note:** Supports x64 and arm64. The installer verifies the ZIP against its SHA-256 file and installs to `~/.local/bin`. Add that directory to `PATH` if it is not already there.
+> **Note:** Supports x64 and arm64. The installer checks the release's signature and the ZIP's SHA-256 and installs to `~/.local/bin`. Add that directory to `PATH` if it is not already there.
 
 ## macOS
 
-Requires `curl`, `unzip`, `jq`, and `shasum` or `sha256sum`. macOS provides the tools other than `jq`; install it with [Homebrew](https://brew.sh):
+Requires `curl`, `unzip`, `jq`, `openssl`, and `shasum` or `sha256sum`. macOS provides the tools other than `jq`; install it with [Homebrew](https://brew.sh):
 
 ```sh
 brew install jq
@@ -33,7 +35,7 @@ brew install jq
 curl -fsSL https://outfitting.jfa.dev/install.sh | sh
 ```
 
-> **Note:** Supports Apple silicon. The installer verifies the ZIP against its SHA-256 file and installs to `~/.local/bin`. Add that directory to `PATH` if it is not already there.
+> **Note:** Supports Apple silicon. The installer checks the release's signature and the ZIP's SHA-256 and installs to `~/.local/bin`. Add that directory to `PATH` if it is not already there.
 
 ## Windows
 
@@ -41,4 +43,4 @@ curl -fsSL https://outfitting.jfa.dev/install.sh | sh
 irm https://outfitting.jfa.dev/install.ps1 | iex
 ```
 
-> **Note:** Supports x64 and requires PowerShell 7: run the command from `pwsh`, not Windows PowerShell 5.1. The installer verifies the ZIP against its SHA-256 file, installs to `%LOCALAPPDATA%\Programs\OutfittingManager`, and adds that directory to your user `PATH`.
+> **Note:** Supports x64 and requires PowerShell 7: run the command from `pwsh`, not Windows PowerShell 5.1. The installer checks the release's signature and the ZIP's SHA-256, installs to `%LOCALAPPDATA%\Programs\OutfittingManager`, and adds that directory to your user `PATH`.

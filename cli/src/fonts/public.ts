@@ -63,6 +63,9 @@ async function exportedFonts(fontget: string, directory: string, signal: AbortSi
   const result = await runCommand(fontget, ["export", "--output", file, "--force"], {
     inherit: false,
     signal,
+    // After an export, fontget asks on the terminal whether to install an update it found, and has
+    // no option to skip that. Without a terminal it logs that it could not ask, and exits.
+    detached: true,
   });
   if (result.code !== 0) {
     throw new Error(`fontget export exited with ${result.code}: ${result.stderr.trim()}`);

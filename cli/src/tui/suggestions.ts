@@ -4,6 +4,7 @@ import { MachineSection } from "@outfitting/contract";
 import { DateTime, Effect, Option, Schema } from "effect";
 
 import { Backup } from "@/backups/backup";
+import { age, size } from "@/backups/display";
 import { backupLive } from "@/backups/live";
 import type { JobState } from "@/backups/model";
 import { Settings } from "@/backups/settings";
@@ -18,7 +19,6 @@ import { KNOWN_LOCKFILE_KINDS } from "@/sync/files";
 import { savedCredentials } from "@/sync/keychain";
 import type { CommandNode, Field, FieldValues } from "@/tui/command-tree";
 import { NIXOS_SYSTEM_PROFILE } from "@/update/nix/activate";
-import { formatBytes } from "@/update/nix/progress";
 import { NIXOS_SAFE_PROFILE, systemGenerations } from "@/update/nix/rollback";
 
 /** A value to pick instead of typing it. */
@@ -30,10 +30,6 @@ export interface Suggestion {
 }
 
 const plain = (value: string): Suggestion => ({ value, note: "" });
-export const age = (now: number, time: DateTime.Utc) =>
-  formatAge(now - DateTime.toEpochMillis(time));
-export const size = (of: { readonly files: number; readonly bytes: number }) =>
-  `${of.files.toLocaleString("en-US")} files, ${formatBytes(of.bytes)}`;
 
 /** Runs `lookup` for the backup profile the form names, or the configured one. */
 const withBackups = <A, E>(

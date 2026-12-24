@@ -1148,7 +1148,7 @@ test("retention protects full anchor IDs and refuses proposed anchor deletion", 
         return yield* (yield* MacBackup).maintenance(true, false);
       }),
     ),
-  ).toEqual([]);
+  ).toEqual({ removed: [], unrecorded: 0 });
   const forgets = f.calls.filter((call) => call.args.includes("forget"));
   expect(forgets).toHaveLength(4);
   for (const call of forgets) for (const value of protectedIds) expect(call.args).toContain(value!);
@@ -1342,11 +1342,16 @@ test.skipIf(rustic === undefined)(
           return yield* (yield* MacBackup).maintenance(false, false);
         }),
       ),
-    ).toEqual([]);
+    ).toEqual({ removed: [], unrecorded: 0 });
     const destination = join(f.root, "restored");
     await f.run(
       Effect.gen(function* () {
-        yield* (yield* MacBackup).restore("project-data", first[0]!.current!.id, destination);
+        const { id: restored } = yield* (yield* MacBackup).restore(
+          "project-data",
+          first[0]!.current!.id,
+          destination,
+        );
+        expect(restored).toBe(first[0]!.current!.id);
       }),
     );
     const restoredPath = process.platform === "win32" ? doc.replace(":", "") : doc.slice(1);
@@ -1398,12 +1403,13 @@ test.skipIf(rustic === undefined)(
     const preview = await f.run(
       Effect.flatMap(MacBackup, (service) => service.maintenance(false, false)),
     );
-    expect(preview).toEqual([unpinnedPhoto]);
+    expect(preview.removed.map((snapshot) => snapshot.id)).toEqual([unpinnedPhoto]);
     const before = await f.run(Effect.flatMap(MacBackup, (service) => service.snapshots()));
     expect(before.map((snapshot) => snapshot.id)).toContain(unpinnedPhoto);
-    expect(
-      await f.run(Effect.flatMap(MacBackup, (service) => service.maintenance(true, false))),
-    ).toEqual([unpinnedPhoto]);
+    const deleted = await f.run(
+      Effect.flatMap(MacBackup, (service) => service.maintenance(true, false)),
+    );
+    expect(deleted.removed.map((snapshot) => snapshot.id)).toEqual([unpinnedPhoto]);
     const after = await f.run(Effect.flatMap(MacBackup, (service) => service.snapshots()));
     const remainingIds = after.map((snapshot) => snapshot.id);
     expect(remainingIds).not.toContain(unpinnedPhoto);
@@ -1534,7 +1540,7 @@ test("retention overrides apply only to their configured job and preserve defaul
   for (const job of f.settings.jobs) await f.seed(job, [f.snapshot(job), f.snapshot(job)]);
   expect(
     await f.run(Effect.flatMap(MacBackup, (service) => service.maintenance(false, false))),
-  ).toEqual([]);
+  ).toEqual({ removed: [], unrecorded: 0 });
   const forgets = f.calls.filter((call) => call.args.includes("forget"));
   expect(forgets).toHaveLength(2);
   const photos = forgets.find((call) => call.args.includes("photos"))!;

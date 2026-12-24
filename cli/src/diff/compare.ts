@@ -1,7 +1,7 @@
 import { readFile, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
-import { Console, Effect, Match } from "effect";
+import { Console, Context, Effect, Match } from "effect";
 
 import {
   parseWindowsPackageList,
@@ -48,6 +48,8 @@ export interface CollectDiffOptions {
   fetcher?: ManifestFetcher;
   run?: typeof runCommand;
   which?: typeof which;
+  /** The running command's output and status, for the Nix lock pull. */
+  services?: Context.Context<never>;
   onProgress?: (progress: DiffProgress) => void;
 }
 
@@ -72,6 +74,7 @@ interface DiffContext {
   run: typeof runCommand;
   which: typeof which;
   offline: boolean;
+  services: Context.Context<never>;
   reportItem: (item: string, itemIndex: number, itemTotal: number) => void;
   linuxSource?: LinuxSource;
 }
@@ -410,7 +413,10 @@ async function compareNixSection(
   }
 
   const lock = await openNixLock(context.config, (options) =>
-    pullLockfile(options).pipe(Effect.provideService(Console.Console, quietConsole)),
+    pullLockfile(options).pipe(
+      Effect.provideService(Console.Console, quietConsole),
+      Effect.provideContext(context.services),
+    ),
   );
   try {
     context.reportItem("system", 1, 1);
@@ -515,6 +521,7 @@ export async function collectDiff(options: CollectDiffOptions): Promise<Platform
     run: options.run ?? runCommand,
     which: options.which ?? which,
     offline: options.offline === true,
+    services: options.services ?? Context.empty(),
     reportItem: () => undefined,
     linuxSource,
   };

@@ -6,6 +6,7 @@ import { Cause, Effect, Exit, FiberMap, Result } from "effect";
 import { tryPromise } from "@/effect";
 import { errorMessage } from "@/errors";
 import { hostPlatform } from "@/platform";
+import { runInPanel } from "@/tui/command-panel";
 import {
   commandArguments,
   commandNodes,
@@ -31,7 +32,6 @@ import {
   mountColumn,
   openScreen,
   routeInput,
-  runAttached,
   runScreen,
 } from "@/tui/screen";
 import type { TerminalScreen } from "@/tui/screen";
@@ -621,9 +621,9 @@ const run = Effect.fn(function* (screen: Screen, form: Form) {
   const label = `outfitting-manager ${node.path}`;
   // This process keeps running the old version, so a finished update ends it.
   const closes = node.path === "self-update";
-  // A read that ends now would draw over the command's output.
+  // The command may change what a read finds, so the open overview is read again after it.
   yield* FiberMap.clear(screen.reads);
-  const code = yield* runAttached(
+  const code = yield* runInPanel(
     screen,
     [...selfInvocation(), ...commandArguments(node, values, WINDOWS)],
     { label, returnTo: "Outfitting Manager", reportsStatus: true, closes },

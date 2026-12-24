@@ -26,6 +26,7 @@ test("these fields offer values to pick; a renamed option must not lose its list
     "sync pull kind",
     "sync history kind",
     "fleet refresh machine",
+    "fleet remove machine",
   ]);
   expect(offered).toEqual(
     expect.arrayContaining(["init --profile", "backups status --profile", "nix switch --profile"]),

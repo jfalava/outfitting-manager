@@ -53,13 +53,23 @@ Some values come from a list, so you don't have to paste an ID:
 | Backup jobs                                  | The selected backup profile, with the last result of each.                                                          |
 | Snapshots for `restore`                      | The backup repository. This takes the repository lock for a moment, as `backups snapshots` does. Set the job first. |
 | Jobs and snapshots for `accept` and `reject` | The backups that wait for review on this machine. Picking one fills in the other.                                   |
-| Machines for `fleet refresh`                 | The last reports, as in `fleet show`.                                                                               |
+| Machines for `fleet refresh` and `remove`    | The last reports, as in `fleet show`.                                                                               |
 | Generations for `nix rollback`               | The NixOS generations on this host.                                                                                 |
 | Profiles and lockfile kinds                  | `config.toml`, and the kinds the CLI knows.                                                                         |
 
 `Esc` stops a slow lookup. If one fails, the screen says why and you type the value. The last row, `Type a value`, does the same.
 
-The command runs in your terminal like any other, with its own questions, plan review and `sudo` prompt. Press `Enter` when it ends to come back. `Ctrl-C` stops a running command and leaves `tui` open. Once the command has ended, `Ctrl-C` quits `tui` instead of coming back. If the command failed, the form is still filled in, so you can fix a value and run it again. A successful `self-update` closes the screen, because the open one is still the old version.
+The command runs in a panel over the screen, with its own questions, plan review and `sudo` prompt. While it runs it gets every key, and `Ctrl-C` stops it and leaves `tui` open. Its output stays until you go back:
+
+| Key                                  | Action                                                                |
+| ------------------------------------ | --------------------------------------------------------------------- |
+| `Enter`, `Esc`                       | Go back.                                                              |
+| `↑` `↓`, `PgUp` `PgDn`, `Home` `End` | Scroll the output. The mouse wheel also works while the command runs. |
+| `Ctrl-C`                             | Quit `tui`.                                                           |
+
+Drag with the mouse to copy output, if your terminal lets programs write to the clipboard. The output is not in your shell's scrollback after you quit `tui`. Each command has a terminal of its own, so `sudo` may ask for your password again for every command. Closing the window ends a command that still runs.
+
+If the command failed, the form is still filled in, so you can fix a value and run it again. A successful `self-update` closes `tui` when you go back, because the open one is still the old version.
 
 ## Fleet
 

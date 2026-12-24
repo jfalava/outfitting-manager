@@ -422,8 +422,12 @@ function runNixActionWithPublish(
 ) {
   return Effect.gen(function* () {
     (yield* ProgramStatus).phase("Loading Nix lock");
+    // openNixLock runs the pull on its own, which would lose this run's output and status.
+    const context = yield* Effect.context();
+    const pull: typeof pullLockfile = (request) =>
+      pullLockfile(request).pipe(Effect.provideContext(context));
     const lock = yield* tryPromise(async () =>
-      openNixLock(config, pullLockfile, {
+      openNixLock(config, pull, {
         fallbackPath: await localFlakeLockPath(repo),
         allowMissing: true,
         failOnRemoteError: options.action === "update",

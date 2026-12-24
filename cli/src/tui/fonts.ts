@@ -11,7 +11,8 @@ import { describeFiles, findFontFiles } from "@/fonts/plan";
 import { declaredFontgetList, installedFontgetFonts } from "@/fonts/public";
 import type { FontgetList } from "@/fonts/public";
 import { installedFonts, macosFontDirectories, windowsFontDirectories } from "@/report/fonts";
-import { configuredCredentials } from "@/sync/keychain";
+import { configuredCredentials, SyncCredentials } from "@/sync/keychain";
+import { runInPanel } from "@/tui/command-panel";
 import { completeDirectory, fitLine, typedDirectory } from "@/tui/paths";
 import {
   buildPanel,
@@ -19,7 +20,6 @@ import {
   mountColumn,
   openScreen,
   routeInput,
-  runAttached,
   runScreen,
 } from "@/tui/screen";
 import type { TerminalScreen } from "@/tui/screen";
@@ -390,7 +390,8 @@ const scanInstalled = Effect.fn(function* (screen: Screen) {
 const loadInventory = Effect.fn(function* (screen: Screen) {
   // Reading the inventory prompts for missing sync credentials, which would draw under the
   // screen; refuse instead and name the commands that store them.
-  if ((yield* tryPromise(configuredCredentials)) === undefined) {
+  const credentials = yield* configuredCredentials;
+  if (credentials === undefined) {
     report(
       screen,
       "No sync Worker URL or token is stored. Run `outfitting-manager sync configure worker` and `sync configure token`, then press g.",
@@ -398,7 +399,10 @@ const loadInventory = Effect.fn(function* (screen: Screen) {
     );
     return;
   }
-  const loaded = yield* Effect.result(pullInventory);
+  const loaded = yield* pullInventory.pipe(
+    Effect.provideService(SyncCredentials, Effect.succeed(credentials)),
+    Effect.result,
+  );
   if (Result.isFailure(loaded)) {
     report(screen, `Could not read the fonts inventory: ${errorMessage(loaded.failure)}`, true);
     return;
@@ -471,7 +475,7 @@ const reload = Effect.fn(function* (screen: Screen) {
 });
 
 /**
- * Runs `argv` on the plain terminal, then reloads both sections and reports how it ended. Resolves
+ * Runs `argv` in a panel over the screen, then reloads both sections and reports how it ended. Resolves
  * to its exit code, or to undefined when the user quit instead of returning.
  */
 const runAndReload = Effect.fn(function* (
@@ -480,9 +484,9 @@ const runAndReload = Effect.fn(function* (
   label: string,
   reportsStatus: boolean,
 ) {
-  // A load that ends now would draw over the command's output.
+  // A load that ends now would take the keyboard from the command.
   yield* FiberHandle.clear(screen.load);
-  const code = yield* runAttached(screen, argv, { label, returnTo: "fonts", reportsStatus });
+  const code = yield* runInPanel(screen, argv, { label, returnTo: "fonts", reportsStatus });
   if (code !== undefined) {
     yield* reload(screen);
     // Stays unless the reload fails, which has its own message.

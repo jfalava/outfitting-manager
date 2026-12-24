@@ -441,18 +441,26 @@ const isPeExecutable = (path: string) => [".exe", ".com"].includes(extname(path)
 
 type ScoopShimTarget = { kind: "missing" } | { kind: "invalid" } | { kind: "target"; path: string };
 
-/** Read the absolute target recorded beside a Scoop shim executable. */
-async function readScoopShimTarget(shimExecutable: string): Promise<ScoopShimTarget> {
-  if (!isPeExecutable(shimExecutable)) {
+/**
+ * Read the absolute target a Scoop shim records: an executable's in the `.shim` file beside it, a
+ * script's in the `@rem` comment that starts its `.cmd`.
+ */
+async function readScoopShimTarget(shimFile: string): Promise<ScoopShimTarget> {
+  const isScript = extname(shimFile).toLowerCase() === ".cmd";
+  if (!isScript && !isPeExecutable(shimFile)) {
     return { kind: "invalid" };
   }
-  if (!(await isFile(shimExecutable))) {
+  if (!(await isFile(shimFile))) {
     return { kind: "missing" };
   }
-  const shimPath = shimExecutable.replace(/\.[^.\\/]+$/, ".shim");
   try {
-    const shim = await readFile(shimPath, "utf8");
-    const path = /^path\s*=\s*"([^"\r\n]+)"\s*$/im.exec(shim)?.[1];
+    const shim = await readFile(
+      isScript ? shimFile : shimFile.replace(/\.[^.\\/]+$/, ".shim"),
+      "utf8",
+    );
+    const path = (
+      isScript ? /^@rem[ \t]+(.+?)[ \t]*\r?$/im : /^path\s*=\s*"([^"\r\n]+)"\s*$/im
+    ).exec(shim)?.[1];
     return path === undefined || !isAbsolute(path) ? { kind: "invalid" } : { kind: "target", path };
   } catch (error) {
     if (isMissingPathError(error)) {
@@ -462,6 +470,26 @@ async function readScoopShimTarget(shimExecutable: string): Promise<ScoopShimTar
   }
 }
 
+/** The file with the target of a command's shim; undefined when the command runs something else. */
+function scoopShimFile(
+  target: ScoopBinTarget,
+  shimDirectory: string,
+  commandPath: string | undefined,
+): string | undefined {
+  const isScript = !isPeExecutable(target.path);
+  const shim = join(shimDirectory, target.command);
+  // Beside a script's `.cmd` Scoop writes a shim without extension for sh, and `where` lists that first.
+  if (
+    commandPath === undefined ||
+    (isScript && resolve(commandPath).toLowerCase() === shim.toLowerCase())
+  ) {
+    return `${shim}${isScript ? ".cmd" : ".exe"}`;
+  }
+  return dirname(resolve(commandPath)).toLowerCase() === shimDirectory.toLowerCase()
+    ? commandPath
+    : undefined;
+}
+
 /** `undefined` means the shim could not be attributed to this installed target. */
 async function scoopBinTargetExists(
   target: ScoopBinTarget,
@@ -469,24 +497,17 @@ async function scoopBinTargetExists(
   whichFn: typeof which,
   requireCommandResolution: boolean,
 ): Promise<boolean | undefined> {
-  if (!isPeExecutable(target.path)) {
-    return undefined;
-  }
   const resolvedPrefix = await realpath(prefix);
   // `resolve` keeps absolute targets as-is; relative ones may resolve through the prefix symlink.
   const targetPath = resolve(resolvedPrefix, target.path);
   const acceptedTargets = [targetPath, resolve(prefix, target.path)];
   const commandPath = requireCommandResolution ? await whichFn(target.command) : undefined;
   const shimDirectory = resolve(resolvedPrefix, "..", "..", "..", "shims");
-  if (
-    commandPath !== undefined &&
-    dirname(resolve(commandPath)).toLowerCase() !== shimDirectory.toLowerCase()
-  ) {
+  const shimFile = scoopShimFile(target, shimDirectory, commandPath);
+  if (shimFile === undefined) {
     return undefined;
   }
-  const shim = await readScoopShimTarget(
-    commandPath ?? join(shimDirectory, `${target.command}.exe`),
-  );
+  const shim = await readScoopShimTarget(shimFile);
   if (shim.kind !== "target") {
     return shim.kind === "missing" ? false : undefined;
   }

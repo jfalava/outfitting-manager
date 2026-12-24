@@ -165,14 +165,37 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Holds RELEASE_SIGNING_KEY and waits for the owner's approval, so a pushed tag alone cannot
+    # sign or publish anything.
+    environment: release
     permissions:
       contents: write
     steps:
+      # For the public key in install.sh; before the download, because it empties the workspace.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: outfitting-manager-*
           merge-multiple: true
           path: dist
+
+      # self-update and the installers trust only this file. The .sha256 files stay for CLIs up to
+      # 0.32.0 and the install scripts in jfalava/machines, which look for them.
+      - name: Sign the checksums
+        env:
+          SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          sed -n "/-----BEGIN PUBLIC KEY-----/,/-----END PUBLIC KEY-----/p" docs/public/install.sh \
+            | sed "s/^public_key='//; s/'\$//" > "${RUNNER_TEMP}/release-key.pem"
+          cd dist
+          { echo "${GITHUB_REF_NAME}"; sha256sum outfitting-manager-*.zip; } > SHA256SUMS
+          openssl dgst -sha256 -sign <(printf '%s\n' "${SIGNING_KEY}") -out SHA256SUMS.sig SHA256SUMS
+          # A key that does not match the installers' would publish a release nobody can install.
+          openssl dgst -sha256 -verify "${RUNNER_TEMP}/release-key.pem" -signature SHA256SUMS.sig SHA256SUMS
+          cat SHA256SUMS
 
       # CLIs up to 0.15.3 only see cli-v<version> releases. The first v<version> release
       # is mirrored once as cli-v<version>, so they can upgrade to a CLI that reads v tags.

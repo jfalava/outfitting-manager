@@ -1,6 +1,6 @@
-import { Effect } from "effect";
+import { Context, Effect } from "effect";
 
-import { tryPromise } from "@/effect";
+import { toError, tryPromise } from "@/effect";
 import { CliFailure } from "@/errors";
 import { envValue, inAmpOrb, promptCredential, storedSecret } from "@/secrets";
 import type { LockfileCredentials } from "@/sync/types";
@@ -54,26 +54,32 @@ export function acceptForwardedCredentials(input: string): void {
   forwarded = { workerUrl: normalizeWorkerUrl(url), token };
 }
 
-export async function baseUrl(): Promise<string> {
+const validWorkerUrl = (value: string) =>
+  Effect.try({ try: () => normalizeWorkerUrl(value), catch: toError });
+
+export const baseUrl = Effect.gen(function* () {
   const fromEnv = forwarded?.workerUrl ?? envValue("OUTFITTING_SYNC_URL");
   if (fromEnv) {
-    return normalizeWorkerUrl(fromEnv);
+    return yield* validWorkerUrl(fromEnv);
   }
 
   if (inAmpOrb()) {
-    throw new Error("OUTFITTING_SYNC_URL is required in a headless environment.");
+    return yield* new CliFailure({
+      message: "OUTFITTING_SYNC_URL is required in a headless environment.",
+    });
   }
 
-  const stored = await storedSecret(SECRET_SERVICE, URL_SECRET_NAME);
+  const stored = yield* storedSecret(SECRET_SERVICE, URL_SECRET_NAME);
 
   if (stored) {
-    return normalizeWorkerUrl(stored);
+    return yield* validWorkerUrl(stored);
   }
 
-  throw new Error(
-    "Sync Worker URL is not configured. Run 'outfitting-manager sync configure worker' first.",
-  );
-}
+  return yield* new CliFailure({
+    message:
+      "Sync Worker URL is not configured. Run 'outfitting-manager sync configure worker' first.",
+  });
+});
 
 export async function storeApiToken(token: string): Promise<string> {
   const value = token.trim();
@@ -106,37 +112,53 @@ export const apiToken = Effect.gen(function* () {
     });
   }
   // Bun.secrets is experimental and does not isolate credentials between scripts running as the same OS user. That is acceptable for this personal tool, but the keychain entry is not a hard security boundary.
-  const stored = yield* tryPromise(() => storedSecret(SECRET_SERVICE, TOKEN_SECRET_NAME));
+  const stored = yield* storedSecret(SECRET_SERVICE, TOKEN_SECRET_NAME);
   return stored || (yield* promptAndStoreApiToken);
 });
 
-export const resolveLockfileCredentials = Effect.gen(function* () {
-  const workerUrl = yield* tryPromise(baseUrl);
+const readCredentials = Effect.gen(function* () {
+  const workerUrl = yield* baseUrl;
   const token = yield* apiToken;
   return { workerUrl, token } satisfies LockfileCredentials;
 });
+
+/** Where a request without explicit credentials gets them. */
+export const SyncCredentials = Context.Reference<typeof readCredentials>(
+  "outfitting-manager/SyncCredentials",
+  { defaultValue: () => readCredentials },
+);
+
+/** The Worker URL and token, asking for a token when none is stored. */
+export const resolveLockfileCredentials = Effect.flatten(SyncCredentials);
+
+/**
+ * Runs a command that reads its credentials at most once, when its first request needs them. Each
+ * read can open a Keychain dialog on macOS, and one command can send a request per machine.
+ */
+export const withCredentialsReadOnce = <A, E, R>(command: Effect.Effect<A, E, R>) =>
+  Effect.provideServiceEffect(command, SyncCredentials, Effect.cached(readCredentials));
 
 /**
  * The saved Worker URL and token without prompting, or undefined when either is not configured.
  * Automatic status reports use it: they must never stop a command to ask for anything.
  */
-export async function configuredCredentials(): Promise<LockfileCredentials | undefined> {
+export const configuredCredentials = Effect.gen(function* () {
   if (forwarded !== undefined) {
     return forwarded;
   }
-  const stored = async (name: string) =>
-    inAmpOrb() ? undefined : ((await storedSecret(SECRET_SERVICE, name)) ?? undefined);
-  const workerUrl = envValue("OUTFITTING_SYNC_URL") ?? (await stored(URL_SECRET_NAME));
-  const token = envValue("OUTFITTING_SYNC_TOKEN") ?? (await stored(TOKEN_SECRET_NAME));
+  const stored = (name: string) =>
+    inAmpOrb() ? Effect.succeed(null) : storedSecret(SECRET_SERVICE, name);
+  const workerUrl = envValue("OUTFITTING_SYNC_URL") ?? (yield* stored(URL_SECRET_NAME));
+  const token = envValue("OUTFITTING_SYNC_TOKEN") ?? (yield* stored(TOKEN_SECRET_NAME));
   if (!workerUrl || !token) {
     return undefined;
   }
-  return { workerUrl: normalizeWorkerUrl(workerUrl), token };
-}
+  return { workerUrl: yield* validWorkerUrl(workerUrl), token } satisfies LockfileCredentials;
+});
 
 /** The saved credentials, or a failure: a full-screen view cannot stop to ask for them. */
 export const savedCredentials = Effect.gen(function* () {
-  const credentials = yield* tryPromise(configuredCredentials);
+  const credentials = yield* configuredCredentials;
   return (
     credentials ??
     (yield* new CliFailure({

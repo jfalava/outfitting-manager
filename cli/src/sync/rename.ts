@@ -8,8 +8,7 @@ import {
   isJsonValue,
   StatusResponse,
 } from "@outfitting/contract";
-import type { DeleteMachineBody } from "@outfitting/contract";
-import { Console, Effect, Schema } from "effect";
+import { Console, Effect } from "effect";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 
 import { loadConfig, MACHINE_ID_PATTERN, suggestMachineIds } from "@/config";
@@ -21,7 +20,8 @@ import { CliFailure, isNotFound } from "@/errors";
 import { envValue } from "@/secrets";
 import { fetchLockfileKinds } from "@/sync/list";
 import { withMachineIdLock } from "@/sync/machine";
-import { quotedHash, requestEffect, WorkerResponseError } from "@/sync/request";
+import { deleteMachine, isStatus, readHead } from "@/sync/remove";
+import { requestEffect } from "@/sync/request";
 import { ui } from "@/ui";
 import { hasNixRecovery } from "@/update/nix/recovery";
 
@@ -156,24 +156,6 @@ const checkNewRename = (from: string, to: string, options: RenameMachineOptions)
     return undefined;
   });
 
-const isStatus = (status: number) => (error: unknown) =>
-  Schema.is(WorkerResponseError)(error) && error.status === status;
-
-/** The current version of `machine`'s `kind` lockfile and its hash, or undefined without one. */
-const readHead = (machine: string, kind: string) =>
-  requestEffect(["lockfiles", machine, kind]).pipe(
-    Effect.flatMap((response) =>
-      tryPromise(async () => {
-        const hash = quotedHash(response.headers.get("ETag"));
-        if (hash === undefined) {
-          throw new Error(`The Worker sent ${machine}/${kind} without a SHA-256 ETag.`);
-        }
-        return { body: new Uint8Array(await response.arrayBuffer()), hash };
-      }),
-    ),
-    Effect.catchIf(isStatus(404), () => Effect.undefined),
-  );
-
 /**
  * Copy each current lockfile of `from` to `to`, and return their hashes by kind. A kind copied
  * before is copied again when `from` changed since and `to` did not: a command that read the old
@@ -234,23 +216,6 @@ async function writeMachineId(config: ManagerConfig, machineId: string): Promise
   );
   return true;
 }
-
-/** Delete `from` from the Worker, unless its lockfiles changed since they were copied. */
-const forgetOldId = (from: string, heads: DeleteMachineBody["heads"]) =>
-  requestEffect(["machines", from], {
-    method: "DELETE",
-    body: new TextEncoder().encode(JSON.stringify({ heads } satisfies DeleteMachineBody)),
-    headers: { "Content-Type": "application/json" },
-  }).pipe(
-    Effect.catchIf(isStatus(404), () =>
-      fail("The Worker cannot delete machines yet; deploy the API first."),
-    ),
-    Effect.catchIf(isStatus(412), () =>
-      fail(
-        `${from} changed while it was being renamed, so it was kept. Run 'outfitting-manager sync rename' again to copy the change.`,
-      ),
-    ),
-  );
 
 const loadRenameConfig = (options: RenameMachineOptions) =>
   Effect.gen(function* () {
@@ -318,7 +283,11 @@ export const renameMachine = (options: RenameMachineOptions = {}) =>
           }
           yield* Console.log(renameOutput.configured(config.configPath, to));
         }
-        yield* forgetOldId(from, heads);
+        yield* deleteMachine(
+          from,
+          heads,
+          `${from} changed while it was being renamed, so it was kept. Run 'outfitting-manager sync rename' again to copy the change.`,
+        );
         return true;
       }),
     );

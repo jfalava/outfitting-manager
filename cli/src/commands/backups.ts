@@ -14,23 +14,27 @@ import {
 } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
-import { Backup } from "@/backups/backup";
+import { Backup, backupDue, managerCommand } from "@/backups/backup";
+import {
+  formatAccepted,
+  formatMaintenance,
+  formatNothingRan,
+  formatRejected,
+  formatRestored,
+  formatRun,
+  formatSnapshots,
+  formatStatus,
+} from "@/backups/display";
 import { launchAgent } from "@/backups/launchd";
 import { backupLive } from "@/backups/live";
-import {
-  BackupError,
-  Job,
-  JobState,
-  SnapshotGroups,
-  SnapshotId,
-  secretNames,
-} from "@/backups/model";
+import { BackupError, Job, JobState, SnapshotId, secretNames } from "@/backups/model";
 import type { Processes } from "@/backups/process";
 import { Secrets } from "@/backups/secrets";
 import { Settings } from "@/backups/settings";
 import { systemdUnits } from "@/backups/systemd";
 import { scheduledTask } from "@/backups/windows";
 import { reportAfterRun } from "@/report/report";
+import { ui } from "@/ui";
 
 const root = Command.make("backups").pipe(
   Command.withDescription(
@@ -54,7 +58,7 @@ const configured = Effect.fn("configured")(function* <A, E>(
   return yield* program.pipe(Effect.provide(backupLive(Option.getOrUndefined(options.profile))));
 });
 
-export const printBackupJson = <S extends Schema.Constraint>(schema: S, value: S["Type"]) =>
+const printBackupJson = <S extends Schema.Constraint>(schema: S, value: S["Type"]) =>
   Schema.encodeEffect(Schema.fromJsonString(schema, { space: 2 }))(value).pipe(
     Effect.flatMap(Console.log),
   );
@@ -72,14 +76,30 @@ const selection = Flag.String("job").pipe(
   Flag.optional,
 );
 
-const report = Effect.fn("report")(function* (states: ReadonlyArray<JobState>) {
-  yield* printBackupJson(Schema.Array(JobState), states);
+/** Prints what a run of `selected` did, and fails when a job needs attention. */
+const report = Effect.fn("report")(function* (
+  states: ReadonlyArray<JobState>,
+  selected: ReadonlyArray<Job>,
+  due: boolean,
+) {
+  const settings = yield* Settings;
+  const time = yield* DateTime.now;
+  const now = DateTime.toEpochMillis(time);
+  if (states.length === 0) {
+    const receipts = yield* (yield* Backup).status;
+    const jobs = selected.map((job) => {
+      const state = receipts.find((receipt) => receipt.job === job);
+      return { job, state, skipped: !due || backupDue(state, time, settings) };
+    });
+    return yield* Console.log(formatNothingRan(jobs, now));
+  }
+  yield* Console.log(formatRun(states, managerCommand(settings), now));
   if (states.some((state) => state.outcome === "failed" || state.outcome === "review-required")) {
     return yield* new BackupError({
-      message:
-        "One or more jobs failed or require review. Accepted recovery anchors were preserved.",
+      message: "One or more jobs failed or need review. Their last accepted backups are unchanged.",
     });
   }
+  return undefined;
 });
 
 const run = Command.make(
@@ -88,12 +108,8 @@ const run = Command.make(
   Effect.fn("cli.run")(function* ({ job }) {
     yield* configured(
       Effect.gen(function* () {
-        yield* report(
-          yield* (yield* Backup).run(
-            Option.isSome(job) ? [job.value] : (yield* Settings).jobs,
-            false,
-          ),
-        );
+        const selected = Option.isSome(job) ? [job.value] : (yield* Settings).jobs;
+        yield* report(yield* (yield* Backup).run(selected, false), selected, false);
       }),
     ).pipe(reportAfterRun(["machine", "backups"]));
   }),
@@ -106,7 +122,8 @@ const due = Command.make(
     yield* configured(
       Effect.gen(function* () {
         const service = yield* Backup;
-        const ran = yield* Effect.result(service.run((yield* Settings).jobs, true));
+        const { jobs } = yield* Settings;
+        const ran = yield* Effect.result(service.run(jobs, true));
         // Report only when a backup ran: this wakes hourly, and most wakes find nothing due.
         // A held or stale lock (a failure with a reason) means none ran.
         const backupsRan = Result.isSuccess(ran)
@@ -117,11 +134,13 @@ const due = Command.make(
           if (Result.isFailure(ran) && ran.failure.reason !== undefined) {
             return yield* ran.failure;
           }
-          yield* service.check(false, true);
+          if (yield* service.check(false, true)) {
+            yield* Console.log(ui.success("Weekly repository check passed."));
+          }
           if (Result.isFailure(ran)) {
             return yield* ran.failure;
           }
-          yield* report(ran.success);
+          yield* report(ran.success, jobs, true);
         }).pipe(backupsRan ? reportAfterRun(["machine", "backups"]) : identity);
       }),
     );
@@ -134,17 +153,30 @@ const due = Command.make(
 
 const status = Command.make(
   "status",
-  {},
-  Effect.fn("cli.status")(function* () {
+  {
+    json: Flag.Boolean("json").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Print the receipts as JSON."),
+    ),
+  },
+  Effect.fn("cli.status")(function* ({ json }) {
     yield* configured(
       Effect.gen(function* () {
-        yield* printBackupJson(Schema.Array(JobState), yield* (yield* Backup).status);
+        const states = yield* (yield* Backup).status;
+        if (json) {
+          return yield* printBackupJson(Schema.Array(JobState), states);
+        }
+        const settings = yield* Settings;
+        const now = DateTime.toEpochMillis(yield* DateTime.now);
+        return yield* Console.log(
+          formatStatus(settings.jobs, states, managerCommand(settings), now),
+        );
       }),
     );
   }),
 ).pipe(
   Command.withDescription(
-    "Read local receipts without accessing native credentials or the repository",
+    "Show each job's last backup from local receipts, without credentials or the repository",
   ),
 );
 
@@ -154,9 +186,11 @@ const snapshots = Command.make(
   Effect.fn("cli.snapshots")(function* ({ job }) {
     yield* configured(
       Effect.gen(function* () {
-        yield* printBackupJson(SnapshotGroups, [
-          { snapshots: yield* (yield* Backup).snapshots(Option.getOrUndefined(job)) },
-        ]);
+        const { hostname } = yield* Settings;
+        const selected = Option.getOrUndefined(job);
+        const found = yield* (yield* Backup).snapshots(selected);
+        const now = DateTime.toEpochMillis(yield* DateTime.now);
+        yield* Console.log(formatSnapshots(found, { job: selected, hostname }, now));
       }),
     );
   }),
@@ -214,8 +248,16 @@ const maintenance = Command.make(
   Effect.fn("cli.maintenance")(function* ({ apply, acknowledgeHistory }) {
     yield* configured(
       Effect.gen(function* () {
-        const ids = yield* (yield* Backup).maintenance(apply, acknowledgeHistory);
-        yield* Console.log(JSON.stringify({ applied: apply, removedSnapshots: ids }, null, 2));
+        const settings = yield* Settings;
+        const result = yield* (yield* Backup).maintenance(apply, acknowledgeHistory);
+        const now = DateTime.toEpochMillis(yield* DateTime.now);
+        yield* Console.log(
+          formatMaintenance(
+            result,
+            { applied: apply, command: managerCommand(settings), hostname: settings.hostname },
+            now,
+          ),
+        );
       }),
     );
   }),
@@ -231,7 +273,7 @@ const accept = Command.make(
   Effect.fn("cli.accept")(function* ({ job, id }) {
     yield* configured(
       Effect.gen(function* () {
-        yield* printBackupJson(JobState, yield* (yield* Backup).accept(job, id));
+        yield* Console.log(formatAccepted(yield* (yield* Backup).accept(job, id)));
       }),
     );
   }),
@@ -243,7 +285,9 @@ const reject = Command.make(
   Effect.fn("cli.reject")(function* ({ job, id }) {
     yield* configured(
       Effect.gen(function* () {
-        yield* printBackupJson(JobState, yield* (yield* Backup).reject(job, id));
+        const rejected = yield* (yield* Backup).reject(job, id);
+        const now = DateTime.toEpochMillis(yield* DateTime.now);
+        yield* Console.log(formatRejected(rejected, now));
       }),
     );
   }),
@@ -267,10 +311,9 @@ const restore = Command.make(
   Effect.fn("cli.restore")(function* ({ job, id, destination }) {
     yield* configured(
       Effect.gen(function* () {
-        yield* (yield* Backup).restore(job, id, destination);
-        yield* Console.log(
-          `Restored ${id} to ${resolve(destination)}. Compare the recovered files before relying on this backup.`,
-        );
+        const snapshot = yield* (yield* Backup).restore(job, id, destination);
+        const now = DateTime.toEpochMillis(yield* DateTime.now);
+        yield* Console.log(formatRestored(job, snapshot, resolve(destination), now));
       }),
     );
   }),

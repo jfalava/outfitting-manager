@@ -1,5 +1,6 @@
 [install]
 minimumReleaseAge = 86400
+# Only types and our own packages skip the wait.
 minimumReleaseAgeExcludes = [
   # ts-standard, the router and ui; a release would otherwise wait a day before it installs.
   "@jfalava/ts-standard",
@@ -9,34 +10,7 @@ minimumReleaseAgeExcludes = [
   "@jfalava/ui-og",
   "@jfalava/ui-effect-cli",
   "@types/node",
-  "@effect/tsgo",
-  # @effect/tsgo's native binaries are optional dependencies; without these,
-  # bun skips them silently and `effect-tsgo patch` fails.
-  "@effect/tsgo-darwin-arm64",
-  "@effect/tsgo-darwin-x64",
-  "@effect/tsgo-linux-arm",
-  "@effect/tsgo-linux-arm64",
-  "@effect/tsgo-linux-x64",
-  "@effect/tsgo-win32-arm64",
-  "@effect/tsgo-win32-x64",
   "@cloudflare/workers-types",
   # Published with Bun itself, and ts-standard requires it to match packageManager.
   "bun-types",
-  # Alchemy and the packages it pins exactly, as of 2.0.0-beta.88. Bun matches
-  # exact names only and ignores "@scope/*" entries.
-  "alchemy",
-  "@alchemy.run/acme",
-  "@alchemy.run/cloudflare",
-  "@alchemy.run/cloudflare-runtime",
-  "@alchemy.run/docker",
-  "@alchemy.run/node-utils",
-  "@alchemy.run/sigil",
-  "@alchemy.run/sql",
-  "@distilled.cloud/acme",
-  "@distilled.cloud/aws",
-  "@distilled.cloud/aws4signer",
-  "@distilled.cloud/cloudflare",
-  "@distilled.cloud/core",
-  "@distilled.cloud/iceberg",
-  "@distilled.cloud/s3",
 ]
