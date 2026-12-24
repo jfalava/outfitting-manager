@@ -114,12 +114,23 @@ try {
         [string]::Equals($_, $normalizedInstallDirectory, [System.StringComparison]::OrdinalIgnoreCase)
     } | Select-Object -First 1
     if (-not $pathAlreadySet) {
-        $updatedUserPath = if ([string]::IsNullOrWhiteSpace($userPath)) {
-            $installDirectory
-        } else {
-            "$userPath;$installDirectory"
+        # [Environment] would write Path back as plain text with its %VARIABLES% expanded, so edit the raw value.
+        $environmentKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+        try {
+            $rawUserPath = $environmentKey.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+            $updatedUserPath = if ([string]::IsNullOrWhiteSpace($rawUserPath)) {
+                $installDirectory
+            } else {
+                "$rawUserPath;$installDirectory"
+            }
+            $pathKind = if ($environmentKey.GetValueNames() -contains 'Path') { $environmentKey.GetValueKind('Path') } else { 'ExpandString' }
+            $environmentKey.SetValue('Path', $updatedUserPath, $pathKind)
         }
-        [Environment]::SetEnvironmentVariable('Path', $updatedUserPath, 'User')
+        finally {
+            $environmentKey.Dispose()
+        }
+        # Deleting a variable that does not exist changes nothing, but tells running programs to reload the environment.
+        [Environment]::SetEnvironmentVariable('OUTFITTING_PATH_CHANGED', [NullString]::Value, 'User')
     }
 
     $currentPathEntries = @($env:Path -split ';' | ForEach-Object { $_.Trim().TrimEnd('\') })
