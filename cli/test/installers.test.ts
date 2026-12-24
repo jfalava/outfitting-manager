@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -26,7 +26,19 @@ function tool(name: string) {
 const sh = tool("sh");
 const zip = tool("zip");
 const pwsh = tool("pwsh");
-const shellTools = ["jq", "unzip", "cp", "rm", "mktemp", "mkdir", "chmod", "mv", "awk", "grep"];
+const shellTools = [
+  "jq",
+  "openssl",
+  "unzip",
+  "cp",
+  "rm",
+  "mktemp",
+  "mkdir",
+  "chmod",
+  "mv",
+  "awk",
+  "grep",
+];
 const hashTool = tool("sha256sum") ? "sha256sum" : "shasum";
 const canRunShell =
   process.platform !== "win32" && sh && zip && [...shellTools, hashTool].every(tool);
@@ -41,7 +53,33 @@ async function isolatedRoot() {
   return root;
 }
 
-function release(tag: string, archive: string, names = [archive, `${archive}.sha256`]) {
+const signedNames = (archive: string) => [archive, "SHA256SUMS", "SHA256SUMS.sig"];
+
+/** The release key of these tests, whose public half replaces the one in the installers. */
+const releaseKeys = generateKeyPairSync("ec", { namedCurve: "P-256" });
+const publicKey = releaseKeys.publicKey.export({ type: "spki", format: "pem" }).toString().trim();
+
+/** A copy of `installer` that trusts the tests' key. */
+async function testInstaller(installer: string, directory: string, name: string) {
+  const path = join(directory, name);
+  const script = await readFile(installer, "utf8");
+  const pinned = /-----BEGIN PUBLIC KEY-----[^']*-----END PUBLIC KEY-----/;
+  expect(script).toMatch(pinned);
+  await writeFile(path, script.replace(pinned, publicKey));
+  return path;
+}
+
+/** `checksums` signed with the tests' key, or with a key nobody trusts. */
+const signatureOf = (checksums: string, trusted: boolean) =>
+  sign(
+    "sha256",
+    Buffer.from(checksums),
+    trusted
+      ? releaseKeys.privateKey
+      : generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey,
+  );
+
+function release(tag: string, archive: string, names = signedNames(archive)) {
   // Deliberately reordered keys and nested metadata: JSON layout must not affect selection.
   return {
     assets: names.map((name) => ({
@@ -60,8 +98,14 @@ type Release = ReturnType<typeof release>;
 async function shellFixture(
   releases: Release[],
   selectedTag = "cli-v1.0.0",
-  badChecksum = false,
-  { archive = linuxArchive, osRelease = 'ID=ubuntu\nID_LIKE="debian"\n' } = {},
+  {
+    archive = linuxArchive,
+    osRelease = 'ID=ubuntu\nID_LIKE="debian"\n',
+    badChecksum = false,
+    trusted = true,
+    signedTag = selectedTag,
+    listed = linuxArchive,
+  } = {},
 ) {
   const root = await isolatedRoot();
   const bin = join(root, "bin");
@@ -86,7 +130,11 @@ async function shellFixture(
   const hash = createHash("sha256")
     .update(await readFile(archivePath))
     .digest("hex");
-  await writeFile(`${archivePath}.sha256`, `${badChecksum ? "0".repeat(64) : hash}  ${archive}\n`);
+  // Another platform's line comes first, as in a real release.
+  const checksums = `${signedTag}\n${"1".repeat(64)}  outfitting-manager-darwin-arm64.zip\n${badChecksum ? "0".repeat(64) : hash}  ${listed}\n`;
+  await writeFile(join(downloads, "SHA256SUMS"), checksums);
+  await writeFile(join(downloads, "SHA256SUMS.sig"), signatureOf(checksums, trusted));
+  const installer = await testInstaller(shellInstaller, root, "install.sh");
   await writeFile(join(root, "os-release"), osRelease);
   await writeFile(
     join(bin, "uname"),
@@ -125,7 +173,7 @@ esac
     existingBinary,
     content,
     run: () =>
-      spawnSync(sh!, [shellInstaller], {
+      spawnSync(sh!, [installer], {
         env: {
           PATH: bin,
           HOME: home,
@@ -160,8 +208,9 @@ describe.skipIf(!canRunShell)(
       expect(await readFile(fixture.existingBinary, "utf8")).toBe(fixture.content);
       expect((await readFile(join(fixture.root, "requests"), "utf8")).trim().split("\n")).toEqual([
         "https://api.github.com/repos/jfalava/outfitting-manager/releases?per_page=30",
+        `https://github.com/jfalava/outfitting-manager/releases/download/${selected}/SHA256SUMS`,
+        `https://github.com/jfalava/outfitting-manager/releases/download/${selected}/SHA256SUMS.sig`,
         `https://github.com/jfalava/outfitting-manager/releases/download/${selected}/${linuxArchive}`,
-        `https://github.com/jfalava/outfitting-manager/releases/download/${selected}/${linuxArchive}.sha256`,
       ]);
       expect(await readdir(fixture.temporary)).toEqual([]);
       expect(await readdir(join(fixture.home, ".local/bin"))).toEqual(["outfitting-manager"]);
@@ -170,23 +219,16 @@ describe.skipIf(!canRunShell)(
     test("downloads the NixOS build on NixOS", async () => {
       const nixosArchive = "outfitting-manager-nixos-x64.zip";
       const fixture = await shellFixture(
-        [
-          release("cli-v1.0.0", linuxArchive, [
-            linuxArchive,
-            nixosArchive,
-            `${nixosArchive}.sha256`,
-          ]),
-        ],
+        [release("cli-v1.0.0", linuxArchive, [linuxArchive, ...signedNames(nixosArchive)])],
         "cli-v1.0.0",
-        false,
-        { archive: nixosArchive, osRelease: "NAME=NixOS\nID=nixos\n" },
+        { archive: nixosArchive, listed: nixosArchive, osRelease: "NAME=NixOS\nID=nixos\n" },
       );
       const result = fixture.run();
       expect(result.status, result.stderr).toBe(0);
       expect(result.stdout).toContain("Installed outfitting-manager 1.0.0");
       expect(await readFile(fixture.existingBinary, "utf8")).toBe(fixture.content);
       expect(await readFile(join(fixture.root, "requests"), "utf8")).toContain(
-        `/cli-v1.0.0/${nixosArchive}.sha256`,
+        `/cli-v1.0.0/${nixosArchive}`,
       );
     });
 
@@ -223,7 +265,7 @@ describe.skipIf(!canRunShell)(
       );
     });
 
-    test.each([linuxArchive, `${linuxArchive}.sha256`])(
+    test.each(signedNames(linuxArchive))(
       "fails on newest release missing %s instead of falling back",
       async (missing) => {
         const fixture = await shellFixture([
@@ -231,7 +273,7 @@ describe.skipIf(!canRunShell)(
           release(
             "v2.0.0",
             linuxArchive,
-            [linuxArchive, `${linuxArchive}.sha256`].filter((name) => name !== missing),
+            signedNames(linuxArchive).filter((name) => name !== missing),
           ),
         ]);
         const result = fixture.run();
@@ -245,22 +287,35 @@ describe.skipIf(!canRunShell)(
       },
     );
 
-    test("bad checksum leaves the existing binary intact and cleans temporary files", async () => {
-      const fixture = await shellFixture([release("cli-v1.0.0", linuxArchive)], "cli-v1.0.0", true);
+    test.each([
+      ["a checksum that does not match", { badChecksum: true }, "SHA-256 verification failed"],
+      ["another key's signature", { trusted: false }, "signature of release cli-v1.0.0 is not"],
+      [
+        "an older release's checksums",
+        { signedTag: "cli-v0.9.0" },
+        "carries the signed checksums of cli-v0.9.0",
+      ],
+      ["checksums without the archive", { listed: "other.zip" }, `do not list ${linuxArchive}`],
+    ])("%s leaves the existing binary and no temporary files", async (_, options, message) => {
+      const fixture = await shellFixture(
+        [release("cli-v1.0.0", linuxArchive)],
+        "cli-v1.0.0",
+        options,
+      );
       const result = fixture.run();
       expect(result.status).not.toBe(0);
-      expect(result.stderr).toContain("SHA-256 verification failed");
+      expect(result.stderr).toContain(message);
       expect(await readFile(fixture.existingBinary, "utf8")).toBe("existing binary\n");
       expect(await readdir(fixture.temporary)).toEqual([]);
       expect(await readdir(join(fixture.home, ".local/bin"))).toEqual(["outfitting-manager"]);
     });
 
-    test("requires jq before any network request", async () => {
+    test.each(["jq", "openssl"])("requires %s before any network request", async (name) => {
       const fixture = await shellFixture([release("cli-v1.0.0", linuxArchive)]);
-      await rm(join(fixture.bin, "jq"));
+      await rm(join(fixture.bin, name));
       const result = fixture.run();
       expect(result.status).not.toBe(0);
-      expect(result.stderr).toContain("jq is required.");
+      expect(result.stderr).toContain(`${name} is required.`);
       expect(await readFile(join(fixture.root, "requests"), "utf8")).toBe("");
     });
 
@@ -287,7 +342,7 @@ if (-not $start -or -not $end) { throw 'Selection boundaries not found' }
 function Invoke-RestMethod { param($Uri, $Headers); Get-Content -LiteralPath $env:RELEASES -Raw | ConvertFrom-Json }
 $selection = $ast.Extent.Text.Substring($start.Extent.StartOffset, $end.Extent.StartOffset - $start.Extent.StartOffset)
 . ([scriptblock]::Create($selection))
-@{ tag = $release.tag_name; archive = $archiveAsset.browser_download_url; checksum = $checksumAsset.browser_download_url } | ConvertTo-Json -Compress
+@{ tag = $release.tag_name; archive = $archiveAsset.browser_download_url; checksums = $checksumsAsset.browser_download_url; signature = $signatureAsset.browser_download_url } | ConvertTo-Json -Compress
 `;
 
 async function selectPowershell(releases: Release[]) {
@@ -334,7 +389,8 @@ describe.skipIf(!pwsh)("PowerShell installer selection and parsing", () => {
       expect(JSON.parse(result.stdout)).toEqual({
         tag: newer,
         archive: `https://downloads.test/${newer}/${windowsArchive}`,
-        checksum: `https://downloads.test/${newer}/${windowsArchive}.sha256`,
+        checksums: `https://downloads.test/${newer}/SHA256SUMS`,
+        signature: `https://downloads.test/${newer}/SHA256SUMS.sig`,
       });
     },
     30000,
@@ -353,7 +409,7 @@ describe.skipIf(!pwsh)("PowerShell installer selection and parsing", () => {
     30000,
   );
 
-  test.each([windowsArchive, `${windowsArchive}.sha256`])(
+  test.each(signedNames(windowsArchive))(
     "fails on newest release missing %s instead of falling back",
     async (missing) => {
       const result = await selectPowershell([
@@ -361,7 +417,7 @@ describe.skipIf(!pwsh)("PowerShell installer selection and parsing", () => {
         release(
           "v2.0.0",
           windowsArchive,
-          [windowsArchive, `${windowsArchive}.sha256`].filter((name) => name !== missing),
+          signedNames(windowsArchive).filter((name) => name !== missing),
         ),
       ]);
       expect(result.status).not.toBe(0);
@@ -375,4 +431,76 @@ describe.skipIf(!pwsh)("PowerShell installer selection and parsing", () => {
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("No stable CLI release was found.");
   }, 30000);
+
+  // The statements from the downloads to the archive check, with the downloads read from a folder.
+  const verification = `
+$ErrorActionPreference = 'Stop'
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($env:INSTALLER, [ref]$null, [ref]$null)
+$text = $ast.Extent.Text
+$key = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.AssignmentStatementAst] -and $args[0].Left.Extent.Text -eq '$publicKey' }, $true)[0].Extent.Text
+$body = ($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.TryStatementAst] })[0].Body.Extent.Text
+$checks = $body.Substring(1, $body.IndexOf('$extractDirectory =') - 1)
+function Invoke-WebRequest { param($Uri, $OutFile, $Headers); Copy-Item -LiteralPath (Join-Path $env:DOWNLOADS (Split-Path $Uri -Leaf)) -Destination $OutFile }
+$archiveName = '${windowsArchive}'
+$release = @{ tag_name = 'v1.0.0' }
+$archiveAsset = @{ browser_download_url = "https://x.test/$archiveName" }
+$checksumsAsset = @{ browser_download_url = 'https://x.test/SHA256SUMS' }
+$signatureAsset = @{ browser_download_url = 'https://x.test/SHA256SUMS.sig' }
+$temporaryDirectory = $env:WORK
+. ([scriptblock]::Create($key))
+. ([scriptblock]::Create($checks))
+'verified'
+`;
+
+  test.each([
+    ["a signed release", {}, undefined],
+    ["a checksum that does not match", { badChecksum: true }, "SHA-256 verification failed"],
+    ["another key's signature", { trusted: false }, "signature of release v1.0.0 is not valid"],
+    ["an older release's checksums", { tag: "v0.9.0" }, "carries the signed checksums of v0.9.0"],
+    ["checksums without the archive", { listed: "other.zip" }, `do not list ${windowsArchive}`],
+  ])(
+    "verifies %s",
+    async (_, options, failure) => {
+      const { badChecksum, trusted, tag, listed } = {
+        badChecksum: false,
+        trusted: true,
+        tag: "v1.0.0",
+        listed: windowsArchive,
+        ...options,
+      };
+      const root = await isolatedRoot();
+      const downloads = join(root, "downloads");
+      const work = join(root, "work");
+      await Promise.all([mkdir(downloads), mkdir(work)]);
+      const hash = createHash("sha256").update("archive").digest("hex");
+      const checksums = `${tag}\n${"1".repeat(64)}  outfitting-manager-linux-x64.zip\n${badChecksum ? "0".repeat(64) : hash}  ${listed}\n`;
+      await writeFile(join(downloads, windowsArchive), "archive");
+      await writeFile(join(downloads, "SHA256SUMS"), checksums);
+      await writeFile(join(downloads, "SHA256SUMS.sig"), signatureOf(checksums, trusted));
+      const result = spawnSync(
+        pwsh!,
+        ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", verification],
+        {
+          env: {
+            ...process.env,
+            INSTALLER: await testInstaller(powershellInstaller, root, "install.ps1"),
+            DOWNLOADS: downloads,
+            WORK: work,
+            HOME: root,
+            TMPDIR: root,
+          },
+          encoding: "utf8",
+          timeout: 20000,
+        },
+      );
+      if (failure === undefined) {
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout.trim()).toBe("verified");
+      } else {
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain(failure);
+      }
+    },
+    30000,
+  );
 });

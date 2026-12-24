@@ -2,6 +2,7 @@ import { Effect, Option, Schema } from "effect";
 
 import { toError } from "@/effect";
 import { CliFailure } from "@/errors";
+import { CHECKSUMS_NAME, SIGNATURE_NAME } from "@/upgrade/signature";
 import { isNewerVersion } from "@/upgrade/version";
 
 const RELEASES_URL = "https://api.github.com/repos/jfalava/outfitting-manager/releases?per_page=30";
@@ -22,7 +23,8 @@ type GitHubRelease = Schema.Schema.Type<typeof GitHubReleaseSchema>;
 type GitHubAsset = Schema.Schema.Type<typeof GitHubAssetSchema>;
 interface SelectedReleaseAsset {
   asset: GitHubAsset;
-  checksum: GitHubAsset;
+  checksums: GitHubAsset;
+  signature: GitHubAsset;
 }
 
 const ReleaseListSchema = Schema.Array(Schema.Unknown);
@@ -31,8 +33,11 @@ const decodeGitHubRelease = Schema.decodeUnknownOption(GitHubReleaseSchema);
 
 export interface CliRelease {
   version: string;
+  tag: string;
+  assetName: string;
   assetUrl: string;
-  checksumUrl: string;
+  checksumsUrl: string;
+  signatureUrl: string;
   executableName: string;
 }
 
@@ -42,12 +47,11 @@ function selectReleaseAsset(
   release: GitHubRelease,
   assetName: string,
 ): SelectedReleaseAsset | undefined {
-  const archive = release.assets.find((asset) => asset.name === assetName);
-  if (!archive) {
-    return undefined;
-  }
-  const checksum = release.assets.find((asset) => asset.name === `${archive.name}.sha256`);
-  return checksum ? { asset: archive, checksum } : undefined;
+  const named = (name: string) => release.assets.find((asset) => asset.name === name);
+  const asset = named(assetName);
+  const checksums = named(CHECKSUMS_NAME);
+  const signature = named(SIGNATURE_NAME);
+  return asset && checksums && signature ? { asset, checksums, signature } : undefined;
 }
 
 // Releases are tagged v<version>; releases up to 0.15.3 were tagged cli-v<version>.
@@ -120,14 +124,17 @@ export const latestCliReleaseEffect = Effect.fn("upgrade.latestCliRelease")(func
   const assets = selectReleaseAsset(release, assetName);
   if (!assets) {
     return yield* new CliFailure({
-      message: `Release ${release.tag_name} does not contain ${assetName} and its checksum.`,
+      message: `Release ${release.tag_name} does not contain ${assetName}, ${CHECKSUMS_NAME} and ${SIGNATURE_NAME}.`,
     });
   }
 
   return {
     version: release.tag_name.replace(CLI_TAG, "$1"),
+    tag: release.tag_name,
+    assetName,
     assetUrl: assets.asset.browser_download_url,
-    checksumUrl: assets.checksum.browser_download_url,
+    checksumsUrl: assets.checksums.browser_download_url,
+    signatureUrl: assets.signature.browser_download_url,
     executableName,
   };
 });

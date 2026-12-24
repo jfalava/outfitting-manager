@@ -8,6 +8,7 @@ import { CliFailure, errorMessage } from "@/errors";
 import { ui } from "@/ui";
 import { extractZipBinary } from "@/upgrade/archive";
 import type { CliRelease, Fetcher } from "@/upgrade/release";
+import { signedChecksum } from "@/upgrade/signature";
 
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const DOWNLOAD_ATTEMPTS = 3;
@@ -81,12 +82,15 @@ export const installReleaseEffect = Effect.fn("upgrade.installRelease")(function
   release: CliRelease,
   targetPath: string,
 ): Effect.fn.Return<void, DownloadError | CliFailure> {
-  const assetBytes = yield* downloadBytesEffect(release.assetUrl, "Release asset");
-  const checksumBytes = yield* downloadBytesEffect(release.checksumUrl, "Release checksum");
+  // Checked first, so an unsigned or forged release costs no download of the archive.
+  const checksums = yield* downloadBytesEffect(release.checksumsUrl, "Release checksums");
+  const signature = yield* downloadBytesEffect(release.signatureUrl, "Release signature");
   const expectedChecksum = yield* Effect.try({
-    try: () => checksumFromFile(new TextDecoder().decode(checksumBytes)),
+    try: () =>
+      signedChecksum(checksums, signature, { tag: release.tag, archive: release.assetName }),
     catch: toError,
   });
+  const assetBytes = yield* downloadBytesEffect(release.assetUrl, "Release asset");
   const actualChecksum = yield* Effect.try({
     try: () => new Bun.CryptoHasher("sha256").update(assetBytes).digest("hex"),
     catch: toError,
@@ -148,14 +152,6 @@ export const installReleaseEffect = Effect.fn("upgrade.installRelease")(function
     }
   }
 });
-
-export function checksumFromFile(contents: string): string {
-  const checksum = /^([a-fA-F0-9]{64})(?:\s|$)/.exec(contents.trim())?.[1];
-  if (!checksum) {
-    throw new Error("Release checksum file is invalid.");
-  }
-  return checksum.toLowerCase();
-}
 
 /**
  * Whether deleting a file failed because a process still runs it (Windows refuses with EPERM),
