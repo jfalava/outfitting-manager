@@ -807,6 +807,8 @@ function backupPreviews(platform: HostPlatform): OutputPreview[] {
     },
     { ...receipt, job: "projects", outcome: "failed", error: "rustic exited with status 1" },
   ];
+  // A run never ends as rejected, so only `backups status` shows it.
+  const receipts: JobState[] = [...states, { ...receipt, job: "music", outcome: "rejected" }];
   const ran = formatRun(states, command, now);
   previews.push(
     sample(
@@ -834,8 +836,8 @@ function backupPreviews(platform: HostPlatform): OutputPreview[] {
       (empty) =>
         lines(
           formatStatus(
-            states.map(({ job }) => job),
-            empty ? [] : states,
+            receipts.map(({ job }) => job),
+            empty ? [] : receipts,
             command,
             now,
           ),
