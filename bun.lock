@@ -131,7 +131,7 @@
     "build": {
       "@cloudflare/oxlint-config": "0.3.0",
       "@effect/tsgo": "0.79.0",
-      "@jfalava/ts-standard": "0.7.1",
+      "@jfalava/ts-standard": "0.8.0",
       "@oxlint/plugins": "1.98.0",
       "bun-types": "1.5.0",
       "oxfmt": "0.83.0",
@@ -416,7 +416,7 @@
 
     "@jfalava/router": ["@jfalava/router@0.1.0", "", { "dependencies": { "valibot": "1.6.0" } }, "sha512-0iFumSDFbNFuVtdv5ocizVS66p7tRstEb6agRiVbGq4J2vh9HcCmKUeU0roRS4UIUxi5A8d+ItLeZXtFQTZgIw=="],
 
-    "@jfalava/ts-standard": ["@jfalava/ts-standard@0.7.1", "", { "peerDependencies": { "@oxlint/plugins": "^1.95.0" }, "bin": { "ts-standard": "src/cli.ts" } }, "sha512-j4gCN3hiu27Q/kAKV914i9lsr9CuVgAhutmWetEOUiG0rdyxBNGxjseexu7lDOT2br9reGXiZQhLn24VRsAQ9A=="],
+    "@jfalava/ts-standard": ["@jfalava/ts-standard@0.8.0", "", { "peerDependencies": { "@oxlint/plugins": "^1.95.0" }, "bin": { "ts-standard": "src/cli.ts" } }, "sha512-ZCxkPFTxrRaCC+vn/60gjPDYQ9HiosSivzV9NrDrfGpdOVlJofu+6MHPBNJVVxvTnE8H2IHBTLVJd29mY8TF5w=="],
 
     "@jfalava/ui-astro": ["@jfalava/ui-astro@0.6.1", "", { "dependencies": { "@jfalava/ui-brand": "^0.5.0", "clsx": "2.1.1", "tailwind-merge": "3.7.3" }, "peerDependencies": { "@cloudflare/nimbus-docs": "^0.20.1", "@iconify-json/ph": "^1.2.2", "astro": "^7.4.8", "tailwindcss": "^4.3.5" } }, "sha512-gHo3yOLM6uTeQO38apvq+lV6v8ntE2H1C7Zg1fuakKhgoR983HLIroQkhq1dzD9YYocL45NwgPMsjI+XIHX1yg=="],
 
