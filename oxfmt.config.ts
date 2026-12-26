@@ -41,7 +41,8 @@ export default defineConfig({
     "node_modules/**",
     "result/**",
     ...skippedDocs,
-    // Root paths skipped by the Workers Builds excludes and the ci.yml filter.
+    // Root paths the ci.yml `changes` filter skips. Of these, Workers Builds excludes only
+    // dependabot.yml.
     ".agents/**",
     ".zed/**",
     ".vscode/**",

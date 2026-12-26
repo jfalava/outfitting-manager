@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Prepares an Amp orb for `bun run check`: the Bun that package.json pins, the locked
+# dependencies, and the zip and PowerShell that the installer tests skip themselves without.
+# Amp can run it again on a restored snapshot, so every step skips work already done.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+step() { printf '[setup +%ss] %s\n' "$SECONDS" "$1"; }
+
+# ~/.local/bin comes before the base image's /usr/local/bin/bun on every orb PATH.
+bin="$HOME/.local/bin"
+export PATH="$bin:$PATH"
+mkdir -p "$bin"
+
+version="$(jq -r '.packageManager | ltrimstr("bun@")' package.json)"
+if [[ "$("$bin/bun" --version 2>/dev/null)" != "$version" ]]; then
+  step "Installing Bun $version"
+  curl -fsSL --compressed https://bun.sh/install | BUN_INSTALL="$HOME/.local" bash -s "bun-v$version"
+  ln -sf bun "$bin/bunx"
+fi
+
+if ! command -v zip >/dev/null; then
+  step "Installing zip"
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq zip
+fi
+
+pwsh_version="7.7.1"
+pwsh_sha256="a65a8c81e51dbc4d4f492c737b0a0c635444107748bfb470b04819932dde79eb"
+pwsh_dir="$HOME/.local/share/powershell-$pwsh_version"
+if [[ "$("$bin/pwsh" --version 2>/dev/null)" != "PowerShell $pwsh_version" ]]; then
+  step "Installing PowerShell $pwsh_version"
+  archive="$(mktemp)"
+  trap 'rm -f "$archive"' EXIT
+  curl -fsSL -o "$archive" "https://github.com/PowerShell/PowerShell/releases/download/v$pwsh_version/powershell-$pwsh_version-linux-x64.tar.gz"
+  sha256sum --check --quiet <<<"$pwsh_sha256  $archive"
+  mkdir -p "$pwsh_dir"
+  tar -xzf "$archive" -C "$pwsh_dir"
+  chmod +x "$pwsh_dir/pwsh"
+  ln -sf "$pwsh_dir/pwsh" "$bin/pwsh"
+fi
+
+step "Installing dependencies with Bun $(bun --version)"
+bun install --frozen-lockfile
+
+step "Done"

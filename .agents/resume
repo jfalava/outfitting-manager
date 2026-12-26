@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Checks that a woken orb still has what .agents/setup installed. It installs nothing.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+bun="$HOME/.local/bin/bun"
+version="$(jq -r '.packageManager | ltrimstr("bun@")' package.json)"
+
+if [[ "$("$bun" --version 2>/dev/null)" != "$version" ]]; then
+  echo "Bun $version is missing from $bun; run .agents/setup to restore it." >&2
+  exit 1
+fi
+
+if [[ ! -d node_modules ]]; then
+  echo "Dependencies are missing; run .agents/setup to restore them." >&2
+  exit 1
+fi
+
+echo "Orb resume check complete (Bun $version)."
