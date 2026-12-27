@@ -78,7 +78,7 @@
       "dependencies": {
         "@cloudflare/nimbus-docs": "0.20.2",
         "@iconify-json/ph": "1.2.2",
-        "@jfalava/ui-astro": "0.7.0",
+        "@jfalava/ui-astro": "0.7.2",
         "@jfalava/ui-brand": "0.6.0",
         "@jfalava/ui-og": "0.6.0",
         "astro": "7.5.2",
@@ -418,7 +418,7 @@
 
     "@jfalava/ts-standard": ["@jfalava/ts-standard@0.8.0", "", { "peerDependencies": { "@oxlint/plugins": "^1.95.0" }, "bin": { "ts-standard": "src/cli.ts" } }, "sha512-ZCxkPFTxrRaCC+vn/60gjPDYQ9HiosSivzV9NrDrfGpdOVlJofu+6MHPBNJVVxvTnE8H2IHBTLVJd29mY8TF5w=="],
 
-    "@jfalava/ui-astro": ["@jfalava/ui-astro@0.7.0", "", { "dependencies": { "@jfalava/ui-brand": "^0.6.0", "clsx": "2.1.1", "tailwind-merge": "3.7.3" }, "peerDependencies": { "@cloudflare/nimbus-docs": "^0.20.1", "@iconify-json/ph": "^1.2.2", "astro": "^7.4.8", "tailwindcss": "^4.3.5" } }, "sha512-VlKd9hhE/dtODkajaU/mW9LHodsHKo7UZAuJorP9h+OLSy2eD9sg39yaBsSjbx3R+P1nNcZmv3S5rlWKWazPSw=="],
+    "@jfalava/ui-astro": ["@jfalava/ui-astro@0.7.2", "", { "dependencies": { "@jfalava/ui-brand": "^0.6.0", "clsx": "2.1.1", "tailwind-merge": "3.7.3" }, "peerDependencies": { "@cloudflare/nimbus-docs": "^0.20.1", "@iconify-json/ph": "^1.2.2", "astro": "^7.4.8", "tailwindcss": "^4.3.5" } }, "sha512-zOWJXS97OBcHzLWq9wLFWOtZSHucsk2LKafbQOW7DMBtINOm9ejvSjieGo6KwHSd5Eb6c7KFMopm3FQQhtoQ4w=="],
 
     "@jfalava/ui-brand": ["@jfalava/ui-brand@0.6.0", "", {}, "sha512-DOuEcqxv0xGj+zeb4dyXplHWxhNTw9fJqEnrz5MaV7Hr0sZxgZA+hmZ5Kl45W8EyYpUwa4XkHYJEMQ0flKqpPg=="],
 

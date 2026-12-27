@@ -22,7 +22,7 @@
   "dependencies": {
     "@cloudflare/nimbus-docs": "0.20.2",
     "@iconify-json/ph": "1.2.2",
-    "@jfalava/ui-astro": "0.7.0",
+    "@jfalava/ui-astro": "0.7.2",
     "@jfalava/ui-brand": "0.6.0",
     "@jfalava/ui-og": "0.6.0",
     "astro": "7.5.2",
