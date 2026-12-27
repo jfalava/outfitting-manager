@@ -18,7 +18,7 @@ type Page = Awaited<ReturnType<typeof getOgImagePages>>[string];
 
 export const GET: APIRoute<{ page: Page }> = async ({ props: { page } }) =>
   new Response(
-    await drawCard({
+    drawCard({
       path: page.url,
       title: page.title,
       section: await getPageSection(page),
