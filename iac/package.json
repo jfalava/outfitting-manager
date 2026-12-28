@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "check": "bun run lint && bun run format:check && bun run typecheck && bun run test",
-    "ci:deploy": "OUTFITTING_DEPLOY_CONFIG=./outfitting.production.deploy.json alchemy deploy --yes --adopt",
+    "ci:deploy": "bun run ci:history && OUTFITTING_DEPLOY_CONFIG=./outfitting.production.deploy.json alchemy deploy --yes --adopt",
+    "ci:history": "[ \"$(git rev-parse --is-shallow-repository)\" = false ] || git fetch --unshallow --no-tags origin \"$(git rev-parse HEAD)\"",
     "deploy": "OUTFITTING_DEPLOY_CONFIG=./outfitting.production.deploy.json alchemy deploy",
     "destroy": "OUTFITTING_DEPLOY_CONFIG=./outfitting.production.deploy.json alchemy destroy",
     "dev": "alchemy dev",

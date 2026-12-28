@@ -58,6 +58,9 @@ shows it as `removalPolicy`.
 - Root `bun run deploy`, `ci:deploy`, `plan`, and `destroy` delegate to the IaC scripts, which
   explicitly select `iac/outfitting.production.deploy.json`. The production config preserves
   `outfitting.jfa.dev`; it contains no secrets. `ci:deploy` deploys non-interactively.
+- `ci:deploy` first runs `ci:history`, which fetches the full Git history when the clone is shallow, as
+  it is in Workers Builds. The docs take each page's "Updated" date from it, and Nimbus only warns when
+  it is missing. If the fetch fails, nothing deploys.
 - Direct Alchemy commands and `outfitting-manager provision` do not automatically select the
   production config. To provision that deployment through the CLI, explicitly pass
   `--deploy-config iac/outfitting.production.deploy.json` from the repository root. For another
