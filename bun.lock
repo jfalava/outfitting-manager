@@ -110,7 +110,7 @@
         "@effect/platform-bun": "catalog:effect",
         "@effect/platform-node": "catalog:effect",
         "@effect/platform-node-shared": "catalog:effect",
-        "@jfalava/router": "0.1.0",
+        "@jfalava/router": "0.1.2",
         "alchemy": "2.0.0-beta.88",
         "effect": "catalog:effect",
       },
@@ -416,7 +416,7 @@
 
     "@jfalava/og": ["@jfalava/og@0.6.3", "", {}, "sha512-ChqLSOFWrJ2aS8+qZmAh4b6CAQ2qchHSCYD5q/rhMXxmml+jRniAI4KKWMMnx78kM87b9BNAd5rEMKAhyPFNHg=="],
 
-    "@jfalava/router": ["@jfalava/router@0.1.0", "", { "dependencies": { "valibot": "1.6.0" } }, "sha512-0iFumSDFbNFuVtdv5ocizVS66p7tRstEb6agRiVbGq4J2vh9HcCmKUeU0roRS4UIUxi5A8d+ItLeZXtFQTZgIw=="],
+    "@jfalava/router": ["@jfalava/router@0.1.2", "", { "dependencies": { "valibot": "1.6.0" } }, "sha512-D3YXEd3oz4wyl/0iJBbzx+RJLOa8Fc2bvSTCpJIIkoZDmnN8sEowxoBPiesJhGXYAI3SrwDraAPQwxL+EJtfIA=="],
 
     "@jfalava/ts-standard": ["@jfalava/ts-standard@0.8.0", "", { "peerDependencies": { "@oxlint/plugins": "^1.95.0" }, "bin": { "ts-standard": "src/cli.ts" } }, "sha512-ZCxkPFTxrRaCC+vn/60gjPDYQ9HiosSivzV9NrDrfGpdOVlJofu+6MHPBNJVVxvTnE8H2IHBTLVJd29mY8TF5w=="],
 
