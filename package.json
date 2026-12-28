@@ -13,22 +13,22 @@
         "@types/node": "26.6.12"
       },
       "build": {
-        "@cloudflare/oxlint-config": "0.3.0",
-        "@effect/tsgo": "0.79.0",
+        "@cloudflare/oxlint-config": "0.4.0",
+        "@effect/tsgo": "0.80.0",
         "@jfalava/ts-standard": "0.8.0",
-        "@oxlint/plugins": "1.98.0",
+        "@oxlint/plugins": "1.99.0",
         "bun-types": "1.5.0",
-        "oxfmt": "0.83.0",
-        "oxlint": "1.98.0",
+        "oxfmt": "0.84.0",
+        "oxlint": "1.99.0",
         "tsrs": "7.1.0",
         "vitest": "5.1.2",
-        "wrangler": "4.171.0"
+        "wrangler": "4.177.0"
       },
       "backend": {
-        "hono": "5.0.3"
+        "hono": "5.0.6"
       },
       "cloudflare": {
-        "@cloudflare/workers-types": "5.20261216.1"
+        "@cloudflare/workers-types": "5.20261223.1"
       },
       "effect": {
         "effect": "4.2.2",

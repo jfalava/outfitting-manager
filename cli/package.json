@@ -1,6 +1,6 @@
 {
   "name": "@outfitting/cli",
-  "version": "0.33.1",
+  "version": "0.33.2",
   "private": true,
   "bin": {
     "outfitting-manager": "index.ts"
@@ -25,10 +25,10 @@
     "typecheck": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "3.1192.0",
+    "@aws-sdk/client-s3": "3.1197.0",
     "@effect/platform-bun": "catalog:effect",
-    "@jfalava/ui-effect-cli": "0.5.0",
-    "@opentui/core": "0.9.18",
+    "@jfalava/ui-effect-cli": "0.5.1",
+    "@opentui/core": "0.9.19",
     "@outfitting/contract": "workspace:*",
     "effect": "catalog:effect",
     "smol-toml": "1.9.1",
