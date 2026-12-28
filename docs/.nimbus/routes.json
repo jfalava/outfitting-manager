@@ -129,6 +129,7 @@
     "/install.sh",
     "/llms-full.txt",
     "/llms.txt",
+    "/nimbus-api/coordinates.json",
     "/og.jpg",
     "/og/docs/api.jpg",
     "/og/docs/backups/how-it-works.jpg",
@@ -177,5 +178,5 @@
     "docs": ""
   },
   "opaqueNamespaces": [],
-  "builtAt": "2026-12-22T13:33:28.084Z"
+  "builtAt": "2026-12-28T21:11:04.161Z"
 }

@@ -20,12 +20,12 @@
     "typecheck": "astro sync && effect-tsgo tsrs -p tsconfig.astro.json --noEmit --runExternalCode"
   },
   "dependencies": {
-    "@cloudflare/nimbus-docs": "0.20.2",
+    "@cloudflare/nimbus-docs": "0.21.1",
     "@iconify-json/ph": "1.2.2",
-    "@jfalava/ui-astro": "0.7.2",
-    "@jfalava/ui-brand": "0.6.0",
-    "@jfalava/ui-og": "0.7.0",
-    "astro": "7.5.2",
+    "@jfalava/ui-astro": "0.7.3",
+    "@jfalava/ui-brand": "0.6.1",
+    "@jfalava/ui-og": "0.7.1",
+    "astro": "7.5.3",
     "astro-icon": "1.2.0"
   },
   "devDependencies": {
