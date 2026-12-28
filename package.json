@@ -25,10 +25,10 @@
         "wrangler": "4.171.0"
       },
       "backend": {
-        "hono": "5.0.3"
+        "hono": "5.0.6"
       },
       "cloudflare": {
-        "@cloudflare/workers-types": "5.20261216.1"
+        "@cloudflare/workers-types": "5.20261223.1"
       },
       "effect": {
         "effect": "4.2.2",
