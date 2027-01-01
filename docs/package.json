@@ -1,6 +1,6 @@
 {
   "name": "@outfitting/docs",
-  "version": "0.33.2",
+  "version": "0.33.3",
   "private": true,
   "type": "module",
   "scripts": {
@@ -22,10 +22,10 @@
   "dependencies": {
     "@cloudflare/nimbus-docs": "0.21.1",
     "@iconify-json/ph": "1.2.2",
-    "@jfalava/ui-astro": "0.7.3",
-    "@jfalava/ui-brand": "0.6.1",
-    "@jfalava/ui-og": "0.7.1",
-    "astro": "7.5.3",
+    "@jfalava/ui-astro": "0.7.4",
+    "@jfalava/ui-brand": "0.6.4",
+    "@jfalava/ui-og": "0.8.1",
+    "astro": "7.5.7",
     "astro-icon": "1.2.0"
   },
   "devDependencies": {
