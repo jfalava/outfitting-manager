@@ -130,12 +130,10 @@ function storeName(path: string): string {
 
 /** Keep only what a single terminal row can show: the last carriage-return state, no controls. */
 function cleanLine(line: string): string {
-  return (
-    stripVTControlCharacters(line.split("\r").at(-1) ?? "")
-      // oxlint-disable-next-line no-control-regex -- builder output may carry any control byte.
-      .replaceAll(/[\u0000-\u001f\u007f]/g, " ")
-      .trim()
-  );
+  return stripVTControlCharacters(line.split("\r").at(-1) ?? "")
+    // oxlint-disable-next-line no-control-regex -- builder output may carry any control byte.
+    .replaceAll(/[\u0000-\u001f\u007f]/g, " ")
+    .trim();
 }
 
 export function formatDuration(ms: number): string {
